@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "XAT Decision Making Lab (2018–2024)",
+  title: "Decision Making Lab (2018–2026)",
   description:
-    "Interactive XAT Decision Making practice workbench with 51 real caselets, 148 questions, question-type-specific layouts, and XLRI-style ethical & practical reasoning debriefs.",
+    "Interactive Decision Making practice workbench with 61 real-world business & ethics caselets, 178 questions, question-type-specific layouts, and structured ethical & practical reasoning debriefs.",
   alternates: {
     canonical: "/decision-making",
   },

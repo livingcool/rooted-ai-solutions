@@ -27,6 +27,7 @@ import {
   getXpStats,
   type DmXpStats,
 } from "@/lib/dm/client-storage";
+import { formatDisplayCaseletCode } from "@/lib/dm/option-helpers";
 import {
   DM_QUESTION_TYPES,
   type CaseletCompletionStatus,
@@ -102,7 +103,7 @@ function DecisionMakingLobbyInner() {
     } catch (err) {
       console.error("Error loading Decision Making hub:", err);
       setErrorMsg(
-        err instanceof Error ? err.message : "Unable to load XAT DM caselets."
+        err instanceof Error ? err.message : "Unable to load Decision Making caselets."
       );
     } finally {
       setLoading(false);
@@ -130,7 +131,9 @@ function DecisionMakingLobbyInner() {
       }
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
-        const matchesId = c.caseletId.toLowerCase().includes(q);
+        const matchesId =
+          c.caseletId.toLowerCase().includes(q) ||
+          formatDisplayCaseletCode(c.caseletId).toLowerCase().includes(q);
         const matchesPreview = c.previewText.toLowerCase().includes(q);
         const matchesLabel = (c.contentLabel ?? "").toLowerCase().includes(q);
         if (!matchesId && !matchesPreview && !matchesLabel) return false;
@@ -163,10 +166,10 @@ function DecisionMakingLobbyInner() {
         <div className="mx-auto max-w-[1320px] flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
           <div className="space-y-3">
             <div className="inline-flex items-center gap-2 rounded-lg border-2 border-[#F6851B] bg-[#F6851B] px-3 py-1 font-mono text-xs font-black uppercase tracking-widest text-[#240747]">
-              <Compass size={14} /> XAT & Corporate Decision Making Lab (2018–2026)
+              <Compass size={14} /> Executive Decision Making Lab (2018–2026)
             </div>
             <h1 className="font-display text-3xl sm:text-5xl font-black tracking-tight text-[#F9EFE9] leading-[1.05]">
-              Think Like an <span className="text-[#F6851B]">XLRI</span> Decision Maker.
+              Think Like an <span className="text-[#F6851B]">Executive</span> Decision Maker.
             </h1>
             <p className="max-w-2xl font-sans text-sm sm:text-base text-[#F5E6C8]/90 leading-relaxed">
               {analytics?.totalCaselets ?? 61} caselets and {analytics?.totalQuestions ?? 178} questions across 8 specialized decision-making UIs—with deferred end-of-caselet reveals, distractor elimination, and structured ethical & stakeholder debriefs.
@@ -193,7 +196,7 @@ function DecisionMakingLobbyInner() {
               >
                 {availableYears.map((y) => (
                   <option key={y} value={y}>
-                    {y === 2026 ? "CORP 2026" : `XAT ${y}`}
+                    {y === 2026 ? "CORP 2026" : `Set ${y}`}
                   </option>
                 ))}
               </select>
@@ -411,7 +414,7 @@ function DecisionMakingLobbyInner() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="e.g. XAT_2023, courier, whistleblower..."
+                  placeholder="e.g. DM-2023, courier, whistleblower..."
                   className="w-full rounded-xl border-2 border-[#240747] bg-[#F9EFE9] pl-9 pr-3 py-2 font-sans text-sm text-[#240747] placeholder:text-[#240747]/40 focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
                 />
               </div>
@@ -474,7 +477,7 @@ function DecisionMakingLobbyInner() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="nb-tag nb-tag-orange">{c.year}</span>
                         <span className="font-mono text-xs font-extrabold text-[#240747]">
-                          {c.caseletId}
+                          {formatDisplayCaseletCode(c.caseletId)}
                         </span>
                         {isContentHighlighted && (
                           <span className="rounded-md border-2 border-[#240747] bg-amber-300 px-2 py-0.5 font-mono text-[10px] font-black uppercase tracking-wider text-[#240747]">

@@ -9,6 +9,7 @@ import {
   saveCaseletNotes,
   type HighlightRange,
 } from "@/lib/dm/client-storage";
+import { formatDisplayCaseletCode } from "@/lib/dm/option-helpers";
 import type { DmStructuredData } from "@/types/decision-making";
 import { StructuredDataCard } from "./StructuredDataCard";
 
@@ -166,9 +167,9 @@ export function CaseletReader({
       <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b-2 border-[#240747]/20">
         <div className="flex flex-wrap items-center gap-2">
           <span className="nb-tag nb-tag-orange">
-            {caseletId.startsWith("CORP_") ? `CORP ${year}` : `XAT ${year}`}
+            {caseletId.startsWith("CORP_") ? `CORP ${year}` : `SET ${year}`}
           </span>
-          <span className="nb-tag font-mono">{caseletId}</span>
+          <span className="nb-tag font-mono">{formatDisplayCaseletCode(caseletId)}</span>
           {contentLabel === "content" && (
             <span className="rounded-md border-2 border-[#240747] bg-amber-300 px-2 py-0.5 font-mono text-[10px] font-black uppercase tracking-wider text-[#240747]">
               CONTENT

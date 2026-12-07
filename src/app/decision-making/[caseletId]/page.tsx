@@ -32,6 +32,7 @@ import {
   saveCaseletDraft,
   type DmXpStats,
 } from "@/lib/dm/client-storage";
+import { formatDisplayCaseletCode } from "@/lib/dm/option-helpers";
 import type {
   DmCaseletDetail,
   DmQuestionPublic,
@@ -285,7 +286,7 @@ function CaseletWorkspaceInner() {
         <div className="mx-auto max-w-[1320px] flex flex-col items-center justify-center gap-4 py-20">
           <Loader2 className="h-10 w-10 animate-spin text-[#F6851B]" />
           <p className="font-mono text-sm font-bold uppercase tracking-wider text-[#240747]">
-            Loading Caselet {caseletId}...
+            Loading Caselet {formatDisplayCaseletCode(caseletId)}...
           </p>
         </div>
       </div>
@@ -340,7 +341,7 @@ function CaseletWorkspaceInner() {
               <ArrowLeft size={14} /> Hub
             </Link>
             <span className="font-display text-base sm:text-lg font-black text-[#240747]">
-              {caselet.caseletId}
+              {formatDisplayCaseletCode(caselet.caseletId)}
             </span>
             {caselet.contentLabel === "content" && (
               <span className="rounded-md border-2 border-[#240747] bg-amber-300 px-2.5 py-0.5 font-mono text-[11px] font-black uppercase tracking-wider text-[#240747]">
@@ -349,7 +350,7 @@ function CaseletWorkspaceInner() {
             )}
             {mockYear && (
               <span className="inline-flex items-center gap-1 rounded-md border-2 border-[#240747] bg-[#240747] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#F6851B]">
-                <Trophy size={12} /> XAT {mockYear} Mock Mode
+                <Trophy size={12} /> Set {mockYear} Mock Mode
               </span>
             )}
           </div>
@@ -593,7 +594,7 @@ function CaseletWorkspaceInner() {
           >
             <div className="sticky top-0 z-10 -mx-4 -mt-4 mb-4 flex items-center justify-between border-b-2 border-[#240747] bg-[#F0DCC8] px-4 py-3">
               <span className="font-mono text-xs font-black uppercase tracking-wider text-[#240747]">
-                {caselet.caseletId} • Passage & Data
+                {formatDisplayCaseletCode(caselet.caseletId)} • Passage & Data
               </span>
               <button
                 type="button"

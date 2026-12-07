@@ -14,7 +14,11 @@ import {
   XCircle,
 } from "lucide-react";
 import type { DmSubmissionResult } from "@/types/decision-making";
-import { getNonNullOptions } from "@/lib/dm/option-helpers";
+import {
+  formatDisplayCaseletCode,
+  getNonNullOptions,
+  sanitizeSourceText,
+} from "@/lib/dm/option-helpers";
 import type { DmXpStats } from "@/lib/dm/client-storage";
 
 interface CaseletDebriefProps {
@@ -54,7 +58,7 @@ export function CaseletDebrief({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="font-mono text-xs font-bold uppercase tracking-widest text-[#F6851B]">
-              End-of-Caselet Evaluation • {result.caseletId}
+              End-of-Caselet Evaluation • {formatDisplayCaseletCode(result.caseletId)}
             </div>
             <h2 className="font-display text-3xl sm:text-4xl font-black text-[#F9EFE9]">
               {result.score} / {result.total} Correct ({result.accuracyPercent}%)
@@ -222,12 +226,12 @@ export function CaseletDebrief({
                 })}
               </div>
 
-              {/* XLRI Decision Debrief Callout */}
+              {/* Strategic Decision Debrief Callout */}
               <div className="mt-4 rounded-xl border-2 border-[#240747] bg-[#F5E6C8] p-4 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-black uppercase tracking-wider text-[#240747]">
                     <Sparkles size={14} className="text-[#F6851B]" />
-                    XLRI Decision Debrief
+                    Strategic Decision Debrief
                   </span>
                   <span className="rounded border border-[#240747] bg-[#F9EFE9] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#240747]">
                     {item.answerSource === "official_key"
@@ -243,7 +247,7 @@ export function CaseletDebrief({
                   <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-[#240747]/30 bg-[#F9EFE9]/80 px-3 py-2 font-mono text-[11px] text-[#240747]/80">
                     <Info size={13} className="mt-0.5 shrink-0 text-[#F6851B]" />
                     <span>
-                      <strong>Dataset Note:</strong> {item.dataQualityNotes}
+                      <strong>Dataset Note:</strong> {sanitizeSourceText(item.dataQualityNotes)}
                     </span>
                   </div>
                 )}
