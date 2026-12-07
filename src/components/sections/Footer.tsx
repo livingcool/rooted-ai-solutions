@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, Linkedin, Github, Twitter, ExternalLink, Star } from "lucide-react";
 import { useModal } from "@/context/ModalContext";
@@ -235,7 +236,13 @@ function AccreditationTile() {
 }
 
 export default function Footer() {
+  const pathname = usePathname();
   const { openLeadModal } = useModal();
+
+  if (pathname?.startsWith("/decision-making")) {
+    return null;
+  }
+
   return (
     <footer style={{ background: "#240747" }}>
       {/* Main footer content */}
