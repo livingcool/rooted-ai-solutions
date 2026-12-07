@@ -15,6 +15,7 @@ import { StructuredDataCard } from "./StructuredDataCard";
 
 interface CaseletReaderProps {
   caseletId: string;
+  userScope?: string;
   year: number;
   contentLabel?: string | null;
   contextText: string;
@@ -40,6 +41,7 @@ function mergeRanges(ranges: HighlightRange[]): HighlightRange[] {
 
 export function CaseletReader({
   caseletId,
+  userScope = "guest",
   year,
   contentLabel = null,
   contextText,
@@ -53,13 +55,13 @@ export function CaseletReader({
   const passageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setHighlights(getCaseletHighlights(caseletId));
-    setNotes(getCaseletNotes(caseletId));
-  }, [caseletId]);
+    setHighlights(getCaseletHighlights(caseletId, userScope));
+    setNotes(getCaseletNotes(caseletId, userScope));
+  }, [caseletId, userScope]);
 
   const handleNotesChange = (value: string) => {
     setNotes(value);
-    saveCaseletNotes(caseletId, value);
+    saveCaseletNotes(caseletId, value, userScope);
   };
 
   const handleTextSelection = () => {
@@ -81,7 +83,7 @@ export function CaseletReader({
     if (end > start && start >= 0 && end <= contextText.length) {
       const updated = mergeRanges([...highlights, { start, end }]);
       setHighlights(updated);
-      saveCaseletHighlights(caseletId, updated);
+      saveCaseletHighlights(caseletId, updated, userScope);
     }
     selection.removeAllRanges();
   };
@@ -91,12 +93,12 @@ export function CaseletReader({
       (r) => !(r.start === rangeToRemove.start && r.end === rangeToRemove.end)
     );
     setHighlights(updated);
-    saveCaseletHighlights(caseletId, updated);
+    saveCaseletHighlights(caseletId, updated, userScope);
   };
 
   const clearAllHighlights = () => {
     setHighlights([]);
-    saveCaseletHighlights(caseletId, []);
+    saveCaseletHighlights(caseletId, [], userScope);
   };
 
   // Render passage with safe offset-based <mark> segments (preserving paragraphs)

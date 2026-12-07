@@ -80,7 +80,8 @@ export function getStructuredDataKind(
 }
 
 /**
- * Fetches latest attempt per question for either authenticated userId or guestId.
+ * Fetches latest attempt per question strictly isolated per authenticated userId (or guestId when unauthenticated).
+ * Never merges guest_id attempts into an authenticated user's progress to guarantee zero cross-user collisions.
  */
 export async function fetchLatestAttemptsMap(
   userId: string | null,
@@ -99,12 +100,10 @@ export async function fetchLatestAttemptsMap(
     )
     .order("attempted_at", { ascending: false });
 
-  if (userId && guestId) {
-    query = query.or(`user_id.eq.${userId},guest_id.eq.${guestId}`);
-  } else if (userId) {
+  if (userId) {
     query = query.eq("user_id", userId);
   } else if (guestId) {
-    query = query.eq("guest_id", guestId);
+    query = query.is("user_id", null).eq("guest_id", guestId);
   }
 
   const { data, error } = await query;

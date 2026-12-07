@@ -11,6 +11,7 @@ import {
   Compass,
   Filter,
   GitBranch,
+  Loader2,
   Play,
   RefreshCw,
   Search,
@@ -22,11 +23,11 @@ import {
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { AnalyticsPanel } from "@/components/decision-making/AnalyticsPanel";
 import {
-  getDmAuthHeaders,
-  getOrCreateGuestId,
-  getXpStats,
-  type DmXpStats,
-} from "@/lib/dm/client-storage";
+  DmAuthPanel,
+  DmProfileBar,
+} from "@/components/decision-making/DmAuthPanel";
+import { supabase } from "@/integrations/supabase/client";
+import { getDmAuthHeaders } from "@/lib/dm/client-storage";
 import { formatDisplayCaseletCode } from "@/lib/dm/option-helpers";
 import {
   DM_QUESTION_TYPES,
@@ -34,6 +35,7 @@ import {
   type DmAnalyticsSummary,
   type DmCaseletSummary,
   type DmCaseletsListResponse,
+  type DmProfile,
   type DmQuestionType,
 } from "@/types/decision-making";
 
@@ -41,11 +43,12 @@ const DEFAULT_YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2026] as const;
 
 function DecisionMakingLobbyInner() {
   const router = useRouter();
+  const [authChecking, setAuthChecking] = useState(true);
+  const [profile, setProfile] = useState<DmProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [caselets, setCaselets] = useState<DmCaseletSummary[]>([]);
   const [analytics, setAnalytics] = useState<DmAnalyticsSummary | null>(null);
-  const [xpStats, setXpStats] = useState<DmXpStats | null>(null);
 
   // Filters
   const [selectedYear, setSelectedYear] = useState<number | "all">("all");
@@ -68,18 +71,63 @@ function DecisionMakingLobbyInner() {
     [caselets]
   );
 
+  const checkSessionAndProfile = useCallback(async () => {
+    setAuthChecking(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        setProfile(null);
+        return;
+      }
+
+      const res = await fetch("/api/dm/profile", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        setProfile(null);
+        return;
+      }
+      const body = (await res.json()) as { profile?: DmProfile };
+      setProfile(body.profile ?? null);
+    } catch (err) {
+      console.error("Failed to verify DM session:", err);
+      setProfile(null);
+    } finally {
+      setAuthChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkSessionAndProfile();
+  }, [checkSessionAndProfile]);
+
+  const profileId = profile?.id ?? null;
+
   const loadData = useCallback(async () => {
+    if (!profileId) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const guestId = getOrCreateGuestId();
       const headers = await getDmAuthHeaders();
-      const qs = `guestId=${encodeURIComponent(guestId)}`;
+      if (!headers.Authorization) {
+        setProfile(null);
+        return;
+      }
 
-      const [caseletsRes, analyticsRes] = await Promise.all([
-        fetch(`/api/dm/caselets?${qs}`, { headers, cache: "no-store" }),
-        fetch(`/api/dm/analytics?${qs}`, { headers, cache: "no-store" }),
+      const [caseletsRes, analyticsRes, profileRes] = await Promise.all([
+        fetch("/api/dm/caselets", { headers, cache: "no-store" }),
+        fetch("/api/dm/analytics", { headers, cache: "no-store" }),
+        fetch("/api/dm/profile", { headers, cache: "no-store" }),
       ]);
+
+      if (caseletsRes.status === 401 || profileRes.status === 401) {
+        setProfile(null);
+        return;
+      }
 
       if (!caseletsRes.ok) {
         const errBody = (await caseletsRes.json().catch(() => ({}))) as {
@@ -96,10 +144,15 @@ function DecisionMakingLobbyInner() {
 
       const caseletsJson = (await caseletsRes.json()) as DmCaseletsListResponse;
       const analyticsJson = (await analyticsRes.json()) as DmAnalyticsSummary;
+      if (profileRes.ok) {
+        const profileJson = (await profileRes.json()) as { profile?: DmProfile };
+        if (profileJson.profile) {
+          setProfile(profileJson.profile);
+        }
+      }
 
       setCaselets(caseletsJson.caselets);
       setAnalytics(analyticsJson);
-      setXpStats(getXpStats());
     } catch (err) {
       console.error("Error loading Decision Making hub:", err);
       setErrorMsg(
@@ -108,11 +161,13 @@ function DecisionMakingLobbyInner() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [profileId]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (profileId) {
+      void loadData();
+    }
+  }, [profileId, loadData]);
 
   const filteredCaselets = useMemo(() => {
     return caselets.filter((c) => {
@@ -158,6 +213,27 @@ function DecisionMakingLobbyInner() {
     if (yearCaselets.length === 0) return;
     router.push(`/decision-making/${yearCaselets[0].caseletId}?mockYear=${mockYear}`);
   };
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#F9EFE9] px-4 py-20 flex flex-col items-center justify-center gap-4">
+        <Loader2 className="h-10 w-10 animate-spin text-[#F6851B]" />
+        <p className="font-mono text-xs font-bold uppercase tracking-wider text-[#240747]">
+          Checking Learner Profile...
+        </p>
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <DmAuthPanel
+        onAuthenticated={(authenticatedProfile) => {
+          setProfile(authenticatedProfile);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F9EFE9] pb-16">
@@ -214,7 +290,18 @@ function DecisionMakingLobbyInner() {
       </div>
 
       {/* Main Content */}
-      <div className="mx-auto max-w-[1320px] px-4 pt-8 space-y-8">
+      <div className="mx-auto max-w-[1320px] px-4 pt-6 sm:pt-8 space-y-6 sm:space-y-8">
+        <DmProfileBar
+          profile={profile}
+          onProfileUpdated={(updated) => setProfile(updated)}
+          onLoggedOut={() => {
+            setProfile(null);
+            setCaselets([]);
+            setAnalytics(null);
+            setErrorMsg(null);
+          }}
+        />
+
         {/* Error State */}
         {errorMsg && (
           <div className="rounded-2xl border-[3px] border-rose-700 bg-rose-50 p-5 shadow-[4px_4px_0_#be123c] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -249,13 +336,6 @@ function DecisionMakingLobbyInner() {
                 <BarChart2 size={15} />
                 {analyticsOpen ? "Hide Skill Analytics" : "Show Skill Analytics"}
               </button>
-
-              {xpStats && xpStats.totalXp > 0 && (
-                <div className="flex items-center gap-2 font-mono text-xs font-bold text-[#240747]">
-                  <span className="nb-tag nb-tag-orange">{xpStats.totalXp} XP</span>
-                  <span className="nb-tag">{xpStats.streakDays} Day Streak</span>
-                </div>
-              )}
             </div>
 
             {analyticsOpen && (

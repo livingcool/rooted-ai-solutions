@@ -132,6 +132,57 @@ export async function POST(request: Request) {
     });
 
     const total = submittedByQId.size;
+    let profileUpdate: DmSubmissionResult["profileUpdate"] | undefined;
+
+    if (userId) {
+      const earnedXp = score * 25 + (total > 0 ? 15 : 0);
+      const today = new Date().toISOString().slice(0, 10);
+
+      const { data: profData, error: profErr } = await supabase
+        .from("dm_profiles")
+        .select("id, xp, streak_days, last_practiced_date")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (profErr) {
+        console.error("Failed to fetch dm_profiles for XP update:", profErr.message);
+      } else if (profData) {
+        let nextStreak = profData.streak_days ?? 0;
+        if (profData.last_practiced_date !== today) {
+          if (profData.last_practiced_date) {
+            const prevDate = new Date(`${profData.last_practiced_date}T00:00:00Z`);
+            const currDate = new Date(`${today}T00:00:00Z`);
+            const diffDays = Math.round(
+              (currDate.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24)
+            );
+            nextStreak = diffDays === 1 ? nextStreak + 1 : 1;
+          } else {
+            nextStreak = 1;
+          }
+        }
+        const nextXp = (profData.xp ?? 0) + earnedXp;
+
+        const { error: updErr } = await supabase
+          .from("dm_profiles")
+          .update({
+            xp: nextXp,
+            streak_days: nextStreak,
+            last_practiced_date: today,
+          })
+          .eq("id", userId);
+
+        if (updErr) {
+          console.error("Failed to update dm_profiles XP:", updErr.message);
+        } else {
+          profileUpdate = {
+            earnedXp,
+            xp: nextXp,
+            streakDays: nextStreak,
+          };
+        }
+      }
+    }
+
     const result: DmSubmissionResult = {
       caseletId,
       score,
@@ -140,6 +191,7 @@ export async function POST(request: Request) {
       totalTimeSeconds,
       submittedAt: new Date().toISOString(),
       breakdown,
+      profileUpdate,
     };
 
     return NextResponse.json(result, { status: 201 });

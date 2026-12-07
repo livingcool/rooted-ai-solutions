@@ -23,18 +23,21 @@ import { CaseletReader } from "@/components/decision-making/CaseletReader";
 import { QuestionRenderer } from "@/components/decision-making/QuestionRenderer";
 import { CaseletDebrief } from "@/components/decision-making/CaseletDebrief";
 import {
+  DmAuthPanel,
+  DmProfileBar,
+} from "@/components/decision-making/DmAuthPanel";
+import { supabase } from "@/integrations/supabase/client";
+import {
   clearCaseletDraft,
   getCaseletDraft,
   getDmAuthHeaders,
-  getOrCreateGuestId,
-  getXpStats,
-  recordCaseletXp,
   saveCaseletDraft,
   type DmXpStats,
 } from "@/lib/dm/client-storage";
 import { formatDisplayCaseletCode } from "@/lib/dm/option-helpers";
 import type {
   DmCaseletDetail,
+  DmProfile,
   DmQuestionPublic,
   DmSubmissionResult,
   OptionKey,
@@ -52,6 +55,10 @@ function CaseletWorkspaceInner() {
   const caseletId = params?.caseletId ?? "";
   const mockYearParam = searchParams.get("mockYear");
   const mockYear = mockYearParam ? Number(mockYearParam) : null;
+
+  const [authChecking, setAuthChecking] = useState(true);
+  const [profile, setProfile] = useState<DmProfile | null>(null);
+  const profileId = profile?.id ?? null;
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -75,8 +82,49 @@ function CaseletWorkspaceInner() {
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const checkSessionAndProfile = useCallback(async () => {
+    setAuthChecking(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        setProfile(null);
+        return;
+      }
+
+      const res = await fetch("/api/dm/profile", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        setProfile(null);
+        return;
+      }
+      const body = (await res.json()) as { profile?: DmProfile };
+      const loaded = body.profile ?? null;
+      setProfile(loaded);
+      if (loaded) {
+        setXpStats({
+          totalXp: loaded.xp,
+          streakDays: loaded.streakDays,
+          lastPracticedDate: loaded.lastPracticedDate,
+        });
+      }
+    } catch (err) {
+      console.error("Failed to check DM workspace session:", err);
+      setProfile(null);
+    } finally {
+      setAuthChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkSessionAndProfile();
+  }, [checkSessionAndProfile]);
+
   const loadCaselet = useCallback(async () => {
-    if (!caseletId) return;
+    if (!caseletId || !profileId) return;
     setLoading(true);
     setErrorMsg(null);
     setDebrief(null);
@@ -85,15 +133,25 @@ function CaseletWorkspaceInner() {
     setCurrentIdx(0);
 
     try {
-      const guestId = getOrCreateGuestId();
       const headers = await getDmAuthHeaders();
-      const qs = new URLSearchParams({ guestId });
+      if (!headers.Authorization) {
+        setProfile(null);
+        return;
+      }
+
+      const qs = new URLSearchParams();
       if (mockYear) qs.set("mockYear", String(mockYear));
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
 
       const res = await fetch(
-        `/api/dm/caselets/${encodeURIComponent(caseletId)}?${qs.toString()}`,
+        `/api/dm/caselets/${encodeURIComponent(caseletId)}${suffix}`,
         { headers, cache: "no-store" }
       );
+
+      if (res.status === 401) {
+        setProfile(null);
+        return;
+      }
 
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
@@ -102,10 +160,9 @@ function CaseletWorkspaceInner() {
 
       const data = (await res.json()) as DmCaseletDetail;
       setCaselet(data);
-      setXpStats(getXpStats());
 
-      // Restore in-progress draft if present
-      const draft = getCaseletDraft(data.caseletId);
+      // Restore in-progress draft isolated to this user's profile
+      const draft = getCaseletDraft(data.caseletId, profileId);
       if (draft) {
         setAnswers(draft.answers ?? {});
         setEliminated(draft.eliminated ?? {});
@@ -124,11 +181,13 @@ function CaseletWorkspaceInner() {
     } finally {
       setLoading(false);
     }
-  }, [caseletId, mockYear]);
+  }, [caseletId, mockYear, profileId]);
 
   useEffect(() => {
-    void loadCaselet();
-  }, [loadCaselet]);
+    if (profileId) {
+      void loadCaselet();
+    }
+  }, [profileId, loadCaselet]);
 
   const visibleQuestions: DmQuestionPublic[] = useMemo(() => {
     if (!caselet) return [];
@@ -136,7 +195,7 @@ function CaseletWorkspaceInner() {
     return caselet.questions.filter((q) => activeQuestionIds.includes(q.id));
   }, [caselet, activeQuestionIds]);
 
-  const currentQuestion = visibleQuestions[currentIdx] ?? null;
+  const currentQuestion = visibleQuestions[currentIdx] ?? visibleQuestions[0] ?? null;
 
   // Elapsed timer + per-question seconds tracker while not in debrief view
   useEffect(() => {
@@ -158,15 +217,19 @@ function CaseletWorkspaceInner() {
     };
   }, [loading, debrief, currentQuestion]);
 
-  // Persist draft in localStorage
+  // Persist draft in localStorage isolated per user
   useEffect(() => {
-    if (!caselet || debrief) return;
-    saveCaseletDraft(caselet.caseletId, {
-      answers,
-      eliminated,
-      elapsedSeconds,
-    });
-  }, [caselet, answers, eliminated, elapsedSeconds, debrief]);
+    if (!caselet || !profileId || debrief) return;
+    saveCaseletDraft(
+      caselet.caseletId,
+      {
+        answers,
+        eliminated,
+        elapsedSeconds,
+      },
+      profileId
+    );
+  }, [caselet, profileId, answers, eliminated, elapsedSeconds, debrief]);
 
   const handleSelectOption = (option: OptionKey) => {
     if (!currentQuestion) return;
@@ -199,17 +262,19 @@ function CaseletWorkspaceInner() {
   const answeredCount = visibleQuestions.filter((q) => Boolean(answers[q.id])).length;
 
   const handleSubmitCaselet = async () => {
-    if (!caselet || !allVisibleAnswered || submitting) return;
+    if (!caselet || !profileId || !allVisibleAnswered || submitting) return;
     setSubmitting(true);
     setErrorMsg(null);
 
     try {
-      const guestId = getOrCreateGuestId();
       const headers = await getDmAuthHeaders();
+      if (!headers.Authorization) {
+        setProfile(null);
+        return;
+      }
 
       const payload = {
         caseletId: caselet.caseletId,
-        guestId,
         answers: visibleQuestions.map((q) => ({
           questionId: q.id,
           selectedOption: answers[q.id],
@@ -226,17 +291,39 @@ function CaseletWorkspaceInner() {
         body: JSON.stringify(payload),
       });
 
+      if (res.status === 401) {
+        setProfile(null);
+        return;
+      }
+
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(errBody.error || `Submission failed (${res.status})`);
       }
 
       const result = (await res.json()) as DmSubmissionResult;
-      const xpOutcome = recordCaseletXp(result.score, result.total);
-      clearCaseletDraft(caselet.caseletId);
+      clearCaseletDraft(caselet.caseletId, profileId);
 
-      setEarnedXp(xpOutcome.earnedXp);
-      setXpStats(xpOutcome.stats);
+      if (result.profileUpdate) {
+        const { earnedXp: gained, xp, streakDays } = result.profileUpdate;
+        setEarnedXp(gained);
+        setXpStats({
+          totalXp: xp,
+          streakDays,
+          lastPracticedDate: new Date().toISOString().slice(0, 10),
+        });
+        setProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                xp,
+                streakDays,
+                lastPracticedDate: new Date().toISOString().slice(0, 10),
+              }
+            : prev
+        );
+      }
+
       setDebrief(result);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
@@ -279,6 +366,36 @@ function CaseletWorkspaceInner() {
     setDebrief(null);
     setEarnedXp(null);
   };
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#F9EFE9] px-4 py-16">
+        <div className="mx-auto max-w-[1320px] flex flex-col items-center justify-center gap-4 py-20">
+          <Loader2 className="h-10 w-10 animate-spin text-[#F6851B]" />
+          <p className="font-mono text-sm font-bold uppercase tracking-wider text-[#240747]">
+            Checking Learner Profile...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <DmAuthPanel
+        title={`Caselet ${formatDisplayCaseletCode(caseletId)}`}
+        subtitle="Sign up or log in to attempt this caselet and keep your progress strictly separate from other learners."
+        onAuthenticated={(authenticatedProfile) => {
+          setProfile(authenticatedProfile);
+          setXpStats({
+            totalXp: authenticatedProfile.xp,
+            streakDays: authenticatedProfile.streakDays,
+            lastPracticedDate: authenticatedProfile.lastPracticedDate,
+          });
+        }}
+      />
+    );
+  }
 
   if (loading) {
     return (
@@ -378,12 +495,24 @@ function CaseletWorkspaceInner() {
       </div>
 
       {/* Main Content */}
-      <div className="mx-auto max-w-[1320px] px-3 sm:px-4 pt-3 sm:pt-6">
+      <div className="mx-auto max-w-[1320px] px-3 sm:px-4 pt-3 sm:pt-5 space-y-4">
+        <DmProfileBar
+          compact
+          profile={profile}
+          onProfileUpdated={(updated) => setProfile(updated)}
+          onLoggedOut={() => {
+            setProfile(null);
+            setCaselet(null);
+            setDebrief(null);
+            setErrorMsg(null);
+          }}
+        />
         {debrief ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-5 lg:sticky lg:top-[84px] lg:max-h-[calc(100vh-100px)] lg:overflow-y-auto" data-lenis-prevent>
               <CaseletReader
                 caseletId={caselet.caseletId}
+                userScope={profile.id}
                 year={caselet.year}
                 contentLabel={caselet.contentLabel}
                 contextText={caselet.contextOfTheSituation}
@@ -424,6 +553,7 @@ function CaseletWorkspaceInner() {
                 <div className="mt-3">
                   <CaseletReader
                     caseletId={caselet.caseletId}
+                    userScope={profile.id}
                     year={caselet.year}
                     contentLabel={caselet.contentLabel}
                     contextText={caselet.contextOfTheSituation}
@@ -443,6 +573,7 @@ function CaseletWorkspaceInner() {
             >
               <CaseletReader
                 caseletId={caselet.caseletId}
+                userScope={profile.id}
                 year={caselet.year}
                 contentLabel={caselet.contentLabel}
                 contextText={caselet.contextOfTheSituation}
@@ -455,7 +586,7 @@ function CaseletWorkspaceInner() {
 
             {/* Right Pane: Interactive Question Engine (7 cols) */}
             <div className="lg:col-span-7 space-y-4">
-              {currentQuestion && (
+              {currentQuestion ? (
                 <div className="rounded-2xl border-[3px] border-[#240747] bg-[#F9EFE9] p-3.5 sm:p-6 shadow-[4px_4px_0_#240747] sm:shadow-[6px_6px_0_#240747] space-y-3.5 sm:space-y-5">
                   {/* Question Stepper & Type Badge */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 sm:pb-4 border-b-2 border-[#240747]/15">
@@ -576,6 +707,33 @@ function CaseletWorkspaceInner() {
                     </div>
                   </div>
                 </div>
+              ) : (
+                <div className="rounded-2xl border-[3px] border-amber-700 bg-amber-50 p-6 shadow-[4px_4px_0_#b45309] space-y-3">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="text-amber-700 shrink-0 mt-0.5" size={20} />
+                    <div>
+                      <h2 className="font-display text-lg font-black text-amber-950">
+                        Questions could not be loaded for this caselet
+                      </h2>
+                      <p className="font-mono text-xs text-amber-900 mt-1">
+                        The passage loaded, but no active questions were returned by the server. Verify that SUPABASE_SERVICE_ROLE_KEY is configured in your environment and retry.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveQuestionIds(null);
+                        setCurrentIdx(0);
+                        void loadCaselet();
+                      }}
+                      className="nb-btn nb-btn-primary px-4 py-2 text-xs"
+                    >
+                      Reload Caselet
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           </div>
@@ -606,6 +764,7 @@ function CaseletWorkspaceInner() {
             </div>
             <CaseletReader
               caseletId={caselet.caseletId}
+              userScope={profile.id}
               year={caselet.year}
               contentLabel={caselet.contentLabel}
               contextText={caselet.contextOfTheSituation}

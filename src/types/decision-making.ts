@@ -186,4 +186,19 @@ export interface DmSubmissionResult {
   totalTimeSeconds: number;
   submittedAt: string;
   breakdown: DmQuestionGraded[];
+  profileUpdate?: {
+    earnedXp: number;
+    xp: number;
+    streakDays: number;
+  };
+}
+
+export interface DmProfile {
+  id: string;
+  fullName: string;
+  email: string;
+  xp: number;
+  streakDays: number;
+  lastPracticedDate: string | null;
+  createdAt: string;
 }

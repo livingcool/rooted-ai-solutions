@@ -50,10 +50,24 @@ export async function getDmAuthHeaders(): Promise<Record<string, string>> {
   return {};
 }
 
-export function getCaseletHighlights(caseletId: string): HighlightRange[] {
+function buildScopedKey(
+  prefix: string,
+  caseletId: string,
+  userScope: string = "guest"
+): string {
+  const safeScope = userScope.trim() || "guest";
+  return `${prefix}_${safeScope}_${caseletId}`;
+}
+
+export function getCaseletHighlights(
+  caseletId: string,
+  userScope: string = "guest"
+): HighlightRange[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(`dm_highlights_${caseletId}`);
+    const raw = window.localStorage.getItem(
+      buildScopedKey("dm_highlights", caseletId, userScope)
+    );
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -73,12 +87,13 @@ export function getCaseletHighlights(caseletId: string): HighlightRange[] {
 
 export function saveCaseletHighlights(
   caseletId: string,
-  ranges: HighlightRange[]
+  ranges: HighlightRange[],
+  userScope: string = "guest"
 ): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(
-      `dm_highlights_${caseletId}`,
+      buildScopedKey("dm_highlights", caseletId, userScope),
       JSON.stringify(ranges)
     );
   } catch (err) {
@@ -86,20 +101,39 @@ export function saveCaseletHighlights(
   }
 }
 
-export function getCaseletNotes(caseletId: string): string {
+export function getCaseletNotes(
+  caseletId: string,
+  userScope: string = "guest"
+): string {
   if (typeof window === "undefined") return "";
-  return window.localStorage.getItem(`dm_notes_${caseletId}`) ?? "";
+  return (
+    window.localStorage.getItem(
+      buildScopedKey("dm_notes", caseletId, userScope)
+    ) ?? ""
+  );
 }
 
-export function saveCaseletNotes(caseletId: string, notes: string): void {
+export function saveCaseletNotes(
+  caseletId: string,
+  notes: string,
+  userScope: string = "guest"
+): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(`dm_notes_${caseletId}`, notes);
+  window.localStorage.setItem(
+    buildScopedKey("dm_notes", caseletId, userScope),
+    notes
+  );
 }
 
-export function getCaseletDraft(caseletId: string): CaseletDraftState | null {
+export function getCaseletDraft(
+  caseletId: string,
+  userScope: string = "guest"
+): CaseletDraftState | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(`dm_draft_${caseletId}`);
+    const raw = window.localStorage.getItem(
+      buildScopedKey("dm_draft", caseletId, userScope)
+    );
     if (!raw) return null;
     return JSON.parse(raw) as CaseletDraftState;
   } catch (err) {
@@ -110,19 +144,26 @@ export function getCaseletDraft(caseletId: string): CaseletDraftState | null {
 
 export function saveCaseletDraft(
   caseletId: string,
-  draft: CaseletDraftState
+  draft: CaseletDraftState,
+  userScope: string = "guest"
 ): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(`dm_draft_${caseletId}`, JSON.stringify(draft));
+    window.localStorage.setItem(
+      buildScopedKey("dm_draft", caseletId, userScope),
+      JSON.stringify(draft)
+    );
   } catch (err) {
     console.error("Failed to save caselet draft:", err);
   }
 }
 
-export function clearCaseletDraft(caseletId: string): void {
+export function clearCaseletDraft(
+  caseletId: string,
+  userScope: string = "guest"
+): void {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(`dm_draft_${caseletId}`);
+  window.localStorage.removeItem(buildScopedKey("dm_draft", caseletId, userScope));
 }
 
 export function getXpStats(): DmXpStats {
