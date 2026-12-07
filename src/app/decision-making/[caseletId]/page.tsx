@@ -377,7 +377,7 @@ function CaseletWorkspaceInner() {
       </div>
 
       {/* Main Content */}
-      <div className="mx-auto max-w-[1320px] px-4 pt-6">
+      <div className="mx-auto max-w-[1320px] px-3 sm:px-4 pt-3 sm:pt-6">
         {debrief ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-5 lg:sticky lg:top-[84px] lg:max-h-[calc(100vh-100px)] lg:overflow-y-auto" data-lenis-prevent>
@@ -402,21 +402,21 @@ function CaseletWorkspaceInner() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-6 items-start">
             {/* Mobile Collapsible Caselet Reader Drawer */}
             <div className="lg:hidden">
               <button
                 type="button"
                 onClick={() => setMobileReaderOpen((prev) => !prev)}
-                className="flex w-full items-center justify-between rounded-xl border-[3px] border-[#240747] bg-[#F5E6C8] px-4 py-3 shadow-[4px_4px_0_#240747]"
+                className="flex w-full items-center justify-between rounded-xl border-[2.5px] border-[#240747] bg-[#F5E6C8] px-3.5 py-2.5 shadow-[3px_3px_0_#240747]"
               >
-                <span className="flex items-center gap-2 font-display text-sm font-black uppercase text-[#240747]">
-                  <BookOpen size={16} className="text-[#F6851B]" />
+                <span className="flex items-center gap-2 font-display text-xs sm:text-sm font-black uppercase text-[#240747]">
+                  <BookOpen size={15} className="text-[#F6851B]" />
                   {mobileReaderOpen
                     ? "Hide Caselet Passage & Data"
                     : "Read Caselet & Structured Data"}
                 </span>
-                {mobileReaderOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                {mobileReaderOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
 
               {mobileReaderOpen && (
@@ -453,11 +453,11 @@ function CaseletWorkspaceInner() {
             </div>
 
             {/* Right Pane: Interactive Question Engine (7 cols) */}
-            <div className="lg:col-span-7 space-y-5">
+            <div className="lg:col-span-7 space-y-4">
               {currentQuestion && (
-                <div className="rounded-2xl border-[3px] border-[#240747] bg-[#F9EFE9] p-4 sm:p-6 shadow-[4px_4px_0_#240747] sm:shadow-[6px_6px_0_#240747] space-y-5">
+                <div className="rounded-2xl border-[3px] border-[#240747] bg-[#F9EFE9] p-3.5 sm:p-6 shadow-[4px_4px_0_#240747] sm:shadow-[6px_6px_0_#240747] space-y-3.5 sm:space-y-5">
                   {/* Question Stepper & Type Badge */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b-2 border-[#240747]/15">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 sm:pb-4 border-b-2 border-[#240747]/15">
                     <div className="flex flex-wrap items-center gap-2">
                       {visibleQuestions.map((q, idx) => {
                         const isCurrent = idx === currentIdx;
@@ -510,31 +510,32 @@ function CaseletWorkspaceInner() {
                     onOpenStructuredDataMobile={() => setMobileSheetOpen(true)}
                   />
 
-                  {/* Deferred Feedback Notice & Prev/Next/Submit Bar (Sticky on Mobile) */}
-                  <div className="sticky bottom-0 z-20 -mx-4 px-4 py-3 bg-[#F9EFE9]/95 backdrop-blur-sm border-t-[3px] border-[#240747] sm:static sm:mx-0 sm:px-0 sm:py-0 sm:bg-transparent sm:backdrop-blur-none sm:border-t-2 sm:border-[#240747]/15 sm:pt-4 space-y-2.5 sm:space-y-3">
-                    <div className="flex items-center justify-between font-mono text-[11px] text-[#240747]/70">
+                  {/* Deferred Feedback Notice & Prev/Next/Submit Bar (Compact Sticky on Mobile) */}
+                  <div className="sticky bottom-0 z-20 -mx-3.5 px-3 py-2.5 bg-[#F9EFE9]/95 backdrop-blur-sm border-t-[2.5px] border-[#240747] sm:static sm:mx-0 sm:px-0 sm:py-0 sm:bg-transparent sm:backdrop-blur-none sm:border-t-2 sm:border-[#240747]/15 sm:pt-4 space-y-2 sm:space-y-3">
+                    <div className="hidden sm:flex items-center justify-between font-mono text-[11px] text-[#240747]/70">
                       <span>
                         {answeredCount}/{visibleQuestions.length} answered • Reveals on Submit
                       </span>
-                      <span className="hidden sm:inline">
+                      <span>
                         Tip: Right-click any option to cross out
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-                      <div className="flex items-center gap-1.5 sm:gap-2 flex-1 sm:flex-initial">
+                    <div className="flex items-center justify-between gap-2 sm:gap-3">
+                      <div className="flex items-center gap-1.5 sm:gap-2">
                         <button
                           type="button"
                           onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
                           disabled={currentIdx === 0}
-                          className="nb-btn nb-btn-ghost px-3 sm:px-4 py-2.5 text-xs disabled:opacity-40"
+                          aria-label="Previous question"
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border-2 border-[#240747] bg-[#F9EFE9] px-3 sm:px-4 py-2 font-display text-xs font-extrabold uppercase text-[#240747] shadow-[2px_2px_0_#240747] disabled:opacity-40"
                         >
                           <ArrowLeft size={14} /> <span className="hidden sm:inline">Prev</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setMobileSheetOpen(true)}
-                          className="lg:hidden nb-btn bg-[#F5E6C8] text-[#240747] px-3 py-2.5 text-xs flex-1 sm:flex-initial"
+                          className="lg:hidden inline-flex items-center justify-center gap-1 rounded-xl border-2 border-[#240747] bg-[#F5E6C8] px-3 py-2 font-display text-xs font-extrabold uppercase text-[#240747] shadow-[2px_2px_0_#240747]"
                         >
                           <BookOpen size={14} /> Passage
                         </button>
@@ -546,7 +547,8 @@ function CaseletWorkspaceInner() {
                             )
                           }
                           disabled={currentIdx >= visibleQuestions.length - 1}
-                          className="nb-btn nb-btn-ghost px-3 sm:px-4 py-2.5 text-xs disabled:opacity-40"
+                          aria-label="Next question"
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border-2 border-[#240747] bg-[#F9EFE9] px-3 sm:px-4 py-2 font-display text-xs font-extrabold uppercase text-[#240747] shadow-[2px_2px_0_#240747] disabled:opacity-40"
                         >
                           <span className="hidden sm:inline">Next</span> <ArrowRight size={14} />
                         </button>
@@ -557,15 +559,15 @@ function CaseletWorkspaceInner() {
                         onClick={() => void handleSubmitCaselet()}
                         disabled={!allVisibleAnswered || submitting}
                         data-testid="submit-caselet-btn"
-                        className="nb-btn nb-btn-primary w-full sm:w-auto px-5 sm:px-6 py-3 text-xs disabled:opacity-45"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border-[2.5px] border-[#240747] bg-[#F6851B] px-3.5 sm:px-6 py-2 sm:py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#240747] shadow-[3px_3px_0_#240747] hover:bg-[#240747] hover:text-[#F6851B] transition-colors disabled:opacity-45 whitespace-nowrap"
                       >
                         {submitting ? (
                           <>
-                            <Loader2 size={14} className="animate-spin" /> Evaluating...
+                            <Loader2 size={14} className="animate-spin" /> Wait...
                           </>
                         ) : (
                           <>
-                            <Send size={14} /> Submit ({answeredCount}/
+                            <Send size={13} /> Submit ({answeredCount}/
                             {visibleQuestions.length})
                           </>
                         )}
