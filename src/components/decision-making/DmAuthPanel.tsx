@@ -136,10 +136,10 @@ export function DmAuthPanel({
             <div className="inline-flex items-center gap-2 rounded-lg border-2 border-[#F6851B] bg-[#F6851B] px-3 py-1 font-mono text-[11px] font-black uppercase tracking-widest text-[#240747] mb-3">
               <Compass size={13} /> Learner Profile Required
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-black tracking-tight leading-tight">
+            <h1 className="font-display text-2xl sm:text-3xl font-black tracking-tight leading-tight !text-[#F9EFE9]">
               {title}
             </h1>
-            <p className="mt-2 font-sans text-xs sm:text-sm text-[#F5E6C8]/90 leading-relaxed">
+            <p className="mt-2 font-sans text-xs sm:text-sm !text-[#F5E6C8]/90 leading-relaxed">
               {subtitle}
             </p>
           </div>
@@ -181,9 +181,22 @@ export function DmAuthPanel({
             {errorMsg && (
               <div
                 role="alert"
-                className="rounded-xl border-2 border-rose-700 bg-rose-50 px-4 py-3 font-mono text-xs font-bold text-rose-900"
+                className="rounded-xl border-2 border-rose-700 bg-rose-50 px-4 py-3 font-mono text-xs font-bold text-rose-900 space-y-2"
               >
-                {errorMsg}
+                <div>{errorMsg}</div>
+                {mode === "signup" &&
+                  errorMsg.toLowerCase().includes("already exists") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode("login");
+                        setErrorMsg(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border-2 border-[#240747] bg-[#F6851B] px-3 py-1 font-display text-[11px] font-black uppercase text-[#240747] hover:bg-[#240747] hover:text-[#F6851B] transition-colors"
+                    >
+                      <LogIn size={12} /> Switch to Log In
+                    </button>
+                  )}
               </div>
             )}
 

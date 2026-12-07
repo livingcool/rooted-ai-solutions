@@ -42,10 +42,20 @@ export async function POST(request: Request) {
 
     if (createErr) {
       const msg = createErr.message || "Unable to create user";
+      const lower = msg.toLowerCase();
+      if (lower.includes("not allowed")) {
+        return NextResponse.json(
+          {
+            error:
+              "Server configuration error ('User not allowed'): SUPABASE_SERVICE_ROLE_KEY in your hosting environment variables is missing admin permissions or set to an anon key. Update SUPABASE_SERVICE_ROLE_KEY to your sb_secret_... key and redeploy.",
+          },
+          { status: 500 }
+        );
+      }
       const isDuplicate =
-        msg.toLowerCase().includes("already") ||
-        msg.toLowerCase().includes("registered") ||
-        msg.toLowerCase().includes("exists");
+        lower.includes("already") ||
+        lower.includes("registered") ||
+        lower.includes("exists");
       return NextResponse.json(
         {
           error: isDuplicate
