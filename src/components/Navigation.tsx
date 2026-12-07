@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { name: "Services", href: "/services" },
   { name: "How It Works", href: "/#how-it-works" },
   { name: "Use Cases", href: "/case-studies" },
+  { name: "DM Lab", href: "/decision-making" },
   { name: "About", href: "/#about" },
   { name: "Blog", href: "/blog" },
   { name: "Careers", href: "/careers" },
@@ -54,7 +55,7 @@ const Navigation = () => {
       >
         <div
           style={{ maxWidth: 1320, margin: "0 auto" }}
-          className="flex items-center justify-between px-8 h-[72px]"
+          className="flex items-center justify-between px-4 sm:px-8 h-[72px]"
         >
           {/* Logo */}
           <Link
@@ -67,7 +68,7 @@ const Navigation = () => {
 
 
           {/* Desktop Nav Links */}
-          <div className="!hidden md:!flex items-center gap-8 nav-desktop-links">
+          <div className="!hidden md:!flex items-center gap-4 lg:gap-8 nav-desktop-links">
             {NAV_LINKS.map((link) => {
               const isActive = pathname === link.href;
               return (
@@ -146,7 +147,7 @@ const Navigation = () => {
           }}
         >
           {/* Nav Links */}
-          <div className="flex flex-col flex-1 px-6 pt-8 overflow-y-auto" style={{ gap: 0 }}>
+          <div className="flex flex-col flex-1 px-6 pt-4 overflow-y-auto" style={{ gap: 0, touchAction: "pan-y" }}>
             {NAV_LINKS.map((link, i) => (
               <Link
                 key={link.name}
@@ -154,13 +155,13 @@ const Navigation = () => {
                 style={{
                   fontFamily: "var(--font-display)",
                   fontWeight: 800,
-                  fontSize: "2.2rem",
+                  fontSize: "clamp(1.45rem, 5.5vw, 2.1rem)",
                   color: pathname === link.href ? "#F6851B" : "#240747",
                   textDecoration: "none",
                   letterSpacing: "-0.03em",
                   lineHeight: 1.1,
                   borderBottom: "3px solid #240747",
-                  padding: "1.25rem 0",
+                  padding: "0.9rem 0",
                   animation: `nb-slide-up 0.4s cubic-bezier(0.22,1,0.36,1) ${i * 0.06}s forwards`,
                   opacity: 0,
                 }}

@@ -1,0 +1,646 @@
+[
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C11",
+    "content_label": "content",
+    "context_of_the_situation": "Orion Retail, a traditional brick-and-mortar hypermarket chain with 6,000 employees, acquired DashCart, a 400-person quick-commerce startup known for its flat hierarchy, rapid experimentation, and ESOP-heavy compensation. Six months post-acquisition, integration is failing. Orion's legacy regional managers feel threatened by DashCart's young tech leads who earn 30% higher cash+ESOP packages and bypass formal approval chains. Meanwhile, 18% of DashCart's senior engineers have resigned, citing 'suffocating bureaucracy' after Orion's HR imposed mandatory 9-to-6 biometric attendance and standardized appraisal bands.",
+    "structured_data": null,
+    "questions": [
+      {
+        "question_number": 31,
+        "question_type": "Course of Action",
+        "question": "Chief Integration Officer Neha must halt the exodus of DashCart's core engineering talent without alienating Orion's 6,000 legacy retail employees. What is the BEST structural approach for Neha?",
+        "statements": [],
+        "options": {
+          "A": "Enforce Orion's 9-to-6 biometric and pay policies uniformly across DashCart so legacy managers see zero favoritism.",
+          "B": "Grant DashCart complete permanent independence with zero coordination with Orion's supply chain or finance teams.",
+          "C": "Ring-fence DashCart's tech/product unit with flexible work norms and market-benchmarked tech compensation, while creating joint cross-functional pods with shared omnichannel KPIs so Orion retail managers and DashCart leads collaborate on common revenue goals.",
+          "D": "Raise all 6,000 Orion retail employees' salaries by 30% immediately to eliminate the pay gap.",
+          "E": "Replace DashCart's departing engineers with lower-cost IT contractors who accept Orion's biometric attendance rules."
+        },
+        "given_answer": "C",
+        "answer_source": "model_derived",
+        "valid_reason": "In asymmetric M&A (legacy retailer acquiring a tech startup), forcing uniform legacy rules (Option A) destroys the exact agile capability Orion paid to acquire, whereas complete isolation (Option B) forfeits all omnichannel synergies. Option C preserves DashCart's talent-retention norms through deliberate ring-fencing while aligning both cultures around shared commercial KPIs via joint pods. Option D is financially ruinous across 6,000 staff, and Option E replaces irreplaceable product-engineering IP with short-term contractors.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 32,
+        "question_type": "Root-Cause / Motive Diagnosis",
+        "question": "During a town hall, an Orion regional manager with 14 years of tenure asks bluntly why DashCart's 27-year-old leads don't have to punch biometric cards while store managers do. Which underlying issue is MOST driving the legacy managers' hostility?",
+        "statements": [],
+        "options": {
+          "A": "Legacy managers genuinely believe biometric punch-ins increase software coding productivity.",
+          "B": "Perceived status erosion and lack of transparent communication explaining why different job families require different operating models and how legacy managers fit into the omnichannel future.",
+          "C": "DashCart's engineers are deliberately disrespectful to older colleagues.",
+          "D": "Orion's biometric hardware is outdated and malfunctions frequently.",
+          "E": "Legacy managers want to transfer into software engineering roles themselves."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Workplace resistance to differentiated policies rarely stems from the rule itself (biometric attendance) but from perceived status threat and ambiguity about fairness. Option B accurately diagnoses the human dynamic: without clear leadership communication explaining functional differences (store floor shifts vs. asynchronous tech builds) and showing legacy managers their vital role in omnichannel fulfillment, special norms look like unfair elitism. Options A, C, D, and E misread the emotional and organizational root cause.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 33,
+        "question_type": "Ranking / Sequence",
+        "question": "Neha wants to reset the integration over the next 90 days. She lists four actions:\nArrange the actions in the MOST effective chronological sequence to rebuild trust and unlock M&A value.",
+        "statements": [
+          "1. Conduct joint listening sessions with Orion regional heads and DashCart leads to surface friction points and co-define shared omnichannel customer goals.",
+          "2. Publish a transparent 'Role-Based Operating Charter' explaining why store operations and software engineering have distinct schedules and pay benchmarks.",
+          "3. Launch a pilot integrating DashCart's 15-minute delivery app with 10 Orion hypermarkets, rewarding both teams on joint order-fulfillment bonuses.",
+          "4. Terminate any legacy manager who criticizes DashCart's flexible work policy."
+        ],
+        "options": {
+          "A": "1, 2, 3",
+          "B": "4, 2, 1",
+          "C": "3, 1, 2",
+          "D": "2, 4, 3",
+          "E": "1, 4, 3"
+        },
+        "given_answer": "A",
+        "answer_source": "model_derived",
+        "valid_reason": "Punitive firing of dissenting legacy managers (Statement 4) would terrify the 6,000-person core business and guarantee sabotage, ruling out Options B, D, and E. Option A (1, 2, 3) follows proven M&A change management: first listen and align on shared customer goals (1), next codify transparent role-based fairness norms (2), and then prove the partnership works through a high-visibility joint pilot with shared incentives (3).",
+        "data_quality_notes": null
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C12",
+    "content_label": "content",
+    "context_of_the_situation": "SwiftPort Logistics is a $1.2 billion logistics unicorn managing freight customs and warehouse dispatch for 800 enterprise clients. At 2:00 AM on a Tuesday, a ransomware syndicate locks SwiftPort's primary dispatch servers and demands $3 million in cryptocurrency within 48 hours, threatening to leak 1.5 million customer shipping records and KYC documents. SwiftPort's CISO confirms that clean offline backups exist, but restoring all systems safely and verifying zero backdoors will take 6 days—during which freight delays will cost SwiftPort roughly ₹5 crore per day in SLA penalties and lost bookings. Paying the ransom might unlock servers in 12 hours, though cybersecurity experts note 35% of syndicates still leak data or leave persistent malware.",
+    "structured_data": null,
+    "questions": [
+      {
+        "question_number": 34,
+        "question_type": "Course of Action",
+        "question": "CEO Karthik convenes an emergency crisis room with Legal, CISO, and Operations at 4:00 AM. What is the BEST overarching strategy for Karthik?",
+        "statements": [],
+        "options": {
+          "A": "Pay the $3 million ransom immediately through an anonymous shell intermediary so servers resume in 12 hours and clients never learn of the breach.",
+          "B": "Refuse the ransom, activate clean-backup restoration alongside manual/fallback dispatch protocols for critical shipments, report the incident to CERT-In and law enforcement as legally mandated, and proactively notify affected enterprise clients with transparent recovery timelines.",
+          "C": "Shut down all customer communication portals for 6 days and tell clients the outage is due to 'scheduled cloud maintenance.'",
+          "D": "Refuse the ransom and wait until the 48-hour deadline expires to see if the hackers actually leak data before informing clients or regulators.",
+          "E": "Negotiate with the hackers to pay $1 million now and $2 million next month after checking whether backups work."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Option B upholds legal compliance (CERT-In mandatory reporting), operational integrity, and long-term trust: paying cybercriminals (Options A, E) funds illegal syndicates, offers no guarantee against data leaks or residual malware (35% risk), and risks regulatory sanctions; lying about 'scheduled maintenance' (Option C) or delaying disclosure (Option D) destroys enterprise client trust permanently once the leak goes public. Activating clean backups + manual triage for urgent freight + transparent client communication is the gold-standard crisis response.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 35,
+        "question_type": "Multi-Statement Combination",
+        "question": "While backups are being restored, SwiftPort's Chief Legal Officer warns that some enterprise clients may invoke force majeure or threaten lawsuits over the 6-day delay. Which combination of actions during the 6-day restoration window will BEST preserve client retention?",
+        "statements": [
+          "1. Prioritize manual dispatch recovery for time-critical perishable and pharmaceutical shipments first.",
+          "2. Provide twice-daily factual status briefings from the CTO/CISO directly to enterprise client CIOs.",
+          "3. Offer proactive SLA credit waivers and third-party forensic clearance certificates once systems go live.",
+          "4. Blame SwiftPort's cloud hosting provider publicly on LinkedIn to deflect client anger.",
+          "5. Require clients to sign a liability waiver before SwiftPort resumes their freight dispatch."
+        ],
+        "options": {
+          "A": "1, 2 and 3",
+          "B": "1, 3 and 4",
+          "C": "2, 3 and 5",
+          "D": "1, 2 and 5",
+          "E": "2, 4 and 5"
+        },
+        "given_answer": "A",
+        "answer_source": "model_derived",
+        "valid_reason": "During a severe operational outage, enterprise clients value triage prioritization (1), transparent technical updates from senior leadership (2), and tangible accountability plus verified security assurance (3). Deflecting blame publicly onto a vendor (4) looks unprofessional and invites counter-claims, while coercing distressed clients into signing liability waivers to get their freight moving (5) guarantees mass churn.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 36,
+        "question_type": "Information Evaluation",
+        "question": "Post-recovery, forensic investigators trace the intrusion to a single logistics coordinator who clicked a phishing link on a personal laptop connected to SwiftPort's VPN without multi-factor authentication (MFA). Which conclusion is MOST accurate for the Board's post-incident review?",
+        "statements": [],
+        "options": {
+          "A": "Firing the logistics coordinator will prevent future ransomware attacks.",
+          "B": "The breach was primarily an architectural security failure—allowing un-managed personal devices on corporate VPN without mandatory MFA and network segmentation.",
+          "C": "Offline backups were unnecessary since the company still suffered 6 days of downtime.",
+          "D": "SwiftPort should ban employees from using email on Tuesdays.",
+          "E": "Paying the ransom would have prevented the phishing vulnerability from recurring."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Human phishing clicks are statistically inevitable across thousands of employees; resilient enterprises design defense-in-depth (managed endpoints, mandatory MFA, zero-trust network segmentation) so one click cannot encrypt primary dispatch servers. Option B accurately pinpoints the systemic architectural failure, whereas Option A scapegoats a single employee and Options C, D, and E draw flawed conclusions.",
+        "data_quality_notes": null
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C13",
+    "content_label": "content",
+    "context_of_the_situation": "PureSip Beverages is a ₹600 crore FMCG brand selling packaged juices and iced teas in PET plastic bottles across India. At a high-profile sustainability summit, PureSip's CEO publicly pledged to transition 100% of its packaging to biodegradable plant-based bottles within 18 months. Six months into R&D, Supply Chain Head Manish delivers grim news: plant-based bottles cost 38% more per unit, shorten shelf life in Indian summer heat from 9 months to 4 months (increasing distributor spoilage), and domestic suppliers can currently meet only 30% of PureSip's volume. Absorbing the full cost would turn PureSip's 11% net margin negative, while passing the full cost to price-sensitive consumers would cut sales volume by an estimated 25%.",
+    "structured_data": null,
+    "questions": [
+      {
+        "question_number": 37,
+        "question_type": "Course of Action",
+        "question": "The CEO fears being accused of 'greenwashing' if PureSip quietly abandons its 18-month pledge, yet forcing an unviable 100% switch risks bankrupting the company. What is the BEST strategic course of action?",
+        "statements": [],
+        "options": {
+          "A": "Quietly delete the summit press release from PureSip's website and continue using virgin PET plastic without mentioning the pledge again.",
+          "B": "Switch 100% to plant-based bottles anyway and raise retail prices by 35%, accepting a 25% volume collapse.",
+          "C": "Publicly publish a transparent technical progress report revising the timeline: immediately roll out plant-based bottles for premium/high-turnover metro SKUs (using the available 30% supply), transition the remaining 70% to 100% recycled rPET bottles with a closed-loop collection program, and co-invest in R&D for heat-resistant bio-packaging.",
+          "D": "Keep virgin PET bottles but print 'Eco-Friendly Vision' and green leaves on the label to maintain brand perception.",
+          "E": "Fire Manish for failing to find cheaper plant-based bottle suppliers."
+        },
+        "given_answer": "C",
+        "answer_source": "model_derived",
+        "valid_reason": "Option C demonstrates mature ESG leadership: radical honesty about real-world supply and shelf-life constraints avoids greenwashing (unlike Options A and D), while taking immediate, commercially viable environmental action (using the 30% bio-supply on fast-moving premium SKUs where 4-month shelf life works, and shifting the remaining 70% to circular rPET) protects margins and advances sustainability credibly. Option B destroys the business financially, and Option E shoots the messenger.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 38,
+        "question_type": "Information Evaluation",
+        "question": "Before finalizing the revised dual-packaging roadmap, the Marketing Head worries that launching plant-based bottles only in metro cities will trigger backlash from Tier-2/3 consumers. Which piece of consumer research, if true, will BEST guide PureSip's rollout?",
+        "statements": [],
+        "options": {
+          "A": "Metro consumers are willing to pay a 12–15% sustainability premium and turn over retail shelf stock within 45 days, whereas Tier-2/3 distributors hold inventory for 5–6 months and prioritize ₹20 price points.",
+          "B": "PureSip's main competitor has not made any public sustainability pledge.",
+          "C": "Plant-based bottles have a slightly lighter green tint than clear PET.",
+          "D": "Most consumers do not know what the acronym 'rPET' stands for.",
+          "E": "Packaging accounts for 14% of PureSip's total cost of goods sold."
+        },
+        "given_answer": "A",
+        "answer_source": "model_derived",
+        "valid_reason": "Option A directly validates the operational and commercial logic of the segmented rollout: 45-day metro turnover easily fits within the 4-month bio-bottle shelf life and metro willingness-to-pay absorbs part of the cost premium, while Tier-2/3's 5–6 month distributor cycle makes 4-month bio-bottles physically unusable there (proving rPET is genuinely better for Tier-2/3 quality and affordability). Options B, C, D, and E do not resolve the shelf-life and pricing trade-off.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 39,
+        "question_type": "Policy / Precedent Design",
+        "question": "To prevent executives from making unvetted public ESG or product pledges that operations cannot deliver, what internal governance rule should PureSip's Board adopt?",
+        "statements": [],
+        "options": {
+          "A": "Prohibit the CEO from speaking at external sustainability conferences.",
+          "B": "Require any public quantitative ESG or product commitment to receive pre-announcement technical, supply-chain, and financial feasibility sign-off from Operations and Finance.",
+          "C": "Allow Marketing to announce aspirational targets freely as long as a tiny legal disclaimer is added at the bottom of press releases.",
+          "D": "Tie 100% of the Supply Chain Head's bonus to meeting whatever targets the CEO announces publicly.",
+          "E": "Only announce sustainability pledges after competitors have already achieved them."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Option B fixes the exact governance gap that caused the crisis—disconnecting visionary PR from operational feasibility—by requiring cross-functional sign-off before public commitments are made. Option A silences legitimate leadership thought-leadership; Option C institutionalizes greenwashing via fine print; Option D punishes operations for unvetted promises; and Option E turns PureSip into a permanent laggard.",
+        "data_quality_notes": null
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C14",
+    "content_label": "content",
+    "context_of_the_situation": "FinCore Systems is executing a critical Core Banking Migration for a national bank. The project involves seven activities (A through G) with strict precedence dependencies (see network diagram and table). The bank's contract mandates completion within 14 days; every day of delay beyond Day 14 incurs a strict SLA penalty of ₹6 lakh per day. To accelerate delivery, FinCore can 'crash' (shorten) certain activities by deploying extra senior engineers at a fixed daily crashing cost, up to each activity's maximum crash limit.",
+    "structured_data": {
+      "network_diagram": {
+        "nodes": ["A", "B", "C", "D", "E", "F", "G"],
+        "edges": [
+          ["A", "B"], ["B", "E"], ["E", "G"],
+          ["A", "C"], ["C", "F"], ["F", "G"],
+          ["A", "D"], ["D", "F"]
+        ],
+        "paths": [
+          {"path": "A -> B -> E -> G", "normal_duration_days": 16},
+          {"path": "A -> C -> F -> G", "normal_duration_days": 17},
+          {"path": "A -> D -> F -> G", "normal_duration_days": 14}
+        ]
+      },
+      "activities": [
+        {"activity": "A", "normal_days": 2, "max_crash_days": 0, "crash_cost_per_day_lakhs": null},
+        {"activity": "B", "normal_days": 6, "max_crash_days": 2, "crash_cost_per_day_lakhs": 2.5},
+        {"activity": "C", "normal_days": 8, "max_crash_days": 3, "crash_cost_per_day_lakhs": 2.0},
+        {"activity": "D", "normal_days": 5, "max_crash_days": 1, "crash_cost_per_day_lakhs": 1.5},
+        {"activity": "E", "normal_days": 5, "max_crash_days": 2, "crash_cost_per_day_lakhs": 3.0},
+        {"activity": "F", "normal_days": 4, "max_crash_days": 2, "crash_cost_per_day_lakhs": 3.5},
+        {"activity": "G", "normal_days": 3, "max_crash_days": 1, "crash_cost_per_day_lakhs": 5.0}
+      ],
+      "contract_terms": {
+        "target_deadline_days": 14,
+        "delay_penalty_per_day_lakhs": 6.0
+      }
+    },
+    "questions": [
+      {
+        "question_number": 40,
+        "question_type": "Quantitative / Analytical DM",
+        "question": "If FinCore does NOT crash any activity, how many days will the migration take and what total delay penalty will FinCore pay?",
+        "statements": [],
+        "options": {
+          "A": "16 days; ₹12 lakh",
+          "B": "17 days; ₹18 lakh",
+          "C": "14 days; ₹0",
+          "D": "17 days; ₹12 lakh",
+          "E": "33 days; ₹114 lakh"
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Evaluating all three parallel paths: Path 1 (A-B-E-G) = 2+6+5+3 = 16 days; Path 2 (A-C-F-G) = 2+8+4+3 = 17 days; Path 3 (A-D-F-G) = 2+5+4+3 = 14 days. The project finishes only when the longest (critical) path completes, which is 17 days (3 days past the 14-day deadline). At ₹6 lakh/day, the penalty is 3 × ₹6 lakh = ₹18 lakh (Option B). Option A mistakes Path 1 for the critical path, and Option E wrongly adds all activities sequentially.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 41,
+        "question_type": "Quantitative / Analytical DM",
+        "question": "To minimize total extra cost (Total Crashing Cost + Delay Penalty), what is the optimal completion time and minimum total extra cost FinCore can achieve?",
+        "statements": [],
+        "options": {
+          "A": "16 days; ₹14.0 lakh",
+          "B": "15 days; ₹12.5 lakh",
+          "C": "14 days; ₹11.0 lakh",
+          "D": "14 days; ₹12.0 lakh",
+          "E": "14 days; ₹15.0 lakh"
+        },
+        "given_answer": "C",
+        "answer_source": "model_derived",
+        "valid_reason": "Step-by-step optimal crashing against the ₹6L/day penalty: (1) Reduce Day 17→16: Only Path 2 is at 17 days, so crash C by 1 day (₹2.0L < ₹6L). Now P1=16, P2=16, P3=14. (2) Reduce Day 16→15: Both P1 and P2 are at 16 days. Cheapest joint cut is B (₹2.5L) + C (₹2.0L) = ₹4.5L (< ₹6L, and cheaper than G at ₹5.0L). Now P1=15, P2=15, P3=14. (3) Reduce Day 15→14: Again crash B (₹2.5L) + C (₹2.0L) = ₹4.5L (< ₹6L; total used: B=2/2, C=3/3). Now all three paths finish in 14 days with ₹0 penalty and total crashing cost = ₹2.0 + ₹4.5 + ₹4.5 = ₹11.0 lakh (Option C).",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 42,
+        "question_type": "Quantitative / Analytical DM",
+        "question": "Suppose the bank offers an early-completion bonus of ₹6 lakh if FinCore finishes on Day 13 instead of Day 14. Starting from the optimal 14-day schedule (where B has been crashed by 2 days and C by 3 days), what is the cheapest way to shave off 1 more day (Day 14→13), and should FinCore take the bonus?",
+        "statements": [],
+        "options": {
+          "A": "Crash E (₹3.0L) and F (₹3.5L) for ₹6.5L; reject the bonus.",
+          "B": "Crash G by 1 day for ₹5.0L; accept the bonus for a net gain of ₹1.0 lakh.",
+          "C": "Crash D by 1 day for ₹1.5L; accept the bonus for a net gain of ₹4.5 lakh.",
+          "D": "Crash E by 1 day for ₹3.0L; accept the bonus for a net gain of ₹3.0 lakh.",
+          "E": "It is impossible to reach Day 13 because B and C are already fully crashed."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "At Day 14, all three paths (P1, P2, P3) are simultaneously critical at 14 days, so reaching Day 13 requires shortening all three paths by 1 day. Crashing D alone (Option C) or E alone (Option D) fails to shorten the other critical paths. Comparing valid cuts across all three paths: crashing E + F costs ₹3.0L + ₹3.5L = ₹6.5L (Option A, unprofitable), whereas crashing G—which sits on all three paths—costs only ₹5.0L! Since ₹5.0L < ₹6.0L bonus, crashing G by 1 day yields a net profit of ₹1.0 lakh (Option B).",
+        "data_quality_notes": null
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C15",
+    "content_label": "content",
+    "context_of_the_situation": "BazaarNow is India's third-largest e-commerce marketplace. Two weeks before the annual 'Mega Diwali Carnival'—which accounts for 30% of BazaarNow's annual GMV—the Trust & Safety team flags a surge of counterfeit luxury sneakers and wireless earbuds listed by 14 high-volume third-party sellers. Together, these 14 sellers are projected to drive ₹85 crore in festive sales. The Category Head argues that since BazaarNow is merely an 'intermediary marketplace,' delisting all 14 sellers right before Diwali will hurt GMV targets and push bargain-hunting shoppers to rival platforms.",
+    "structured_data": null,
+    "questions": [
+      {
+        "question_number": 43,
+        "question_type": "Course of Action",
+        "question": "As Chief Operating Officer, how should you respond to the Trust & Safety alert two weeks before the Mega Diwali Carnival?",
+        "statements": [],
+        "options": {
+          "A": "Allow the 14 sellers to sell during Diwali to hit GMV targets, and quietly delist them in November once the festive rush ends.",
+          "B": "Immediately freeze the flagged luxury listings of the 14 sellers, require authenticated brand-authorization invoices within 48 hours to reinstate legitimate SKUs, permanently ban confirmed counterfeiters, and reallocate promotional slots to verified authorized sellers.",
+          "C": "Add a small 'Third-Party Seller — Authenticity Not Guaranteed' disclaimer on their product pages and let customers decide.",
+          "D": "Delist all third-party electronics and footwear sellers across the entire platform until Diwali is over.",
+          "E": "Charge the 14 sellers a 5% higher platform commission to build a customer refund pool."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Knowingly profiting from counterfeit goods destroys long-term consumer trust, invites brand-owner trademark lawsuits, and voids intermediary safe-harbor protections under e-commerce rules (ruling out Options A, C, and E). Option B acts decisively and proportionately: freezing only the flagged listings with a 48-hour invoice verification window protects any falsely flagged genuine seller while swiftly removing counterfeiters and shifting festive traffic to verified sellers. Option D overreacts by punishing thousands of honest sellers.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 44,
+        "question_type": "Information Evaluation",
+        "question": "The Category Head protests that freezing the 14 sellers' listings will cause a ₹85 crore GMV shortfall. Which of the following data points will BEST counter the Category Head's financial argument?",
+        "statements": [],
+        "options": {
+          "A": "BazaarNow's festive marketing budget is ₹40 crore.",
+          "B": "Historical data shows that customers who receive a counterfeit item have a 72% churn rate and generate 4× higher customer-support and return-logistics costs, wiping out 3× the short-term commission earned.",
+          "C": "One of the 14 sellers joined BazaarNow only four months ago.",
+          "D": "Rival marketplaces also face occasional counterfeit complaints.",
+          "E": "Luxury sneakers have higher search volume in metro cities than Tier-3 towns."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "To overrule a short-term GMV argument in a corporate boardroom, connect ethics directly to long-term unit economics and customer lifetime value (LTV). Option B proves mathematically that counterfeit GMV is value-destructive: 72% customer churn plus 4× reverse-logistics/support costs destroys 3× more profit than the short-term festive commission generates. Options A, C, D, and E do not refute the Category Head's revenue logic.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 45,
+        "question_type": "Policy / Precedent Design",
+        "question": "To prevent counterfeit surges before future peak sales without creating massive onboarding friction for small honest merchants, which platform policy is MOST effective?",
+        "statements": [],
+        "options": {
+          "A": "Ban all sellers with less than ₹10 crore in annual turnover from listing on BazaarNow.",
+          "B": "Require pre-listing brand authorization certificates specifically for high-counterfeit 'gated' categories (luxury apparel, branded audio, cosmetics), backed by automated price-anomaly detection and escrow holdbacks for new high-volume sellers.",
+          "C": "Inspect every single parcel physically at BazaarNow warehouses before shipping.",
+          "D": "Rely solely on customer post-delivery reviews to identify counterfeit sellers.",
+          "E": "Make the Category Head personally pay for any customer counterfeit refunds."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Option B applies risk-based platform governance: gating only high-counterfeit branded categories protects small honest sellers in unbranded categories from friction, while automated price-anomaly triggers and escrow holdbacks catch sudden festive fraud proactively. Option A discriminates against honest SMBs; Option C is operationally impossible at marketplace scale; Option D is purely reactive after customers are harmed; and Option E is punitive rather than preventive.",
+        "data_quality_notes": null
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C16",
+    "content_label": "content",
+    "context_of_the_situation": "Veritas Advisory is a boutique M&A investment firm. An anonymous whistleblower submits detailed receipts through the ethics hotline accusing Kabir, the firm's #1 Managing Director—who brought in ₹45 crore in advisory fees this year (40% of firm revenue)—of padding client-entertainment expenses by ₹18 lakh over 18 months using fabricated restaurant invoices. Kabir is currently in the final two weeks of closing a landmark ₹1,000 crore cross-border acquisition where the client's promoter insists on dealing only with Kabir.",
+    "structured_data": null,
+    "questions": [
+      {
+        "question_number": 46,
+        "question_type": "Course of Action",
+        "question": "Chief Compliance Officer Ritu verifies privately that at least ₹12 lakh of the restaurant invoices are from a catering firm owned by Kabir's brother-in-law on dates when Kabir was abroad. The Managing Partner begs Ritu to 'handle it quietly with a fine' after the landmark deal closes. What is the BEST course of action for Ritu?",
+        "statements": [],
+        "options": {
+          "A": "Agree to fine Kabir ₹18 lakh quietly after the deal closes so the firm doesn't lose its landmark transaction or 40% revenue generator.",
+          "B": "Report the verified fraud immediately to the Audit Committee / Board, suspend Kabir's expense-approval privileges, initiate a formal disciplinary investigation, and put a co-lead senior partner on the live deal to ensure client continuity while enforcing zero-tolerance accountability.",
+          "C": "Publicly announce Kabir's expense fraud to the live acquisition client immediately so they can switch advisors.",
+          "D": "Ignore the anonymous whistleblower since ₹18 lakh is trivial compared to ₹45 crore in fees.",
+          "E": "Ask Kabir to quietly repay ₹12 lakh to the finance department and destroy the audit file."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "In financial advisory, tolerating deliberate related-party invoice fraud from a top rainmaker destroys institutional integrity and creates massive regulatory and fiduciary risk. Option B upholds non-negotiable governance (escalating verified evidence to the Audit Committee and removing expense authority) while managing commercial risk prudently by pairing a co-lead partner on the live deal so the client isn't left stranded. Options A, D, and E cover up verified fraud for money, while Option C unnecessarily breaches internal confidentiality before formal disciplinary proceedings conclude.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 47,
+        "question_type": "Negation / Exception",
+        "question": "During the Audit Committee hearing, Kabir's supporters argue against terminating him. Which of the following arguments is the MOST ethically flawed rationale that the Audit Committee MUST reject?",
+        "statements": [],
+        "options": {
+          "A": "Ensuring Kabir receives a fair hearing to respond to the documented evidence before final termination.",
+          "B": "Reviewing whether any client was overbilled directly so Veritas can refund affected clients proactively.",
+          "C": "Arguing that because Kabir generated ₹45 crore in fees, ₹18 lakh in fabricated invoices should be treated as an informal performance bonus rather than fraud.",
+          "D": "Assessing how to transition Kabir's active client relationships smoothly to other partners.",
+          "E": "Auditing whether similar expense-approval loopholes exist among other Managing Directors."
+        },
+        "given_answer": "C",
+        "answer_source": "model_derived",
+        "valid_reason": "Treating deliberate invoice fabrication as an 'informal bonus' for high revenue generators (Option C) establishes a toxic two-tier ethical standard where rainmakers are above the law—fatally corroding compliance culture across the entire firm. By contrast, Options A (due process), B (client restitution), D (transition planning), and E (systemic audit) are all legitimate, responsible governance considerations.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 48,
+        "question_type": "Policy / Precedent Design",
+        "question": "After Kabir is terminated, junior analysts express fear that whistleblowing against powerful partners could still expose them to retaliation. Which measure will BEST strengthen whistleblower trust at Veritas?",
+        "statements": [],
+        "options": {
+          "A": "Require whistleblowers to disclose their names so HR can protect them better.",
+          "B": "Outsource the ethics hotline to an independent third-party platform reporting directly to the independent Audit Committee Chair, publish anonymized annual summaries of actions taken on verified reports, and codify strict anti-retaliation protections.",
+          "C": "Offer a ₹10 lakh cash bounty for any anonymous tip, even if unverified.",
+          "D": "Have the Managing Partner personally review all hotline submissions first.",
+          "E": "Restrict hotline access only to Vice Presidents and above."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Employees trust whistleblower channels when anonymity is technically guaranteed, oversight bypasses conflicted executives, and they see proof that verified reports lead to real action. Option B achieves all three via an independent third-party intake reporting to the Audit Committee plus anonymized outcome transparency. Option A kills anonymity; Option C encourages malicious false accusations; Option D puts the conflicted Managing Partner as gatekeeper; and Option E excludes junior staff who most often spot irregularities.",
+        "data_quality_notes": null
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C17",
+    "content_label": "content",
+    "context_of_the_situation": "NexaSoft, a 3,000-employee SaaS company in Bengaluru, operated fully remotely for three years, during which 40% of its engineers relocated to Tier-2 hometowns like Mysuru, Kochi, and Jaipur to care for aging parents or lower living costs. Last month, the new CEO noticed slower cross-team product launches and abruptly issued a blanket '5-Days-a-Week Return to Office (RTO)' mandate effective in 30 days, warning that non-compliance would freeze promotions. Within a week, an anonymous employee petition gathered 1,400 signatures, Glassdoor ratings plunged, and 12 principal architects began interviewing with remote-first competitors.",
+    "structured_data": null,
+    "questions": [
+      {
+        "question_number": 49,
+        "question_type": "Course of Action",
+        "question": "CHRO Priya advises the CEO that enforcing the 30-day blanket mandate will trigger massive attrition among senior architects, while completely reversing it immediately may make the CEO look indecisive. What is the BEST calibrated course of action?",
+        "statements": [],
+        "options": {
+          "A": "Double down on the 30-day 5-day RTO mandate and replace anyone who resigns with fresh campus hires in Bengaluru.",
+          "B": "Retract the mandate completely and promise permanent 100% remote work forever, regardless of team performance.",
+          "C": "Pause the 30-day deadline, adopt a structured hybrid model (e.g., 2–3 anchor days/week for Bengaluru-based teams and quarterly in-person collaboration sprints with travel support for relocated Tier-2 engineers), and tie promotions strictly to measurable output and collaboration metrics.",
+          "D": "Exempt only the 12 principal architects from the RTO mandate secretly while enforcing 5-day RTO on everyone else.",
+          "E": "Keep the 5-day mandate but offer free office lunches and a gym membership to boost morale."
+        },
+        "given_answer": "C",
+        "answer_source": "model_derived",
+        "valid_reason": "Option C addresses the CEO's real business goal (improving cross-team collaboration) while respecting the human and logistical reality of 40% relocated employees: anchor days for local staff plus funded quarterly sprints for remote staff preserve senior talent, avoid abrupt uprooting, and base promotions on actual output rather than seat time. Option A causes devastating IP loss; Option D breeds deep resentment via secret VIP exemptions; Option B abandons legitimate collaboration goals; and Option E uses superficial perks to mask a structural life disruption.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 50,
+        "question_type": "Information Evaluation",
+        "question": "Before announcing the revised hybrid policy, Priya wants to verify whether remote work was actually the root cause of slower cross-team product launches. Which internal data analysis would be MOST diagnostic?",
+        "statements": [],
+        "options": {
+          "A": "Measuring average office cafeteria utilization on Mondays versus Fridays.",
+          "B": "Comparing delivery cycle times, code-review wait times, and dependency handoff delays across co-located teams versus remote teams over the last 18 months.",
+          "C": "Checking what RTO policies FAANG companies in the US recently announced.",
+          "D": "Surveying employees on whether they prefer working from home or the office.",
+          "E": "Calculating the unused lease cost of NexaSoft's Bengaluru headquarters."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Evidence-based management tests the core assumption before prescribing a painful cure. Option B directly isolates whether remote status actually correlates with delivery bottlenecks and handoff delays (or whether slow launches stem from poor product specs, tech debt, or bloated approvals regardless of location). Options A, C, D, and E measure office usage, competitor mimicry, personal preference, or sunk lease costs rather than actual product-delivery velocity.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 51,
+        "question_type": "Negation / Exception",
+        "question": "If the diagnostic data reveals that remote teams actually ship code just as fast as Bengaluru teams—and the real bottleneck is ambiguous product specifications from Product Management—which of the following actions would be LEAST helpful for the CEO to take?",
+        "statements": [],
+        "options": {
+          "A": "Acknowledge the data transparently to employees and pivot from a mandatory 5-day RTO to outcome-based hybrid collaboration.",
+          "B": "Institute clear written PRD (Product Requirements Document) sign-off standards and cross-team dependency reviews.",
+          "C": "Use quarterly in-person planning summits specifically for complex cross-team roadmapping.",
+          "D": "Insist on the 5-day RTO anyway so the CEO does not lose face after announcing it last month.",
+          "E": "Downsize unused Bengaluru office floors at lease renewal and reinvest savings into team offsites and collaboration tools."
+        },
+        "given_answer": "D",
+        "answer_source": "model_derived",
+        "valid_reason": "Clinging to a disproven, talent-destroying mandate purely to protect executive ego ('not lose face', Option D) is the hallmark of poor leadership and sunk-cost fallacy. Great corporate leaders earn far more respect by updating decisions when confronted with hard internal data (Option A) and fixing the true bottleneck (Options B, C, E).",
+        "data_quality_notes": null
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C18",
+    "content_label": "content",
+    "context_of_the_situation": "FlowDesk is a profitable B2B workflow SaaS company with 1,800 customers. Three years ago, to attract early adopters, FlowDesk sold a 'Legacy Pro' plan at ₹15,000/year with unlimited users. Today, 400 early-adopter SMBs remain on that Legacy Pro plan, and because they have grown from 5 users to 80+ users each, serving their server and support load actually costs FlowDesk ₹42,000/year per account—creating a ₹1.08 crore annual loss on this cohort. Meanwhile, new customers happily pay ₹2,000 per user/year. FlowDesk's CFO wants to sunset the Legacy Pro plan immediately and force all 400 SMBs onto per-seat pricing next month.",
+    "structured_data": null,
+    "questions": [
+      {
+        "question_number": 52,
+        "question_type": "Course of Action",
+        "question": "VP of Product & Customer Success Rhea knows that many of these 400 early adopters are FlowDesk's most vocal brand evangelists on LinkedIn and G2. Forcing a sudden 10× price hike next month will ignite a PR firestorm. What is the BEST migration strategy?",
+        "statements": [],
+        "options": {
+          "A": "Keep the 400 Legacy Pro accounts on ₹15,000/year unlimited seats forever and let new customers subsidize the growing loss indefinitely.",
+          "B": "Give 30 days' notice to terminate Legacy Pro and automatically charge their credit cards ₹2,000 per seat next month.",
+          "C": "Give 6 months' advance notice, transparently explain the infrastructure cost reality, and offer Legacy Pro customers a grandfathered 'Founder Loyalty Tier' with a 50% lifetime discount off per-seat pricing (phased in over 24 months) plus free migration support if they choose to downsize inactive seats.",
+          "D": "Quietly throttle server speeds and remove customer support for Legacy Pro accounts until they voluntarily upgrade to per-seat plans.",
+          "E": "Delete the 'unlimited users' clause from the online Terms of Service without emailing customers and cap logins at 10 users."
+        },
+        "given_answer": "C",
+        "answer_source": "model_derived",
+        "valid_reason": "Option C masterfully balances unit-economics sustainability with customer goodwill: 6 months' runway, transparent communication, a generous phased loyalty discount, and seat-cleanup assistance honor early adopters' loyalty while steadily eliminating the ₹1.08 crore structural loss. Option B triggers massive backlash and potential chargebacks; Options D and E are deceptive dark patterns that destroy SaaS brand equity; and Option A allows an unbounded loss to compound as legacy clients keep adding seats.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 53,
+        "question_type": "Information Evaluation",
+        "question": "Before sending the migration email, the CFO asks whether losing 30% of the 400 Legacy Pro accounts to churn would even hurt FlowDesk. Which piece of data would MOST strongly caution the CFO against treating Legacy Pro churn casually?",
+        "statements": [],
+        "options": {
+          "A": "Legacy Pro accounts represent 22% of total customer count but only 2% of annual revenue.",
+          "B": "Referrals and G2 reviews from those 400 early adopters directly drove 35% of FlowDesk's high-margin new enterprise sign-ups over the past two years.",
+          "C": "Most Legacy Pro customers log in during Indian business hours.",
+          "D": "FlowDesk's server hosting bill grew by 18% last year.",
+          "E": "Competitor workflow tools also charge per-seat pricing."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Pure accounting P&L misses indirect network and advocacy value. Option B reveals that the early-adopter cohort acts as a massive organic acquisition engine driving 35% of high-margin enterprise sign-ups—meaning an angry, alienated legacy base would severely spike FlowDesk's Customer Acquisition Cost (CAC) and hurt new revenue far beyond the ₹1.08 crore direct hosting cost. Option A would actually encourage the CFO to cut them loose.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 54,
+        "question_type": "Multi-Statement Combination",
+        "question": "To ensure FlowDesk never traps itself in unsustainable pricing commitments again, Rhea proposes updates to future SaaS contract design. Which combination of contract clauses is MOST fair, transparent, and commercially sound?",
+        "statements": [
+          "1. Clearly define 'Fair Usage Limits' or tiered seat caps upfront on all promotional plans.",
+          "2. Include a transparent annual price-adjustment clause (e.g., capped at 10% or CPI) with at least 60 days' advance notice.",
+          "3. Promise 'Lifetime Unlimited' in marketing headlines while hiding a 10-user cap in fine print.",
+          "4. Align pricing metrics with value drivers (active seats or usage volume) so revenue scales naturally with server costs.",
+          "5. Prohibit customers from exporting their own data if they decline a price increase."
+        ],
+        "options": {
+          "A": "1, 2 and 4",
+          "B": "1, 3 and 4",
+          "C": "2, 3 and 5",
+          "D": "1, 4 and 5",
+          "E": "2, 4 and 5"
+        },
+        "given_answer": "A",
+        "answer_source": "model_derived",
+        "valid_reason": "Sustainable, ethical SaaS pricing requires clear upfront usage boundaries (1), predictable and transparent renewal adjustments with notice (2), and value-aligned unit metrics (4) so costs never decouple from revenue. Fine-print traps (3) and hostage-taking data lock-in (5) are unethical dark patterns that destroy market trust.",
+        "data_quality_notes": null
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C19",
+    "content_label": "content",
+    "context_of_the_situation": "AgroFresh Foods signed a three-year contract-farming agreement with a cooperative of 300 tomato farmers in Nashik, guaranteeing a fixed procurement price of ₹18/kg for Grade-A processing tomatoes plus free high-yield seedlings and agronomy support. In Year 1, when market prices crashed to ₹8/kg, AgroFresh honored its ₹18/kg promise, saving the farmers from heavy losses. In Year 2, due to unseasonal rains across India, open-market mandi prices soared to ₹45/kg. Suddenly, 180 of the 300 contracted farmers began side-selling their harvest to local mandi middlemen at ₹45/kg, leaving AgroFresh's ₹80 crore processing plant running at 35% capacity and unable to meet supermarket supply contracts.",
+    "structured_data": null,
+    "questions": [
+      {
+        "question_number": 55,
+        "question_type": "Course of Action",
+        "question": "AgroFresh's Legal Counsel urges filing civil breach-of-contract suits against all 180 farmers immediately to recover seedling costs and damages. Operations Director Vikram knows suing 180 small farmers will take years in court, trigger local political protests, and poison AgroFresh's sourcing base forever. What is the BEST course of action for Vikram?",
+        "statements": [],
+        "options": {
+          "A": "File immediate court injunctions against all 180 farmers and seize their next harvest.",
+          "B": "Do nothing, accept the 35% plant utilization, and let farmers keep side-selling freely.",
+          "C": "Convene the cooperative leadership immediately to negotiate an emergency price-sharing bonus (e.g., ₹28/kg) for farmers who deliver at least 70% of contracted volume, publicly recognize and reward the 120 loyal farmers who honored ₹18/kg with the same bonus plus priority future contracts, and redesign Year 3 contracts with a floor-plus-market-indexed pricing band.",
+          "D": "Shut down the Nashik plant permanently and relocate to another state.",
+          "E": "Pay ₹45/kg only to the 180 side-selling farmers to lure them back while keeping the 120 loyal farmers at ₹18/kg."
+        },
+        "given_answer": "C",
+        "answer_source": "model_derived",
+        "valid_reason": "Option C solves the immediate plant-supply crisis pragmatically while preserving ethical fairness and long-term rural trust: negotiating a shared upside bonus gets tomatoes flowing again without destructive lawsuits (Option A), extending the exact same bonus to the 120 loyal farmers avoids rewarding bad behavior (unlike Option E, which punishes honesty!), and redesigning Year 3 into a floor-plus-market-band contract fixes the structural flaw permanently. Option B lets the plant bleed, and Option D abandons an ₹80 crore asset.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 56,
+        "question_type": "Root-Cause / Motive Diagnosis",
+        "question": "Why did rigid fixed-price contracting (₹18/kg) break down so severely in Year 2 despite AgroFresh honoring it faithfully during Year 1's crash?",
+        "statements": [],
+        "options": {
+          "A": "Farmers are inherently untrustworthy and never honor written contracts.",
+          "B": "Extreme asymmetric price volatility (₹45 vs. ₹18—a 150% windfall gap) combined with high enforcement friction in smallholder agriculture creates overwhelming short-term temptation when contracts lack an upside-sharing band.",
+          "C": "AgroFresh's agronomy seedlings produced too many tomatoes.",
+          "D": "Supermarket buyers refuse to pay more for tomato puree during shortages.",
+          "E": "The cooperative leaders secretly own the mandi middlemen agencies."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Classic contract-farming economics shows that rigid fixed prices fail under extreme commodity spikes because smallholder farmers facing 150% instant cash windfalls cannot easily resist side-selling, and legal enforcement against hundreds of smallholders is impractical. Option B diagnoses this structural incentive flaw accurately without stereotyping farmers (Option A) or inventing conspiracy theories (Option E).",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 57,
+        "question_type": "Policy / Precedent Design",
+        "question": "When redesigning the Year 3 contract-farming model for Nashik, which pricing and loyalty mechanism will BEST ensure reliable supply during both price crashes and price spikes?",
+        "statements": [],
+        "options": {
+          "A": "A pure spot-market model where AgroFresh pays whatever the mandi price is each day, with no floor guarantee.",
+          "B": "A floor-plus-band model (e.g., guaranteed ₹18/kg floor + 50% share of any mandi upside above ₹24/kg, capped at ₹32/kg) paired with a year-end loyalty rebate held by the cooperative and paid only to farmers meeting ≥85% delivery commitments.",
+          "C": "Requiring every farmer to pledge their agricultural land title as collateral against side-selling.",
+          "D": "Paying a flat ₹15/kg but hiring private security guards to block village roads during harvest.",
+          "E": "Eliminating free seedlings and agronomy support to save money."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Option B aligns both risk protection and upside participation: the ₹18 floor protects farmers during crashes, the capped upside share reduces the temptation to side-sell during spikes, and the cooperative-administered loyalty rebate creates positive community peer accountability without predatory collateral (Option C) or coercive tactics (Option D). Option A removes the stability farmers need, and Option E hurts crop yield and quality.",
+        "data_quality_notes": null
+      }
+    ]
+  },
+  {
+    "year": 2026,
+    "caselet_id": "CORP_DM_C20",
+    "content_label": "content",
+    "context_of_the_situation": "SkyWave Airlines operates a high-demand evening flight from Mumbai to Delhi. Following standard aviation practice to offset no-shows, the flight is overbooked by 4 seats. On a Friday evening, every single passenger checks in, and additionally 2 off-duty SkyWave pilots must board to operate an early-morning international flight from Delhi (missing which would cancel a 280-passenger flight). Gate Manager Deepak announces a ₹5,000 travel voucher for volunteers to take the next morning's flight, but no one steps forward. Frustrated by the ticking departure slot, a gate supervisor threatens to call airport security to involuntarily offload an elderly doctor who had already boarded and refuses to leave his seat—while three passengers begin livestreaming the confrontation on social media.",
+    "structured_data": null,
+    "questions": [
+      {
+        "question_number": 58,
+        "question_type": "Course of Action",
+        "question": "Deepak arrives at the boarding bridge just as the confrontation escalates and phones are recording. What is the BEST immediate action for Deepak?",
+        "statements": [],
+        "options": {
+          "A": "Back the gate supervisor's authority and have airport security escort the elderly doctor off the plane to avoid delaying the departure slot.",
+          "B": "Immediately de-escalate, apologize calmly to the elderly doctor and let him stay seated, then raise the voluntary compensation offer (e.g., ₹15,000 cash/instant refund + hotel stay + confirmed first-morning seat or partner-airline seat) to secure willing volunteers from the cabin.",
+          "C": "Order the three livestreaming passengers to delete their videos or face being offloaded too.",
+          "D": "Cancel the Delhi international flight tomorrow morning instead of boarding the 2 off-duty pilots.",
+          "E": "Randomly offload 6 economy passengers who paid the lowest fare before they reach the gate, without offering hotel stays."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Involuntarily dragging a paying, already-seated elderly passenger off a plane on livestream creates a catastrophic multi-hundred-crore brand crisis (like real-world aviation disasters). Option B immediately de-escalates the human conflict, respects the seated passenger's dignity, and uses market-clearing voluntary compensation (cash + hotel + rebooking) to solve the seat shortage peacefully—a tiny fraction of the cost of cancelling a 280-passenger international flight (Option D) or suffering a viral PR catastrophe (Options A, C). Option E violates DGCA passenger-rights norms.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 59,
+        "question_type": "Root-Cause / Motive Diagnosis",
+        "question": "During the operational review next week, SkyWave's VP of Operations investigates why the gate team let the situation escalate to a near-viral crisis. Which operational flaw is the PRIMARY root cause?",
+        "statements": [],
+        "options": {
+          "A": "Passengers are too greedy and refused a ₹5,000 voucher on a Friday evening.",
+          "B": "Gate managers were capped at a rigid ₹5,000 voucher authority without dynamic cash-bid empowerment, AND crew-positioning needs were not locked in before boarding commenced.",
+          "C": "Social media platforms allow passengers to record videos inside aircraft cabins.",
+          "D": "The elderly doctor should have cooperated once the supervisor raised his voice.",
+          "E": "Overbooking is illegal in India."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Option B identifies the two exact systemic failures: (1) lack of frontline financial empowerment (a rigid ₹5,000 voucher cap is far too low on a peak Friday Mumbai–Delhi route to attract volunteers) and (2) poor operational sequencing (failing to resolve crew deadheading seats BEFORE passengers were physically seated in the cabin). Options A, C, and D blame customers or technology, and Option E is factually incorrect.",
+        "data_quality_notes": null
+      },
+      {
+        "question_number": 60,
+        "question_type": "Policy / Precedent Design",
+        "question": "To eliminate involuntary seated-passenger removals permanently while keeping SkyWave's load factors profitable, which policy redesign is MOST effective?",
+        "statements": [],
+        "options": {
+          "A": "Never allow passengers to carry smartphones during boarding.",
+          "B": "Implement an automated pre-boarding 'Voluntary Flex-Bid' at web/kiosk check-in (letting flexible flyers name their cash/voucher price in advance), empower gate managers with tiered cash-auction authority up to regulatory limits, and strictly prohibit involuntary offloading once a passenger is seated except for safety/security threats.",
+          "C": "Stop flying off-duty pilots on commercial flights entirely.",
+          "D": "Raise ticket prices by 40% across all flights to eliminate overbooking.",
+          "E": "Offer a ₹500 meal coupon to anyone involuntarily bumped."
+        },
+        "given_answer": "B",
+        "answer_source": "model_derived",
+        "valid_reason": "Option B uses smart mechanism design (pre-boarding voluntary auctions during check-in) to identify price-flexible volunteers silently before anyone boards, empowers gate staff to clear the market quickly, and establishes an ironclad ethical guardrail against removing already-seated passengers. Options A, C, D, and E are either impractical, commercially destructive, or grossly inadequate.",
+        "data_quality_notes": null
+      }
+    ]
+  }
+]
