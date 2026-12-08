@@ -17,8 +17,43 @@ const nextConfig = {
   async redirects() {
     return [
       {
-        source: '/contact',
-        destination: '/#contact',
+        source: '/products',
+        destination: '/rooted-inspect',
+        permanent: true,
+      },
+      {
+        source: '/pricing',
+        destination: '/how-we-work',
+        permanent: true,
+      },
+      {
+        source: '/case-studies',
+        destination: '/demonstrations',
+        permanent: true,
+      },
+      {
+        source: '/impact',
+        destination: '/demonstrations',
+        permanent: true,
+      },
+      {
+        source: '/company-profile',
+        destination: '/about',
+        permanent: true,
+      },
+      {
+        source: '/services',
+        destination: '/ai-quality-inspection',
+        permanent: true,
+      },
+      {
+        source: '/services/mlaas',
+        destination: '/machine-learning-solutions',
+        permanent: true,
+      },
+      {
+        source: '/services/:slug',
+        destination: '/computer-vision-development',
         permanent: true,
       },
       {

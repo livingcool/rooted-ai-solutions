@@ -1,219 +1,285 @@
+"use client";
 
-
-'use client';
-
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X, ChevronDown, ArrowRight, Linkedin, Twitter, Github } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowRight, ChevronDown, Menu, X } from "lucide-react";
 import { useModal } from "@/context/ModalContext";
 import RootedLogo from "./ui/RootedLogo";
 
-const NAV_LINKS = [
-  { name: "Services", href: "/services" },
-  { name: "How It Works", href: "/#how-it-works" },
-  { name: "Use Cases", href: "/case-studies" },
-  { name: "DM Lab", href: "/decision-making" },
-  { name: "About", href: "/#about" },
-  { name: "Blog", href: "/blog" },
+interface NavDropdownItem {
+  name: string;
+  href: string;
+  desc?: string;
+}
+
+interface NavItem {
+  name: string;
+  href?: string;
+  items?: NavDropdownItem[];
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { name: "Home", href: "/" },
+  {
+    name: "Solutions",
+    items: [
+      {
+        name: "Rooted Inspect",
+        href: "/rooted-inspect",
+        desc: "Our AI visual inspection product",
+      },
+      {
+        name: "AI Visual Inspection",
+        href: "/ai-quality-inspection",
+        desc: "Camera-based quality checks for factory lines",
+      },
+      {
+        name: "Custom Computer Vision",
+        href: "/computer-vision-development",
+        desc: "Solutions built around your parts and defects",
+      },
+      {
+        name: "Inspection Automation & Integration",
+        href: "/ai-integration-deployment",
+        desc: "Connect inspection results to your factory workflow",
+      },
+    ],
+  },
+  {
+    name: "Industries",
+    href: "/industries/manufacturing",
+  },
+  { name: "How We Work", href: "/how-we-work" },
+  { name: "About RootedAI", href: "/about" },
   { name: "Careers", href: "/careers" },
+  { name: "Contact", href: "/contact" },
 ];
 
-const Navigation = () => {
+export default function Navigation() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const pathname = usePathname();
   const { openLeadModal } = useModal();
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 20);
+    const onScroll = () => setScrolled(window.scrollY > 16);
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   useEffect(() => {
     setMobileOpen(false);
+    setOpenDropdown(null);
   }, [pathname]);
 
-  // Prevent body scroll when mobile menu is open
   useEffect(() => {
     document.body.style.overflow = mobileOpen ? "hidden" : "";
-    return () => { document.body.style.overflow = ""; };
+    return () => {
+      document.body.style.overflow = "";
+    };
   }, [mobileOpen]);
 
   return (
     <>
-      {/* ── Main Navbar ── */}
-      <nav
-        style={{
-          backgroundColor: "#F9EFE9",
-          borderBottom: scrolled ? "3px solid #240747" : "3px solid transparent",
-          boxShadow: scrolled ? "0 4px 0 #240747" : "none",
-          transition: "border-color 0.2s ease, box-shadow 0.2s ease",
-        }}
-        className="fixed top-0 left-0 right-0 z-50"
+      <header
+        className={`fixed left-0 right-0 top-0 z-50 transition-all duration-200 ${
+          scrolled
+            ? "border-b-2 border-[#240747] bg-[#F9EFE9]/95 shadow-[0_4px_0_#240747] backdrop-blur-md"
+            : "border-b border-[#240747]/15 bg-[#F9EFE9]/95 backdrop-blur-sm"
+        }`}
       >
-        <div
-          style={{ maxWidth: 1320, margin: "0 auto" }}
-          className="flex items-center justify-between px-4 sm:px-8 h-[72px]"
-        >
-          {/* Logo */}
-          <Link
-            href="/"
-            className="flex items-center gap-3 no-underline group"
-            style={{ textDecoration: "none" }}
-          >
-            <RootedLogo size={32} />
+        <div className="mx-auto flex h-[74px] max-w-[1320px] items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="flex items-center no-underline">
+            <RootedLogo size={34} variant="light" />
           </Link>
 
+          {/* Desktop Navigation */}
+          <nav
+            aria-label="Main navigation"
+            className="hidden items-center gap-1 lg:flex"
+          >
+            {NAV_ITEMS.map((item) => {
+              if (!item.items && item.href) {
+                const isActive = pathname === item.href;
+                return (
+                  <Link
+                    key={item.name}
+                    href={item.href}
+                    className={`whitespace-nowrap rounded-lg px-2.5 py-2 font-display text-[13px] font-bold tracking-tight transition-colors xl:px-3.5 xl:text-sm ${
+                      isActive
+                        ? "bg-[#240747] text-[#F9EFE9]"
+                        : "text-[#240747] hover:bg-[#F0DCC8]"
+                    }`}
+                  >
+                    {item.name}
+                  </Link>
+                );
+              }
 
-          {/* Desktop Nav Links */}
-          <div className="!hidden md:!flex items-center gap-4 lg:gap-8 nav-desktop-links">
-            {NAV_LINKS.map((link) => {
-              const isActive = pathname === link.href;
+              const isGroupActive = item.items?.some((sub) =>
+                pathname?.startsWith(sub.href)
+              );
+
               return (
-                <Link
-                  key={link.name}
-                  href={link.href}
-                  style={{
-                    fontFamily: "var(--font-display)",
-                    fontWeight: 700,
-                    fontSize: "0.82rem",
-                    letterSpacing: "0.08em",
-                    textTransform: "uppercase",
-                    color: isActive ? "#F6851B" : "#240747",
-                    textDecoration: "none",
-                    paddingBottom: "2px",
-                    borderBottom: isActive ? "2px solid #F6851B" : "2px solid transparent",
-                    transition: "color 0.15s ease, border-color 0.15s ease",
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isActive) {
-                      (e.currentTarget as HTMLAnchorElement).style.color = "#F6851B";
-                      (e.currentTarget as HTMLAnchorElement).style.borderBottomColor = "#F6851B";
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isActive) {
-                      (e.currentTarget as HTMLAnchorElement).style.color = "#240747";
-                      (e.currentTarget as HTMLAnchorElement).style.borderBottomColor = "transparent";
-                    }
-                  }}
+                <div
+                  key={item.name}
+                  className="relative"
+                  onMouseEnter={() => setOpenDropdown(item.name)}
+                  onMouseLeave={() => setOpenDropdown(null)}
                 >
-                  {link.name}
-                </Link>
+                  <button
+                    type="button"
+                    aria-expanded={openDropdown === item.name}
+                    onClick={() =>
+                      setOpenDropdown((prev) =>
+                        prev === item.name ? null : item.name
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-2 font-display text-[13px] font-bold tracking-tight transition-colors xl:px-3.5 xl:text-sm ${
+                      isGroupActive
+                        ? "text-[#F6851B]"
+                        : "text-[#240747] hover:bg-[#F0DCC8]"
+                    }`}
+                  >
+                    {item.name}
+                    <ChevronDown
+                      className={`h-4 w-4 transition-transform duration-200 ${
+                        openDropdown === item.name ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  <AnimatePresence>
+                    {openDropdown === item.name && item.items && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 6 }}
+                        transition={{ duration: 0.16 }}
+                        className="absolute left-0 top-full w-80 pt-2"
+                      >
+                        <div className="rounded-2xl border-2 border-[#240747] bg-white p-2 shadow-[6px_6px_0_#240747]">
+                          {item.items.map((sub) => (
+                            <Link
+                              key={sub.name}
+                              href={sub.href}
+                              onClick={() => setOpenDropdown(null)}
+                              className="block rounded-xl px-3.5 py-2.5 transition-colors hover:bg-[#F9EFE9]"
+                            >
+                              <span className="block font-display text-sm font-bold text-[#240747]">
+                                {sub.name}
+                              </span>
+                              {sub.desc && (
+                                <span className="mt-0.5 block text-xs text-[#5C5266]">
+                                  {sub.desc}
+                                </span>
+                              )}
+                            </Link>
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               );
             })}
-          </div>
+          </nav>
 
-          {/* CTA + Mobile Toggle */}
+          {/* Primary CTA + Mobile Toggle */}
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={openLeadModal}
-              className="!hidden md:!inline-flex items-center gap-2 nb-btn nb-btn-primary nav-desktop-links"
-              style={{ fontSize: "0.78rem", padding: "0.6rem 1.4rem", cursor: 'pointer' }}
+              className="hidden lg:inline-flex rooted-btn rooted-btn-primary text-xs px-5 py-3"
             >
-              Book a Demo <ArrowRight size={14} />
+              Discuss Your Inspection Needs
+              <ArrowRight className="h-4 w-4" />
             </button>
 
             <button
-              className="md:hidden flex items-center justify-center w-10 h-10 relative z-[70]"
-              style={{
-                border: "3px solid #240747",
-                background: "#F9EFE9",
-                cursor: "pointer",
-              }}
-              onClick={() => setMobileOpen(!mobileOpen)}
-              aria-label="Toggle menu"
+              type="button"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileOpen}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#240747] bg-white text-[#240747] shadow-[3px_3px_0_#240747] lg:hidden"
             >
-              {mobileOpen
-                ? <X size={20} color="#240747" />
-                : <Menu size={20} color="#240747" />
-              }
+              {mobileOpen ? (
+                <X className="h-5 w-5" />
+              ) : (
+                <Menu className="h-5 w-5" />
+              )}
             </button>
           </div>
         </div>
-      </nav>
+      </header>
 
-      {/* ── Mobile Full-Screen Overlay ── */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex flex-col"
-          style={{
-            backgroundColor: "#F9EFE9",
-            paddingTop: "4.5rem",
-            borderTop: "3px solid #240747",
-            touchAction: "none", // Prevent scroll bleed
-          }}
-        >
-          {/* Nav Links */}
-          <div className="flex flex-col flex-1 px-6 pt-4 overflow-y-auto" style={{ gap: 0, touchAction: "pan-y" }}>
-            {NAV_LINKS.map((link, i) => (
-              <Link
-                key={link.name}
-                href={link.href}
-                style={{
-                  fontFamily: "var(--font-display)",
-                  fontWeight: 800,
-                  fontSize: "clamp(1.45rem, 5.5vw, 2.1rem)",
-                  color: pathname === link.href ? "#F6851B" : "#240747",
-                  textDecoration: "none",
-                  letterSpacing: "-0.03em",
-                  lineHeight: 1.1,
-                  borderBottom: "3px solid #240747",
-                  padding: "0.9rem 0",
-                  animation: `nb-slide-up 0.4s cubic-bezier(0.22,1,0.36,1) ${i * 0.06}s forwards`,
-                  opacity: 0,
-                }}
-              >
-                {link.name}
-              </Link>
-            ))}
-          </div>
-
-          {/* Bottom CTA + Socials */}
-          <div
-            className="px-6 py-8 flex flex-col gap-6"
-            style={{ borderTop: "3px solid #240747" }}
+      {/* Mobile Fullscreen Drawer */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-[#F9EFE9] pt-[74px] lg:hidden"
           >
-            <button
-              onClick={() => { setMobileOpen(false); openLeadModal(); }}
-              className="nb-btn nb-btn-primary"
-              style={{ width: "100%", justifyContent: "center", fontSize: "1rem" }}
-            >
-              Book a Demo <ArrowRight size={16} />
-            </button>
-            <div className="flex justify-center gap-6">
-              {[
-                { icon: Linkedin, href: "https://www.linkedin.com/company/rootdai", label: "LinkedIn" },
-                { icon: Github, href: "https://github.com/rootedai", label: "GitHub" },
-                { icon: Twitter, href: "https://x.com/rootedai2025", label: "Twitter" },
-              ].map(({ icon: Icon, href, label }) => (
-                <a
-                  key={label}
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-12 h-12 flex items-center justify-center"
-                  style={{
-                    border: "3px solid #240747",
-                    background: "#F9EFE9",
-                    textDecoration: "none",
-                  }}
-                  aria-label={label}
-                >
-                  <Icon size={20} color="#240747" />
-                </a>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+            <div className="flex-1 divide-y divide-[#240747]/15 px-5 py-4">
+              {NAV_ITEMS.map((item) => {
+                if (!item.items && item.href) {
+                  return (
+                    <Link
+                      key={item.name}
+                      href={item.href}
+                      className="block py-4 font-display text-xl font-bold text-[#240747]"
+                    >
+                      {item.name}
+                    </Link>
+                  );
+                }
 
-      {/* Spacer to offset fixed nav */}
-      <div style={{ height: 72 }} />
+                return (
+                  <div key={item.name} className="py-4">
+                    <span className="block font-display text-xl font-bold text-[#240747]">
+                      {item.name}
+                    </span>
+                    <div className="mt-2.5 space-y-1.5 pl-3">
+                      {item.items?.map((sub) => (
+                        <Link
+                          key={sub.name}
+                          href={sub.href}
+                          className="block rounded-lg px-3 py-2 text-sm font-medium text-[#240747] hover:bg-[#F0DCC8]"
+                        >
+                          {sub.name}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="border-t-2 border-[#240747] bg-[#F0DCC8] p-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  openLeadModal();
+                }}
+                className="rooted-btn rooted-btn-primary w-full"
+              >
+                Discuss Your Inspection Needs
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Spacer for fixed header */}
+      <div className="h-[74px]" />
     </>
   );
-};
-
-export default Navigation;
+}

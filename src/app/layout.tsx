@@ -1,12 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans, Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import "../index.css";
 import { Providers } from "./providers";
 import Navigation from "@/components/Navigation";
 import Footer from "@/components/sections/Footer";
 import TrackingScripts from "@/components/analytics/TrackingScripts";
 
-const inter = Inter({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-sans",
 });
@@ -24,44 +24,45 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.rootedai.co.in"),
   title: {
-    default: "Rooted AI Solutions | Custom ML, Software & App Development",
-    template: "%s | Rooted AI Solutions"
+    default: "RootedAI | Industrial AI & Computer Vision for Manufacturing Quality Inspection",
+    template: "%s | RootedAI",
   },
-  description: "Deploy custom ML models for healthcare, robotics, and education. AI-native custom software engineering and mobile/web app development delivered in weeks.",
+  description:
+    "RootedAI is an industrial AI and computer vision engineering company building visual quality inspection systems, custom defect detection models, and Rooted Inspect for manufacturers in India.",
   keywords: [
-    "Custom ML Models",
-    "Healthcare AI",
-    "Robotics ML",
-    "EdTech AI",
-    "Custom Software Development",
-    "App Development",
-    "AI-Native Software",
-    "Mobile App Development",
-    "Web App Development",
-    "AI Engineering",
-    "Tactical Software",
-    "Rooted AI",
-    "AI Agents",
-    "Process Automation"
+    "AI Quality Inspection",
+    "AI Visual Inspection",
+    "Computer Vision for Manufacturing",
+    "AI Defect Detection",
+    "Automated Visual Inspection",
+    "Machine Learning for Manufacturing",
+    "Computer Vision Development Company India",
+    "Custom Defect Detection Models",
+    "Industrial Computer Vision",
+    "AI Quality Control Systems",
+    "Rooted Inspect",
+    "RootedAI",
   ],
   manifest: "/manifest.json",
   alternates: {
     canonical: "/",
   },
   openGraph: {
-    title: "Rooted AI Solutions | Custom ML, Software & App Development",
-    description: "Tailored ML models for healthcare, robotics, and education. AI-native custom software and mobile/web app development.",
+    title: "RootedAI | Making Manufacturing Quality Intelligent",
+    description:
+      "Computer vision and machine learning solutions built for real-world manufacturing and visual quality inspection across India.",
     url: "https://www.rootedai.co.in",
-    siteName: "Rooted AI",
-    images: [],
-    locale: "en_US",
+    siteName: "RootedAI",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "RootedAI Industrial Computer Vision" }],
+    locale: "en_IN",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Rooted AI Solutions | Custom ML, Software & App Development",
-    description: "Tailored ML models for healthcare, robotics, and education. AI-native custom software and mobile/web app development.",
-    images: [],
+    title: "RootedAI | Making Manufacturing Quality Intelligent",
+    description:
+      "AI-powered visual quality inspection and custom computer vision engineering for manufacturing operations.",
+    images: ["/og-image.png"],
   },
   icons: {
     icon: [
@@ -81,9 +82,9 @@ export const metadata: Metadata = {
     googleBot: {
       index: true,
       follow: true,
-      'max-video-preview': -1,
-      'max-image-preview': 'large',
-      'max-snippet': -1,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
     },
   },
 };
@@ -94,36 +95,39 @@ const jsonLd = {
     {
       "@type": "Organization",
       "@id": "https://www.rootedai.co.in/#organization",
-      "name": "Rooted AI Solutions",
+      "name": "RootedAI",
       "url": "https://www.rootedai.co.in",
       "sameAs": [
-        "https://www.linkedin.com/company/rootedai"
+        "https://www.linkedin.com/company/rootdai",
+        "https://github.com/rootedai",
+        "https://x.com/rootedai2025",
       ],
       "contactPoint": {
         "@type": "ContactPoint",
         "telephone": "+91-7904168521",
         "contactType": "sales",
         "email": "info@rootedai.co.in",
-        "areaServed": ["IN", "AE", "SG"],
-        "availableLanguage": "en"
-      }
+        "areaServed": ["IN"],
+        "availableLanguage": "en",
+      },
     },
     {
       "@type": "WebSite",
       "@id": "https://www.rootedai.co.in/#website",
       "url": "https://www.rootedai.co.in",
-      "name": "Rooted AI Solutions",
+      "name": "RootedAI",
       "publisher": { "@id": "https://www.rootedai.co.in/#organization" },
-      "description": "Strategic AI Engineering, Custom ML Model Development (Healthcare, Robotics, EdTech) & App Development"
-    }
-  ]
+      "description":
+        "Industrial AI, Machine Learning & Computer Vision Solutions for Manufacturing Quality Inspection.",
+    },
+  ],
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
-  themeColor: "#240747",
+  themeColor: "#F9EFE9",
 };
 
 export default function RootLayout({
@@ -164,7 +168,7 @@ export default function RootLayout({
         {/* End Google Tag Manager */}
       </head>
       <body
-        className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} antialiased`}
+        className={`${plusJakartaSans.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} antialiased`}
       >
         {/* Google Tag Manager (noscript) */}
         <noscript>

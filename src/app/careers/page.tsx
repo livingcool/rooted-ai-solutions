@@ -1,191 +1,230 @@
-'use client';
+"use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowRight, Briefcase, Camera, Cpu, Factory, MapPin, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { ArrowRight, MapPin, Briefcase, Zap, Globe, Shield, Sparkles, Code, Cpu } from "lucide-react";
-import { CarouselWrapper } from "@/components/ui/CarouselWrapper";
+import { CAREER_ROLE_PROFILES } from "@/data/careersData";
+
+interface ActiveJob {
+  id: string;
+  title: string;
+  department?: string;
+  type?: string;
+  location?: string;
+  description?: string;
+}
+
+const FALLBACK_JOBS: ActiveJob[] = Object.values(CAREER_ROLE_PROFILES).map((r) => ({
+  id: r.jobId,
+  title: r.title,
+  department: r.department,
+  type: r.type,
+  location: r.location,
+  description: r.summary,
+}));
 
 const VALUES = [
-  { icon: Zap, title: "Production First", desc: "We build systems that survive the factory floor, not just the research paper." },
-  { icon: Shield, title: "IP Sovereignty", desc: "Our clients own their intelligence. We build for long-term strategic value." },
-  { icon: Globe, title: "Global Impact", desc: "Deploying AI across continents to secure and optimize industrial lifelines." },
+  {
+    icon: Camera,
+    title: "Real Factory Problems",
+    desc: "We build camera and AI inspection systems for real parts on real shop floors — not toy demos.",
+  },
+  {
+    icon: Cpu,
+    title: "Working Products Over Hype",
+    desc: "We care about building usable software and reliable inspection tools rather than academic slides.",
+  },
+  {
+    icon: Factory,
+    title: "Close to Indian Manufacturing",
+    desc: "Working directly with quality teams and plant heads across Hosur, Bengaluru, Chennai, and Coimbatore.",
+  },
 ];
 
 export default function CareersPage() {
-  const [jobs, setJobs] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<ActiveJob[]>(FALLBACK_JOBS);
   const [loading, setLoading] = useState(true);
-  const [showRoles, setShowRoles] = useState(false);
 
   useEffect(() => {
+    const fetchJobs = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("jobs" as any)
+          .select("id, title, department, type, location, description")
+          .eq("is_active", true)
+          .order("created_at", { ascending: true });
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          setJobs(data as unknown as ActiveJob[]);
+        }
+      } catch (err) {
+        console.error("Error fetching active jobs:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     fetchJobs();
   }, []);
 
-  const fetchJobs = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('jobs' as any)
-        .select('*')
-        .eq('is_active', true)
-        .order('created_at', { ascending: false });
-
-      if (error) console.error('Error fetching jobs:', error);
-      else setJobs(data || []);
-    } catch (error) {
-      console.error('Error:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
-    <div className="min-h-screen bg-[#F9EFE9]">
-      {/* ── Hero Section ── */}
-      <section className="pt-32 pb-20 border-b-4 border-[#240747] blog-hero">
-        <div className="container mx-auto px-6 max-w-7xl">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            <div className="lg:col-span-8 space-y-8">
-              <div className="nb-tag-orange px-4 py-1.5 flex items-center gap-2 rounded-full border-2 border-[#240747] shadow-[2px_2px_0_#240747] w-fit">
-                <Sparkles size={14} />
-                <span className="text-[0.65rem] font-bold tracking-[0.2em] uppercase">Recruitment v2.5</span>
-              </div>
-              <h1 className="nb-headline-xl text-[#240747]">
-                Build the AI<br />that runs <span className="text-[#F6851B]">the world.</span>
+    <div className="bg-[#FAF7F4] text-[#1E1926]">
+      {/* Hero */}
+      <section className="border-b-2 border-[#240747] bg-[#F9EFE9] py-14 lg:py-20">
+        <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-8">
+              <span className="rooted-eyebrow">Careers at RootedAI</span>
+              <h1 className="font-display text-4xl font-extrabold tracking-tight text-[#240747] sm:text-5xl lg:text-6xl">
+                Build Practical AI for{" "}
+                <span className="text-[#F6851B]">Real Manufacturing.</span>
               </h1>
-              <p className="max-w-2xl text-lg md:text-xl font-medium text-[#240747]/70 leading-relaxed">
-                We're a tactical engineering team scaling global Machine Learning models 
-                and high-performance software services. Join us in building the next generation of enterprise intelligence.
+              <p className="max-w-2xl text-base leading-relaxed text-[#433A4D] sm:text-lg">
+                We are building camera-based quality inspection systems for
+                Indian manufacturing companies. Join a focused team turning
+                computer vision into reliable factory tools.
               </p>
-              <div className="flex gap-4 pt-4">
-                <button 
-                  onClick={() => {
-                    setShowRoles(true);
-                    setTimeout(() => {
-                      document.getElementById('roles')?.scrollIntoView({ behavior: 'smooth' });
-                    }, 100);
-                  }}
-                  className="nb-btn nb-btn-primary"
-                >
-                  View Positions <ArrowRight size={18} />
-                </button>
-                <div className="hidden md:flex items-center gap-2 px-6 text-[#240747]/40 font-mono text-xs font-bold uppercase tracking-widest">
-                  <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                  Currently Hiring
-                </div>
+              <div className="flex flex-wrap items-center gap-4 pt-2">
+                <a href="#open-roles" className="rooted-btn rooted-btn-primary">
+                  View Open Positions
+                  <ArrowRight className="h-4 w-4" />
+                </a>
+                <span className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase text-[#240747]/70">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                  {jobs.length} Active Opening{jobs.length === 1 ? "" : "s"}
+                </span>
               </div>
             </div>
-            <div className="lg:col-span-4 hidden lg:block">
-              <div className="bg-[#240747] p-8 border-4 border-[#240747] shadow-[12px_12px_0_#F6851B] rounded-3xl space-y-6">
-                <div className="w-16 h-16 bg-[#F6851B] rounded-2xl flex items-center justify-center text-[#240747]">
-                  <Cpu size={32} />
-                </div>
-                <h3 className="text-2xl font-black text-[#F9EFE9]">The Stack</h3>
-                <div className="flex flex-wrap gap-2">
-                  {["PyTorch", "Rust", "TypeScript", "Distributed Training", "Cloud Infrastructure", "Next.js", "Kubernetes"].map(s => (
-                    <span key={s} className="px-3 py-1 bg-[#F9EFE9]/10 border border-[#F9EFE9]/20 text-[#F9EFE9] text-[0.65rem] font-bold uppercase tracking-wider rounded-lg">
-                      {s}
-                    </span>
-                  ))}
-                </div>
+
+            <div className="rounded-[24px] border-2 border-[#240747] bg-white p-6 shadow-[6px_6px_0_#240747] lg:col-span-4">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#240747] bg-[#F6851B] text-[#240747]">
+                <Users className="h-5 w-5" />
               </div>
+              <h2 className="mt-4 font-display text-xl font-bold text-[#240747]">
+                What We Value
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#5C5266]">
+                Practical engineering, honest customer conversations, and
+                shipping tools that factory teams can rely on every day.
+              </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* ── Values ── */}
-      <section className="py-24 border-b-4 border-[#240747] bg-[#240747]">
-        <div className="container mx-auto px-6 max-w-7xl">
-          <CarouselWrapper desktopClass="grid-cols-1 md:grid-cols-3 gap-8">
-            {VALUES.map((v, i) => (
-              <div key={i} className="bg-[#F9EFE9] border-4 border-[#240747] p-8 shadow-[8px_8px_0_#F6851B] rounded-2xl group hover:translate-x-1 hover:-translate-y-1 transition-transform h-full">
-                <v.icon size={40} className="text-[#F6851B] mb-6" />
-                <h3 className="text-2xl font-black text-[#240747] mb-4">{v.title}</h3>
-                <p className="text-[#240747]/70 font-medium leading-relaxed">{v.desc}</p>
+      {/* Values */}
+      <section className="border-b-2 border-[#240747] bg-[#F0DCC8]/45 py-14">
+        <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {VALUES.map((v) => (
+              <div key={v.title} className="rooted-card p-6">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#240747] bg-[#F6851B] text-[#240747]">
+                  <v.icon className="h-5 w-5" />
+                </div>
+                <h2 className="mt-4 font-display text-lg font-bold text-[#240747]">
+                  {v.title}
+                </h2>
+                <p className="mt-1.5 text-sm leading-relaxed text-[#5C5266]">
+                  {v.desc}
+                </p>
               </div>
             ))}
-          </CarouselWrapper>
+          </div>
         </div>
       </section>
 
-      {/* ── Open Roles ── */}
-      <section id="roles" className="py-24">
-        <div className="container mx-auto px-6 max-w-5xl">
-          <div className="mb-16 space-y-4">
-            <span className="nb-label-orange">Tactical Deployment</span>
-            <h2 className="nb-headline-lg text-[#240747]">Open Operations</h2>
+      {/* Open Roles */}
+      <section id="open-roles" className="py-16 lg:py-20">
+        <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+          <div className="mb-10 space-y-2">
+            <span className="rooted-eyebrow">Open Positions</span>
+            <h2 className="font-display text-3xl font-extrabold text-[#240747]">
+              Current Hiring Priorities
+            </h2>
+            <p className="text-sm text-[#5C5266]">
+              Select a role below to read the full responsibilities, skills, and
+              first 90-day focus before applying.
+            </p>
           </div>
 
-          <div className="space-y-6">
-            {loading ? null : !showRoles ? (
-              <div className="flex flex-col items-center py-12 space-y-6 bg-[#240747]/5 border-4 border-dashed border-[#240747]/20 rounded-3xl">
-                <p className="font-mono text-sm font-bold uppercase tracking-widest opacity-60 text-center px-6">
-                  Deployment list is classified until authorized.
-                </p>
-                <button 
-                  onClick={() => setShowRoles(true)}
-                  className="nb-btn nb-btn-primary"
-                >
-                  View Open Positions <Briefcase size={18} />
-                </button>
+          <div className="space-y-5">
+            {loading && jobs.length === 0 ? (
+              <div className="rounded-2xl border-2 border-[#240747]/20 bg-white p-8 text-center text-sm text-[#5C5266]">
+                Loading open positions...
               </div>
             ) : jobs.length === 0 ? (
-              <div className="p-12 text-center border-4 border-dashed border-[#240747]/20 rounded-3xl animate-nb-up">
-                <p className="font-mono text-sm font-bold uppercase tracking-widest opacity-40">No active operations at this time.</p>
+              <div className="rounded-2xl border-2 border-dashed border-[#240747]/25 bg-white p-10 text-center">
+                <p className="font-display text-base font-bold text-[#240747]">
+                  No open positions at this moment.
+                </p>
               </div>
             ) : (
-              <div className="space-y-6 animate-nb-up">
-                {jobs.map((role, i) => (
-                  <div key={i} className="blog-grid-card group">
-                    <div className="p-8 flex flex-col md:flex-row md:items-center justify-between gap-8">
-                      <div className="space-y-3">
-                        <div className="flex items-center gap-3">
-                          <span className="nb-tag-orange text-[0.6rem]">{role.dept}</span>
-                          <span className="text-[0.65rem] font-bold text-[#240747]/40 uppercase tracking-widest">{role.type}</span>
-                        </div>
-                        <h3 className="text-2xl font-black text-[#240747] group-hover:text-[#F6851B] transition-colors">{role.title}</h3>
-                        <div className="flex items-center gap-6 text-[0.7rem] font-bold text-[#240747]/60 uppercase tracking-wider">
-                          <div className="flex items-center gap-2"><MapPin size={14} className="text-[#F6851B]" /> {role.location}</div>
-                          <div className="flex items-center gap-2"><Briefcase size={14} className="text-[#F6851B]" /> {role.dept}</div>
-                        </div>
+              jobs.map((role) => {
+                const profile = CAREER_ROLE_PROFILES[role.id];
+                const targetHref = `/careers/${profile?.slug || role.id}`;
+
+                return (
+                  <div
+                    key={role.id}
+                    className="rooted-card flex flex-col justify-between gap-6 p-6 sm:p-8 md:flex-row md:items-center"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="nb-tag nb-tag-orange">
+                          {profile?.priorityBadge || role.department || "Hiring"}
+                        </span>
+                        <span className="nb-tag">
+                          {role.type || "Full-time"}
+                        </span>
                       </div>
-                      <Link href={`/careers/${role.slug || role.id}`} className="nb-btn nb-btn-primary min-w-[180px]">
-                        View Mission <ArrowRight size={18} />
-                      </Link>
+
+                      <h3 className="font-display text-2xl font-extrabold text-[#240747]">
+                        {role.title}
+                      </h3>
+
+                      <p className="max-w-2xl text-sm leading-relaxed text-[#5C5266]">
+                        {profile?.summary || role.description}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-5 pt-1 text-xs font-semibold text-[#240747]/75">
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-[#F6851B]" />
+                          {role.location || "Hosur / Bengaluru / Chennai"}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Briefcase className="h-3.5 w-3.5 text-[#F6851B]" />
+                          {role.department || "Team"}
+                        </span>
+                      </div>
                     </div>
+
+                    <Link
+                      href={targetHref}
+                      className="rooted-btn rooted-btn-primary shrink-0"
+                    >
+                      View Role &amp; Apply
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
                   </div>
-                ))}
-              </div>
+                );
+              })
             )}
           </div>
-        </div>
-      </section>
 
-      {/* ── General Application ── */}
-      <section className="py-24 border-t-4 border-[#240747]">
-        <div className="container mx-auto px-6 max-w-5xl">
-          <div className="bg-[#240747] border-4 border-[#240747] p-8 md:p-16 relative overflow-hidden shadow-[16px_16px_0_#F6851B] rounded-3xl">
-            <div className="relative z-10 space-y-8 max-w-2xl">
-              <h2 className="text-4xl md:text-6xl font-black text-[#F9EFE9] leading-none">
-                Don't see <br /> your <span className="text-[#F6851B]">mission?</span>
-              </h2>
-              <p className="text-[#F9EFE9] text-xl font-medium opacity-80 leading-relaxed">
-                We're always looking for high-performance engineers, designers, 
-                and strategists who want to build real systems.
+          <div className="mt-12 flex flex-col justify-between gap-4 rounded-[24px] border-2 border-[#240747] bg-[#F5E6C8] p-6 shadow-[5px_5px_0_#240747] sm:flex-row sm:items-center sm:p-8">
+            <div>
+              <h3 className="font-display text-xl font-bold text-[#240747]">
+                Built real computer vision or industrial sales systems?
+              </h3>
+              <p className="mt-1 text-sm text-[#433A4D]">
+                You can also write to us directly with your work samples or CV.
               </p>
-              <div className="pt-4">
-                <a 
-                  href="mailto:info@rootedai.co.in" 
-                  className="nb-btn nb-btn-primary text-xl px-12 py-6 rounded-2xl"
-                >
-                  Send tactical CV <ArrowRight size={24} className="ml-2" />
-                </a>
-              </div>
             </div>
-            {/* Decorative Icons */}
-            <div className="absolute top-12 right-12 opacity-5 rotate-12 hidden lg:block">
-              <Code size={240} strokeWidth={3} className="text-[#F9EFE9]" />
-            </div>
+            <a href="mailto:info@rootedai.co.in" className="rooted-btn rooted-btn-dark shrink-0">
+              Email info@rootedai.co.in
+              <ArrowRight className="h-4 w-4" />
+            </a>
           </div>
         </div>
       </section>

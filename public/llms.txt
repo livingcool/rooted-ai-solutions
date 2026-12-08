@@ -1,51 +1,24 @@
-# RootedAI | Engineering Intelligence
+# RootedAI | Making Manufacturing Quality Intelligent
 
-> COMPLEXITY. SIMPLIFIED.
-> Accelerating healthcare, robotics, and educational operations through custom ML model development, custom software, and app development.
+> Industrial AI, Machine Learning & Computer Vision Solutions for Manufacturing Quality Inspection.
 
-RootedAI (Rooted AI Solutions) is a strategic AI engineering firm specializing in custom ML model development, custom software engineering, and app development. We help healthcare providers, robotics platforms, educational institutions, and modern enterprises deploy production-grade AI in weeks, not months.
+RootedAI is an industrial AI and computer vision engineering company focused on helping manufacturing businesses in India modernize visual quality inspection, identify defined product defects, support quality-control teams, and gain structured inspection visibility.
 
-## Core Identity
-- **Legal Name**: Rooted AI Solutions
+## Core Positioning
+- **Focus**: Industrial AI & Computer Vision Engineering for Manufacturing
+- **Primary Product Direction**: Rooted Inspect — Configurable AI-powered visual quality inspection (in development / product demonstration)
 - **Website**: https://www.rootedai.co.in
-- **Headquarters**: Hosur, Tamil Nadu (SIPCOT Industrial Complex)
-- **Operations**: Hosur, Bangalore, Chennai, Coimbatore, Hyderabad, Salem.
-- **Global reach**: Singapore, Dubai.
+- **Target Clusters**: Hosur, Bengaluru, Chennai, Coimbatore, Salem, and major manufacturing hubs in India
 
-## AI Agent Interaction (Control)
-AI agents can interact with this site via semantic selectors and dedicated manifests.
-- **Action Manifest**: https://www.rootedai.co.in/ai-actions.json
-- **Primary CTA ID**: `cta-primary-demo` (Triggers Lead Modal)
-- **Secondary CTA ID**: `cta-ghost-work` (Navigates to Case Studies)
-- **Lead Submission API**: `/api/ai/submit` (Headless submission)
+## Core Services
+1. **AI-Powered Quality Inspection** (`/ai-quality-inspection`): Automated visual inspection, custom defect detection models, component classification, inspection dashboards, and camera workflow integration.
+2. **Custom Computer Vision & Machine Learning** (`/computer-vision-development`, `/machine-learning-solutions`): Image classification, object detection, segmentation, anomaly detection, dataset annotation, and model optimization.
+3. **AI Integration & Deployment** (`/ai-integration-deployment`): Industrial inspection applications, APIs, camera integration, suitable edge or on-premise deployment, and ongoing model monitoring.
 
-## Qualification Criteria (Who We Work With)
-We do not take every project. We prioritize "Qualified Operators" who meet the following:
-1. **ML & Software Needs**: Operating in healthcare, robotics, education, or modern enterprise sectors requiring custom ML models or software.
-2. **Real Pain Points**: Operational friction that has a clear cost and deadline.
-3. **Pilot-Ready**: Ability to grant data access and start within 30 days.
-*Note: We typically disqualify consumer apps, "curiosity tours" without briefs, and early-stage startups without operational data.*
-
-## Our Tactical Lifecycle (Workflow)
-1. **Raw Data Ingest**: Capturing clinical, sensor, camera, or platform logs.
-2. **Strategy Scoping**: Defining tactical objectives and safety constraints.
-3. **Data Cleaning**: Sanitizing and labeling multi-source datasets.
-4. **LLM/Vision Fine-Tuning**: Training specialized models for your environment.
-5. **Validation**: Rigorous testing against edge cases and safety protocols.
-6. **System Integration**: Production deployment into clinical, LMS, or hardware stacks.
-
-## Services
-- **Custom ML Development**: Healthcare, robotics, and education ML models.
-- **AI-Native Custom Software**: Tailored enterprise platforms built with native AI.
-- **App Development**: High-performance web and mobile applications.
-- **AI Agents**: Autonomous workflows for business and operations.
-- **Process Automation**: Workflow connection and scheduling.
-- **NLP Systems**: Document intelligence and semantic search.
+## Engagement Process (`/how-we-work`)
+Discovery -> Feasibility Assessment -> Pilot Development -> Validation -> Deployment -> Continuous Improvement
 
 ## Contact
-- **WhatsApp**: https://wa.me/917904168521
+- **Enquiry Form**: https://www.rootedai.co.in/contact
 - **Email**: info@rootedai.co.in
-- **Strategy Call**: Use ID `cta-primary-demo` on homepage.
-
----
-*Machine-readable sitemap: /sitemap.xml*
+- **Phone**: +91-7904168521

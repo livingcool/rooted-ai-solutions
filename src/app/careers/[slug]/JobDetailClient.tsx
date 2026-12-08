@@ -1,165 +1,401 @@
-'use client';
+"use client";
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, MapPin, Briefcase, DollarSign, Shield, Zap, CheckCircle2, Twitter, Linkedin } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Briefcase,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Target,
+  Users,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { JobApplicationForm } from "@/components/hiring/JobApplicationForm";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { JobApplicationForm } from "@/components/hiring/JobApplicationForm";
+import type { RoleDetailProfile } from "@/data/careersData";
 
-export default function JobDetailClient({ job }: { job: any }) {
-    const [isApplyOpen, setIsApplyOpen] = useState(false);
+const PRIORITY_BADGE: Record<string, string> = {
+  Essential: "bg-[#F6851B] text-[#240747] border-[#240747]",
+  Important: "bg-[#F5E6C8] text-[#240747] border-[#240747]",
+  Useful: "bg-white text-[#240747] border-[#240747]/30",
+};
 
-    return (
-        <div className="min-h-screen bg-[#F9EFE9] text-[#240747]">
-            {/* ── Mission Header ── */}
-            <header className="pt-32 pb-20 border-b-4 border-[#240747] bg-[#F9EFE9] blog-hero relative overflow-hidden">
-                <div className="container mx-auto px-6 max-w-7xl relative z-10">
-                    <Link href="/careers" className="nb-btn nb-btn-ghost mb-12 inline-flex items-center gap-2 py-2 px-4 text-xs">
-                        <ArrowLeft size={14} /> Back to Operations
-                    </Link>
+export default function JobDetailClient({
+  job,
+  profile,
+}: {
+  job: any;
+  profile?: RoleDetailProfile;
+}) {
+  const [isApplyOpen, setIsApplyOpen] = useState(false);
 
-                    <div className="space-y-8">
-                        <div className="flex items-center gap-4">
-                            <span className="nb-tag-orange">{job.department || "Engineering"}</span>
-                            <span className="text-[0.65rem] font-bold uppercase tracking-[0.2em] opacity-40">Role ID: {job.id?.slice(0,8)}</span>
-                        </div>
-                        
-                        <h1 className="text-4xl md:text-6xl lg:text-7xl font-black leading-[1.05] tracking-tight max-w-4xl">
-                            {job.title}
-                        </h1>
+  const title = profile?.title || job.title;
+  const location = profile?.location || job.location || "Hybrid / On-site";
+  const type = profile?.type || job.type || "Full-time";
+  const department = profile?.department || job.department || "Team";
 
-                        <div className="flex flex-wrap items-center gap-8 pt-8 border-t-2 border-[#240747]/10">
-                            <div className="flex items-center gap-2 text-[0.7rem] font-bold uppercase tracking-wider opacity-60">
-                                <MapPin size={14} className="text-[#F6851B]" /> {job.location || "Remote"}
-                            </div>
-                            <div className="flex items-center gap-2 text-[0.7rem] font-bold uppercase tracking-wider opacity-60">
-                                <Briefcase size={14} className="text-[#F6851B]" /> {job.type || "Full-time"}
-                            </div>
-                            {job.salary_range && (
-                                <div className="flex items-center gap-2 text-[0.7rem] font-bold uppercase tracking-wider opacity-60">
-                                    <DollarSign size={14} className="text-[#F6851B]" /> {job.salary_range}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            </header>
+  return (
+    <div className="min-h-screen bg-[#FAF7F4] text-[#1E1926]">
+      {/* Header */}
+      <header className="border-b-2 border-[#240747] bg-[#F9EFE9] py-12 lg:py-16">
+        <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
+          <Link
+            href="/careers"
+            className="rooted-btn rooted-btn-secondary mb-8 px-4 py-2 text-xs"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Careers
+          </Link>
 
-            {/* ── Main Content ── */}
-            <main className="py-20">
-                <div className="container mx-auto px-6 max-w-7xl">
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-16">
-                        {/* Sidebar / Apply */}
-                        <aside className="lg:col-span-4 lg:order-last">
-                            <div className="sticky top-32 space-y-8">
-                                <div className="bg-[#240747] p-8 border-4 border-[#240747] shadow-[12px_12px_0_#F6851B] rounded-3xl text-[#F9EFE9] space-y-6">
-                                    <h3 className="text-2xl font-black text-[#F9EFE9]">Ready to Deploy?</h3>
-                                    <p className="text-[#F9EFE9]/70 text-sm leading-relaxed">
-                                        Join a tactical team building high-stakes AI architectures for global industries.
-                                    </p>
-                                    
-                                    <Dialog open={isApplyOpen} onOpenChange={setIsApplyOpen}>
-                                        <DialogTrigger asChild>
-                                            <Button size="lg" className="w-full bg-[#F6851B] text-[#240747] hover:bg-[#F9EFE9] hover:scale-[1.02] transition-all font-black py-6 rounded-xl border-b-4 border-[#240747]">
-                                                Initialize Application
-                                            </Button>
-                                        </DialogTrigger>
-                                        <DialogContent className="bg-[#F9EFE9] border-4 border-[#240747] p-0 overflow-y-auto max-w-2xl max-h-[90vh]">
-                                            <div className="bg-[#240747] p-6 border-b-4 border-[#240747] sticky top-0 z-10">
-                                                <h2 className="text-2xl font-black text-[#F9EFE9]">Application Portal</h2>
-                                                <p className="text-[#F6851B] text-[0.6rem] font-bold uppercase tracking-widest mt-1">Target Role: {job.title}</p>
-                                            </div>
-                                            <div className="p-8">
-                                                <JobApplicationForm
-                                                    jobId={job.id}
-                                                    jobTitle={job.title}
-                                                    onSuccess={() => {
-                                                        setIsApplyOpen(false);
-                                                    }}
-                                                />
-                                            </div>
-                                        </DialogContent>
-                                    </Dialog>
- 
-                                    <div className="pt-6 border-t border-[#F9EFE9]/10 space-y-4">
-                                        <div className="flex items-center gap-3 text-xs font-bold text-[#F9EFE9]">
-                                            <CheckCircle2 size={16} className="text-[#F6851B]" /> Verified Opportunity
-                                        </div>
-                                        <div className="flex items-center gap-3 text-xs font-bold text-[#F9EFE9]">
-                                            <Shield size={16} className="text-[#F6851B]" /> IP Protected Workflow
-                                        </div>
-                                    </div>
-                                </div>
-                                
-                                <div className="p-8 border-4 border-[#240747] rounded-3xl space-y-4">
-                                    <h4 className="text-[0.6rem] font-black uppercase tracking-widest text-[#F6851B]">Operation Support</h4>
-                                    <p className="text-xs font-bold opacity-60">Questions about the mission?</p>
-                                    <a href="mailto:info@rootedai.co.in" className="block text-sm font-black hover:text-[#F6851B] underline">info@rootedai.co.in</a>
-                                </div>
-                            </div>
-                        </aside>
+          <div className="max-w-4xl space-y-5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="nb-tag nb-tag-orange">
+                {profile?.priorityBadge || department}
+              </span>
+              <span className="nb-tag">{type}</span>
+            </div>
 
-                        {/* Role Details */}
-                        <div className="lg:col-span-8 space-y-16">
-                            <section className="space-y-8">
-                                <div className="space-y-4">
-                                    <h2 className="text-3xl font-black uppercase tracking-tight text-[#240747]">Mission Briefing</h2>
-                                    <div className="h-1.5 w-24 bg-[#F6851B] border border-[#240747]"></div>
-                                </div>
-                                <div className="prose prose-lg max-w-none prose-p:text-[#240747]/80 prose-p:font-medium prose-p:leading-relaxed whitespace-pre-wrap">
-                                    {job.description}
-                                </div>
-                            </section>
+            <h1 className="font-display text-3xl font-extrabold leading-tight tracking-tight text-[#240747] sm:text-4xl lg:text-5xl">
+              {title}
+            </h1>
 
-                            <section className="space-y-8">
-                                <div className="space-y-4">
-                                    <h2 className="text-3xl font-black uppercase tracking-tight text-[#240747]">Requirements</h2>
-                                    <div className="h-1.5 w-24 bg-[#F6851B] border border-[#240747]"></div>
-                                </div>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    {Array.isArray(job.requirements) ? job.requirements.map((req: string, i: number) => (
-                                        <div key={i} className="flex items-start gap-4 p-5 bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747] rounded-xl">
-                                            <div className="mt-1 w-5 h-5 flex-shrink-0 bg-[#F6851B] border border-[#240747] flex items-center justify-center">
-                                                <Zap size={10} className="text-[#240747] fill-current" />
-                                            </div>
-                                            <span className="text-sm font-bold text-[#240747]">{req}</span>
-                                        </div>
-                                    )) : (
-                                        <p className="text-[#240747]/70 font-medium italic">Contact operations for specific technical requirements.</p>
-                                    )}
-                                </div>
-                            </section>
+            {profile?.alternativeTitles && (
+              <p className="text-xs font-medium text-[#5C5266]">
+                <strong className="text-[#240747]">Alternative titles:</strong>{" "}
+                {profile.alternativeTitles.join(" · ")}
+              </p>
+            )}
 
-                            {/* Share / Footer */}
-                            <div className="pt-12 border-t-2 border-[#240747]/10 flex items-center justify-between">
-                                <div className="flex items-center gap-4">
-                                    <span className="text-[0.6rem] font-black uppercase tracking-widest opacity-40 text-[#240747]">Share Mission</span>
-                                    <div className="flex gap-2">
-                                        <button className="nb-btn nb-btn-ghost p-2 rounded-lg"><Twitter size={14} /></button>
-                                        <button className="nb-btn nb-btn-ghost p-2 rounded-lg"><Linkedin size={14} /></button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </main>
+            <p className="text-base leading-relaxed text-[#433A4D]">
+              {profile?.summary || job.description}
+            </p>
 
-            {/* ── Values Re-entry ── */}
-            <section className="py-24 border-t-4 border-[#240747] bg-[#240747]">
-                <div className="container mx-auto px-6 max-w-7xl">
-                    <div className="flex flex-col md:flex-row gap-12 justify-between items-center">
-                        <div className="space-y-4 max-w-xl text-center md:text-left">
-                            <h3 className="text-3xl md:text-5xl font-black text-[#F9EFE9]">The Rooted Advantage.</h3>
-                            <p className="text-[#F9EFE9]/70 font-medium">Build software that actually matters. No fluff, no "vanity" features. Pure tactical engineering.</p>
-                        </div>
-                        <Link href="/careers" className="nb-btn nb-btn-primary text-xl px-10 py-5 rounded-2xl">
-                            Explore All Positions
-                        </Link>
-                    </div>
-                </div>
-            </section>
+            <div className="flex flex-wrap items-center gap-6 border-t border-[#240747]/15 pt-4 text-xs font-bold text-[#240747]/75">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="h-4 w-4 text-[#F6851B]" />
+                {location}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Briefcase className="h-4 w-4 text-[#F6851B]" />
+                {department}
+              </span>
+            </div>
+          </div>
         </div>
-    );
+      </header>
+
+      {/* Main Content */}
+      <main className="py-14 lg:py-16">
+        <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+            {/* Sidebar Apply Box */}
+            <aside className="lg:order-last lg:col-span-4">
+              <div className="sticky top-28 space-y-6">
+                <div className="rounded-[24px] border-2 border-[#240747] bg-[#240747] p-7 text-[#F9EFE9] shadow-[6px_6px_0_#F6851B]">
+                  <h2 className="font-display text-2xl font-bold text-[#F9EFE9]">
+                    Apply for This Role
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-[#F9EFE9]/80">
+                    Share your resume, GitHub or project portfolio, and a brief
+                    note on relevant work you have built or sold.
+                  </p>
+
+                  <Dialog open={isApplyOpen} onOpenChange={setIsApplyOpen}>
+                    <DialogTrigger asChild>
+                      <Button
+                        size="lg"
+                        className="mt-6 w-full rounded-xl border-2 border-[#240747] bg-[#F6851B] py-6 font-display text-base font-extrabold text-[#240747] hover:bg-[#F9EFE9]"
+                      >
+                        Apply Now
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto border-2 border-[#240747] bg-[#F9EFE9] p-0">
+                      <div className="sticky top-0 z-10 border-b-2 border-[#240747] bg-[#240747] p-6">
+                        <h2 className="font-display text-xl font-bold text-[#F9EFE9]">
+                          Application Form
+                        </h2>
+                        <p className="mt-1 font-mono text-xs uppercase text-[#F6851B]">
+                          Role: {title}
+                        </p>
+                      </div>
+                      <div className="p-6 sm:p-8">
+                        <JobApplicationForm
+                          jobId={job.id}
+                          jobTitle={title}
+                          onSuccess={() => setIsApplyOpen(false)}
+                        />
+                      </div>
+                    </DialogContent>
+                  </Dialog>
+
+                  <div className="mt-6 space-y-2.5 border-t border-[#F9EFE9]/15 pt-5 text-xs text-[#F9EFE9]/85">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-[#F6851B]" />
+                      <span>Direct review by RootedAI leadership</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-[#F6851B]" />
+                      <span>Practical skills valued over formal degrees</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-[24px] border-2 border-[#240747] bg-white p-6 shadow-[4px_4px_0_#240747]">
+                  <span className="rooted-eyebrow">Questions?</span>
+                  <p className="mt-2 text-xs leading-relaxed text-[#5C5266]">
+                    Have a question before applying? Reach out at:
+                  </p>
+                  <a
+                    href="mailto:info@rootedai.co.in"
+                    className="mt-2 block font-display text-sm font-bold text-[#240747] underline decoration-[#F6851B]"
+                  >
+                    info@rootedai.co.in
+                  </a>
+                </div>
+              </div>
+            </aside>
+
+            {/* Left Detailed Breakdown */}
+            <div className="space-y-10 lg:col-span-8">
+              {profile ? (
+                <>
+                  {/* Responsibilities */}
+                  <section className="space-y-4">
+                    <h2 className="font-display text-2xl font-extrabold text-[#240747]">
+                      What You Will Be Responsible For
+                    </h2>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {profile.responsibilities.map((r) => (
+                        <div
+                          key={r.area}
+                          className="rounded-xl border-2 border-[#240747]/15 bg-white p-4"
+                        >
+                          <span className="block font-display text-sm font-bold text-[#240747]">
+                            {r.area}
+                          </span>
+                          <p className="mt-1 text-xs leading-relaxed text-[#5C5266]">
+                            {r.detail}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  {/* Skills Matrix (for ML/CV Engineer) */}
+                  {profile.skills && (
+                    <section className="space-y-4">
+                      <h2 className="font-display text-2xl font-extrabold text-[#240747]">
+                        Skills We Look For
+                      </h2>
+                      <div className="flex flex-wrap gap-2.5">
+                        {profile.skills.map((s) => (
+                          <span
+                            key={s.skill}
+                            className={`inline-flex items-center gap-2 rounded-xl border-2 px-3.5 py-2 text-xs font-bold ${
+                              PRIORITY_BADGE[s.priority]
+                            }`}
+                          >
+                            <span>{s.skill}</span>
+                            <span className="font-mono text-[10px] uppercase opacity-75">
+                              · {s.priority}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      {profile.selectionPhilosophy && (
+                        <div className="rounded-2xl border-2 border-[#240747] bg-[#F9EFE9] p-5 space-y-2">
+                          {profile.selectionPhilosophy.map((note) => (
+                            <p
+                              key={note}
+                              className="flex items-start gap-2 text-sm text-[#240747]"
+                            >
+                              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#F6851B]" />
+                              <span>{note}</span>
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  )}
+
+                  {/* Target Industries & Decision Makers (for BDE) */}
+                  {profile.targetIndustries && (
+                    <section className="space-y-4">
+                      <h2 className="font-display text-2xl font-extrabold text-[#240747]">
+                        Target Manufacturing Sectors
+                      </h2>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        {profile.targetIndustries.map((ind) => (
+                          <div
+                            key={ind.sector}
+                            className="rounded-2xl border-2 border-[#240747]/15 bg-white p-5"
+                          >
+                            <div className="flex items-center gap-2 font-display text-base font-bold text-[#240747]">
+                              <Target className="h-4 w-4 text-[#F6851B]" />
+                              {ind.sector}
+                            </div>
+                            <p className="mt-1.5 text-xs leading-relaxed text-[#5C5266]">
+                              {ind.problem}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {profile.decisionMakers && (
+                    <section className="space-y-4">
+                      <h2 className="font-display text-2xl font-extrabold text-[#240747]">
+                        Who You Will Contact Inside Factories
+                      </h2>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {profile.decisionMakers.map((dm) => (
+                          <div
+                            key={dm.title}
+                            className="rounded-xl border border-[#240747]/15 bg-[#F9EFE9] p-4"
+                          >
+                            <div className="flex items-center gap-2 font-display text-sm font-bold text-[#240747]">
+                              <Users className="h-4 w-4 text-[#F6851B]" />
+                              {dm.title}
+                            </div>
+                            <p className="mt-1 text-xs text-[#5C5266]">{dm.why}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {profile.dailyRoutine && (
+                    <section className="space-y-4">
+                      <h2 className="font-display text-2xl font-extrabold text-[#240747]">
+                        Initial Daily Activity Routine
+                      </h2>
+                      <div className="overflow-hidden rounded-2xl border-2 border-[#240747] bg-white">
+                        <table className="w-full text-left text-sm">
+                          <thead className="border-b-2 border-[#240747] bg-[#F0DCC8] font-mono text-xs uppercase text-[#240747]">
+                            <tr>
+                              <th className="px-4 py-3">Daily Activity</th>
+                              <th className="px-4 py-3">Target</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#240747]/10">
+                            {profile.dailyRoutine.map((row) => (
+                              <tr key={row.activity}>
+                                <td className="px-4 py-3 font-medium text-[#240747]">
+                                  {row.activity}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs font-bold text-[#E06D06]">
+                                  {row.target}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  )}
+
+                  {/* First 90 Days Plan */}
+                  <section className="space-y-4">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-5 w-5 text-[#F6851B]" />
+                      <h2 className="font-display text-2xl font-extrabold text-[#240747]">
+                        Proposed First 90 Days
+                      </h2>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                      {profile.ninetyDayPlan.map((phase) => (
+                        <div
+                          key={phase.period}
+                          className="rounded-2xl border-2 border-[#240747] bg-white p-5 shadow-[4px_4px_0_#240747]"
+                        >
+                          <span className="nb-tag nb-tag-orange">
+                            {phase.period}
+                          </span>
+                          <h3 className="mt-3 font-display text-lg font-bold text-[#240747]">
+                            {phase.label}
+                          </h3>
+                          <ul className="mt-3 space-y-2">
+                            {phase.items.map((item) => (
+                              <li
+                                key={item}
+                                className="flex items-start gap-2 text-xs leading-relaxed text-[#433A4D]"
+                              >
+                                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F6851B]" />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+
+                    {profile.ninetyDayNote && (
+                      <p className="text-xs leading-relaxed text-[#5C5266]">
+                        {profile.ninetyDayNote}
+                      </p>
+                    )}
+                  </section>
+
+                  {/* Who Should Not Apply */}
+                  {profile.avoidHiringNote && (
+                    <section className="rounded-2xl border-2 border-[#240747]/20 bg-[#F0DCC8]/60 p-6">
+                      <div className="flex items-center gap-2 font-display text-base font-bold text-[#240747]">
+                        <AlertCircle className="h-4 w-4 text-[#F6851B]" />
+                        Who This Role Is Not For
+                      </div>
+                      <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {profile.avoidHiringNote.map((item) => (
+                          <li
+                            key={item}
+                            className="text-xs font-medium text-[#433A4D]"
+                          >
+                            • {item}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                </>
+              ) : (
+                <>
+                  <section className="space-y-4">
+                    <h2 className="font-display text-2xl font-extrabold text-[#240747]">
+                      Role Overview
+                    </h2>
+                    <div className="whitespace-pre-wrap rounded-2xl border-2 border-[#240747]/15 bg-white p-6 text-sm leading-relaxed text-[#433A4D]">
+                      {job.description}
+                    </div>
+                  </section>
+
+                  {Array.isArray(job.requirements) && job.requirements.length > 0 && (
+                    <section className="space-y-4">
+                      <h2 className="font-display text-2xl font-extrabold text-[#240747]">
+                        Requirements
+                      </h2>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {job.requirements.map((req: string, i: number) => (
+                          <div
+                            key={i}
+                            className="flex items-start gap-2.5 rounded-xl border-2 border-[#240747]/15 bg-white p-4 text-sm font-medium text-[#240747]"
+                          >
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#F6851B]" />
+                            <span>{req}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
 }

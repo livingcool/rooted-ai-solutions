@@ -6,18 +6,22 @@ interface RootedLogoProps {
   className?: string;
   size?: number;
   showText?: boolean;
+  variant?: "light" | "dark";
 }
 
-const RootedLogo: React.FC<RootedLogoProps> = ({ 
-  className, 
-  size = 40, 
-  showText = true 
+const RootedLogo: React.FC<RootedLogoProps> = ({
+  className,
+  size = 36,
+  showText = true,
+  variant = "light",
 }) => {
+  const isDark = variant === "dark";
+
   return (
-    <div className={cn("flex items-center gap-3", className)}>
-      <div 
+    <div className={cn("flex items-center gap-2.5", className)}>
+      <div
         style={{ width: size, height: size }}
-        className="relative flex items-center justify-center"
+        className="relative flex items-center justify-center shrink-0"
       >
         <Image
           src="/logo-symbol.png"
@@ -25,14 +29,16 @@ const RootedLogo: React.FC<RootedLogoProps> = ({
           width={size}
           height={size}
           className="w-full h-full object-contain"
-          style={{ 
-            filter: "drop-shadow(0 0 8px rgba(197, 190, 248, 0.4))"
-          }}
           priority
         />
       </div>
       {showText && (
-        <span className="font-display font-black text-2xl tracking-tighter text-[#240747] dark:text-[#F9EFE9]">
+        <span
+          className={cn(
+            "font-display font-extrabold text-xl sm:text-2xl tracking-tight",
+            isDark ? "text-[#F9EFE9]" : "text-[#240747]"
+          )}
+        >
           Rooted<span className="text-[#F6851B]">AI</span>
         </span>
       )}
