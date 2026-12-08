@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, GitBranch, Train, Pin, RotateCcw } from "lucide-react";
+import { Clock, GitBranch, Train, Pin, RotateCcw, Table2 } from "lucide-react";
 import type {
   CourierStructuredData,
   DmStructuredData,
@@ -71,7 +71,13 @@ export function StructuredDataCard({
     );
   }
 
-  return null;
+  return (
+    <GenericStructuredWorkbench
+      data={data}
+      expanded={expanded}
+      onToggle={() => setExpanded((prev) => !prev)}
+    />
+  );
 }
 
 function CourierWorkbench({
@@ -647,6 +653,233 @@ function PertCrashingWorkbench({
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatStructuredHeading(rawKey: string): string {
+  return rawKey
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function formatCellValue(val: unknown): string {
+  if (val === null || val === undefined) return "—";
+  if (typeof val === "number") return val.toLocaleString("en-IN");
+  if (typeof val === "string" || typeof val === "boolean") return String(val);
+  if (Array.isArray(val)) return val.map((v) => formatCellValue(v)).join(", ");
+  if (typeof val === "object") {
+    return Object.entries(val as Record<string, unknown>)
+      .map(([k, v]) => `${k}: ${formatCellValue(v)}`)
+      .join(" | ");
+  }
+  return String(val);
+}
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val && typeof val === "object" && !Array.isArray(val));
+}
+
+function isNestedMatrix(val: unknown): val is Record<string, Record<string, unknown>> {
+  if (!isPlainRecord(val)) return false;
+  const entries = Object.values(val);
+  return entries.length > 0 && entries.every((row) => isPlainRecord(row));
+}
+
+function GenericStructuredWorkbench({
+  data,
+  expanded,
+  onToggle,
+}: {
+  data: Record<string, unknown>;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const entries = Object.entries(data);
+  const scalarEntries = entries.filter(
+    ([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean"
+  );
+  const complexEntries = entries.filter(
+    ([, v]) => typeof v === "object" && v !== null
+  );
+
+  return (
+    <div
+      className="mt-4 rounded-xl border-2 border-[#240747] bg-[#F5E6C8] shadow-[4px_4px_0_#240747]"
+      data-testid="structured-data-generic"
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center justify-between px-4 py-3 text-left"
+      >
+        <span className="flex items-center gap-2 font-display text-sm font-extrabold uppercase tracking-wide text-[#240747]">
+          <Table2 size={16} className="text-[#F6851B]" />
+          Quantitative Data Tables & Constraints
+        </span>
+        <span className="font-mono text-xs font-bold uppercase text-[#240747] underline">
+          {expanded ? "Collapse" : "Expand"}
+        </span>
+      </button>
+
+      {expanded && (
+        <div className="border-t-2 border-[#240747] bg-[#F9EFE9] p-4 space-y-4">
+          {scalarEntries.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {scalarEntries.map(([k, v]) => (
+                <div
+                  key={k}
+                  className="rounded-lg border-2 border-[#240747] bg-[#F0DCC8] px-3 py-2"
+                >
+                  <div className="font-mono text-[10px] font-bold uppercase opacity-75">
+                    {formatStructuredHeading(k)}
+                  </div>
+                  <div className="font-display text-sm font-black text-[#240747]">
+                    {formatCellValue(v)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {complexEntries.map(([sectionKey, sectionVal]) => {
+            if (Array.isArray(sectionVal)) {
+              if (sectionVal.length === 0) return null;
+              if (sectionVal.every((item) => isPlainRecord(item))) {
+                const rows = sectionVal as Record<string, unknown>[];
+                const columns = Array.from(
+                  new Set(rows.flatMap((r) => Object.keys(r)))
+                );
+                return (
+                  <div key={sectionKey} className="space-y-1.5">
+                    <div className="font-mono text-[11px] font-black uppercase tracking-wider text-[#240747]">
+                      {formatStructuredHeading(sectionKey)}
+                    </div>
+                    <div className="overflow-x-auto rounded-lg border-2 border-[#240747]">
+                      <table className="w-full text-left font-mono text-xs">
+                        <thead className="bg-[#240747] text-[#F9EFE9]">
+                          <tr>
+                            {columns.map((col) => (
+                              <th key={col} className="px-2.5 py-2 whitespace-nowrap">
+                                {formatStructuredHeading(col)}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((row, idx) => (
+                            <tr
+                              key={idx}
+                              className="border-t border-[#240747]/20 bg-[#F9EFE9]"
+                            >
+                              {columns.map((col) => (
+                                <td key={col} className="px-2.5 py-2 align-top">
+                                  {formatCellValue(row[col])}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={sectionKey}
+                  className="rounded-lg border-2 border-[#240747] bg-[#F5E6C8] p-3 space-y-1.5"
+                >
+                  <div className="font-mono text-[11px] font-black uppercase tracking-wider text-[#240747]">
+                    {formatStructuredHeading(sectionKey)}
+                  </div>
+                  <ul className="space-y-1 font-sans text-xs font-medium text-[#240747] list-disc pl-4">
+                    {sectionVal.map((item, idx) => (
+                      <li key={idx}>{formatCellValue(item)}</li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            }
+
+            if (isNestedMatrix(sectionVal)) {
+              const rowKeys = Object.keys(sectionVal);
+              const colKeys = Array.from(
+                new Set(rowKeys.flatMap((rk) => Object.keys(sectionVal[rk])))
+              );
+              return (
+                <div key={sectionKey} className="space-y-1.5">
+                  <div className="font-mono text-[11px] font-black uppercase tracking-wider text-[#240747]">
+                    {formatStructuredHeading(sectionKey)}
+                  </div>
+                  <div className="overflow-x-auto rounded-lg border-2 border-[#240747]">
+                    <table className="w-full text-left font-mono text-xs">
+                      <thead className="bg-[#240747] text-[#F9EFE9]">
+                        <tr>
+                          <th className="px-2.5 py-2">From / To</th>
+                          {colKeys.map((ck) => (
+                            <th key={ck} className="px-2.5 py-2">
+                              {ck}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rowKeys.map((rk) => (
+                          <tr
+                            key={rk}
+                            className="border-t border-[#240747]/20 bg-[#F9EFE9]"
+                          >
+                            <td className="px-2.5 py-1.5 font-black bg-[#F0DCC8]">
+                              {rk}
+                            </td>
+                            {colKeys.map((ck) => (
+                              <td key={ck} className="px-2.5 py-1.5">
+                                {formatCellValue(sectionVal[rk][ck])}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            }
+
+            if (isPlainRecord(sectionVal)) {
+              return (
+                <div
+                  key={sectionKey}
+                  className="rounded-lg border-2 border-[#240747] bg-[#F0DCC8] p-3 space-y-2"
+                >
+                  <div className="font-mono text-[11px] font-black uppercase tracking-wider text-[#240747]">
+                    {formatStructuredHeading(sectionKey)}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-mono text-xs text-[#240747]">
+                    {Object.entries(sectionVal).map(([k, v]) => (
+                      <div
+                        key={k}
+                        className="flex items-center justify-between gap-2 rounded border border-[#240747]/25 bg-[#F9EFE9] px-2.5 py-1.5"
+                      >
+                        <span className="font-bold opacity-80">
+                          {formatStructuredHeading(k)}
+                        </span>
+                        <span className="font-black text-right">
+                          {formatCellValue(v)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+
+            return null;
+          })}
         </div>
       )}
     </div>

@@ -14,7 +14,12 @@ import { Analytics } from "@vercel/analytics/react";
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient());
   const pathname = usePathname();
-  const isAdminPage = pathname?.startsWith('/admin') || pathname?.startsWith('/blog-creation-page') || pathname?.startsWith('/blog-admin') || pathname?.startsWith('/login');
+  const isLightRoute =
+    pathname?.startsWith('/admin') ||
+    pathname?.startsWith('/blog-creation-page') ||
+    pathname?.startsWith('/blog-admin') ||
+    pathname?.startsWith('/login') ||
+    pathname?.startsWith('/decision-making');
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -23,7 +28,7 @@ export function Providers({ children }: { children: ReactNode }) {
           <Toaster />
           <Sonner />
           <ModalProvider>
-            {isAdminPage ? (
+            {isLightRoute ? (
               <div className="min-h-screen bg-[#F9EFE9]">
                 {children}
               </div>

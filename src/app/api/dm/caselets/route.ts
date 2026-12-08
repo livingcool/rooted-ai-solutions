@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getSupabaseAdmin, resolveOptionalUserId } from "@/lib/supabase/server";
+import { resolveOptionalUserId } from "@/lib/supabase/server";
 import {
   buildAnalyticsSummary,
   buildCaseletSummaries,
   fetchLatestAttemptsMap,
-  type DbCaseletRow,
+  getCachedDmCatalog,
 } from "@/lib/dm/server-queries";
 import { DM_QUESTION_TYPES } from "@/types/decision-making";
 
@@ -39,35 +39,22 @@ export async function GET(request: Request) {
 
     const { year, questionType, status, contentLabel, guestId } = parsed.data;
     const userId = await resolveOptionalUserId(request);
-    const supabase = getSupabaseAdmin();
 
-    const [caseletsRes, questionsRes, latestAttempts] = await Promise.all([
-      supabase
-        .from("dm_caselets")
-        .select("id, caselet_id, year, content_label, context_of_the_situation, structured_data, created_at"),
-      supabase
-        .from("dm_questions")
-        .select("id, caselet_id, question_number, question_type"),
+    const [catalog, latestAttempts] = await Promise.all([
+      getCachedDmCatalog(),
       fetchLatestAttemptsMap(userId, guestId ?? null),
     ]);
 
-    if (caseletsRes.error) {
-      throw new Error(`Failed to fetch dm_caselets: ${caseletsRes.error.message}`);
-    }
-    if (questionsRes.error) {
-      throw new Error(`Failed to fetch dm_questions: ${questionsRes.error.message}`);
-    }
-
-    const allCaselets = (caseletsRes.data ?? []) as DbCaseletRow[];
-    const allQuestions = (questionsRes.data ?? []) as Array<{
-      id: string;
-      caselet_id: string;
-      question_number: number;
-      question_type: string;
-    }>;
-
-    const analytics = buildAnalyticsSummary(allCaselets, allQuestions, latestAttempts);
-    let summaries = buildCaseletSummaries(allCaselets, allQuestions, latestAttempts);
+    const analytics = buildAnalyticsSummary(
+      catalog.caselets,
+      catalog.questions,
+      latestAttempts
+    );
+    let summaries = buildCaseletSummaries(
+      catalog.caselets,
+      catalog.questions,
+      latestAttempts
+    );
 
     if (year !== undefined) {
       summaries = summaries.filter((c) => c.year === year);

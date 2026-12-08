@@ -29,9 +29,12 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import {
   clearCaseletDraft,
+  clearCachedDmSessionProfile,
+  getCachedDmSessionProfile,
   getCaseletDraft,
   getDmAuthHeaders,
   saveCaseletDraft,
+  setCachedDmSessionProfile,
   type DmXpStats,
 } from "@/lib/dm/client-storage";
 import { formatDisplayCaseletCode } from "@/lib/dm/option-helpers";
@@ -82,49 +85,8 @@ function CaseletWorkspaceInner() {
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const checkSessionAndProfile = useCallback(async () => {
-    setAuthChecking(true);
-    try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (!session?.access_token) {
-        setProfile(null);
-        return;
-      }
-
-      const res = await fetch("/api/dm/profile", {
-        headers: { Authorization: `Bearer ${session.access_token}` },
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        setProfile(null);
-        return;
-      }
-      const body = (await res.json()) as { profile?: DmProfile };
-      const loaded = body.profile ?? null;
-      setProfile(loaded);
-      if (loaded) {
-        setXpStats({
-          totalXp: loaded.xp,
-          streakDays: loaded.streakDays,
-          lastPracticedDate: loaded.lastPracticedDate,
-        });
-      }
-    } catch (err) {
-      console.error("Failed to check DM workspace session:", err);
-      setProfile(null);
-    } finally {
-      setAuthChecking(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void checkSessionAndProfile();
-  }, [checkSessionAndProfile]);
-
   const loadCaselet = useCallback(async () => {
-    if (!caseletId || !profileId) return;
+    if (!caseletId) return;
     setLoading(true);
     setErrorMsg(null);
     setDebrief(null);
@@ -133,22 +95,44 @@ function CaseletWorkspaceInner() {
     setCurrentIdx(0);
 
     try {
-      const headers = await getDmAuthHeaders();
-      if (!headers.Authorization) {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        clearCachedDmSessionProfile();
         setProfile(null);
+        setAuthChecking(false);
+        setLoading(false);
         return;
       }
 
-      const qs = new URLSearchParams();
+      const cached = session.user?.id
+        ? getCachedDmSessionProfile(session.user.id)
+        : null;
+      if (cached) {
+        setProfile(cached);
+        setXpStats({
+          totalXp: cached.xp,
+          streakDays: cached.streakDays,
+          lastPracticedDate: cached.lastPracticedDate,
+        });
+        setAuthChecking(false);
+      }
+
+      const qs = new URLSearchParams({ includeProfile: "1" });
       if (mockYear) qs.set("mockYear", String(mockYear));
-      const suffix = qs.toString() ? `?${qs.toString()}` : "";
 
       const res = await fetch(
-        `/api/dm/caselets/${encodeURIComponent(caseletId)}${suffix}`,
-        { headers, cache: "no-store" }
+        `/api/dm/caselets/${encodeURIComponent(caseletId)}?${qs.toString()}`,
+        {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+        }
       );
 
       if (res.status === 401) {
+        clearCachedDmSessionProfile();
         setProfile(null);
         return;
       }
@@ -158,11 +142,24 @@ function CaseletWorkspaceInner() {
         throw new Error(errBody.error || `Failed to load caselet (${res.status})`);
       }
 
-      const data = (await res.json()) as DmCaseletDetail;
+      const data = (await res.json()) as DmCaseletDetail & { profile?: DmProfile };
+      const resolvedProfileId = data.profile?.id ?? session.user.id;
+      if (data.profile) {
+        setCachedDmSessionProfile(data.profile);
+        setProfile(data.profile);
+        setXpStats({
+          totalXp: data.profile.xp,
+          streakDays: data.profile.streakDays,
+          lastPracticedDate: data.profile.lastPracticedDate,
+        });
+      }
+
       setCaselet(data);
 
       // Restore in-progress draft isolated to this user's profile
-      const draft = getCaseletDraft(data.caseletId, profileId);
+      const draft = resolvedProfileId
+        ? getCaseletDraft(data.caseletId, resolvedProfileId)
+        : null;
       if (draft) {
         setAnswers(draft.answers ?? {});
         setEliminated(draft.eliminated ?? {});
@@ -179,15 +176,14 @@ function CaseletWorkspaceInner() {
         err instanceof Error ? err.message : "Failed to load caselet."
       );
     } finally {
+      setAuthChecking(false);
       setLoading(false);
     }
-  }, [caseletId, mockYear, profileId]);
+  }, [caseletId, mockYear]);
 
   useEffect(() => {
-    if (profileId) {
-      void loadCaselet();
-    }
-  }, [profileId, loadCaselet]);
+    void loadCaselet();
+  }, [loadCaselet]);
 
   const visibleQuestions: DmQuestionPublic[] = useMemo(() => {
     if (!caselet) return [];
@@ -312,16 +308,17 @@ function CaseletWorkspaceInner() {
           streakDays,
           lastPracticedDate: new Date().toISOString().slice(0, 10),
         });
-        setProfile((prev) =>
-          prev
-            ? {
-                ...prev,
-                xp,
-                streakDays,
-                lastPracticedDate: new Date().toISOString().slice(0, 10),
-              }
-            : prev
-        );
+        setProfile((prev) => {
+          if (!prev) return prev;
+          const updated: DmProfile = {
+            ...prev,
+            xp,
+            streakDays,
+            lastPracticedDate: new Date().toISOString().slice(0, 10),
+          };
+          setCachedDmSessionProfile(updated);
+          return updated;
+        });
       }
 
       setDebrief(result);
@@ -392,6 +389,7 @@ function CaseletWorkspaceInner() {
             streakDays: authenticatedProfile.streakDays,
             lastPracticedDate: authenticatedProfile.lastPracticedDate,
           });
+          void loadCaselet();
         }}
       />
     );

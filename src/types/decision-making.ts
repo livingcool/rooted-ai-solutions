@@ -83,6 +83,7 @@ export type DmStructuredData =
   | CourierStructuredData
   | PertStructuredData
   | PertCrashingStructuredData
+  | Record<string, unknown>
   | null;
 
 export interface DmQuestionPublic {

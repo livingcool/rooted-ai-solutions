@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getSupabaseAdmin, resolveOptionalUserId } from "@/lib/supabase/server";
+import { resolveOptionalUserId } from "@/lib/supabase/server";
 import {
   fetchLatestAttemptsMap,
+  fetchOrBackfillDmProfile,
+  getCachedCaseletWithQuestions,
+  getCachedDmCatalog,
   mapGradedQuestion,
   normalizeStatements,
-  sortCaseletsCanonically,
-  type DbCaseletRow,
-  type DbQuestionRow,
 } from "@/lib/dm/server-queries";
 import type {
   DmCaseletDetail,
@@ -27,6 +27,7 @@ const ParamsSchema = z.object({
 const QuerySchema = z.object({
   guestId: z.string().min(4).max(128).optional(),
   mockYear: z.coerce.number().int().min(2018).max(2030).optional(),
+  includeProfile: z.enum(["0", "1"]).optional(),
 });
 
 export async function GET(
@@ -46,6 +47,7 @@ export async function GET(
     const parsedQuery = QuerySchema.safeParse({
       guestId: url.searchParams.get("guestId") || undefined,
       mockYear: url.searchParams.get("mockYear") || undefined,
+      includeProfile: url.searchParams.get("includeProfile") || undefined,
     });
     if (!parsedQuery.success) {
       return NextResponse.json(
@@ -55,42 +57,23 @@ export async function GET(
     }
 
     const { caseletId } = parsedParams.data;
-    const { guestId, mockYear } = parsedQuery.data;
+    const { guestId, mockYear, includeProfile } = parsedQuery.data;
     const userId = await resolveOptionalUserId(request);
-    const supabase = getSupabaseAdmin();
 
-    const [caseletRes, questionsRes, allIdsRes, latestAttempts] = await Promise.all([
-      supabase
-        .from("dm_caselets")
-        .select("id, caselet_id, year, content_label, context_of_the_situation, structured_data, created_at")
-        .eq("caselet_id", caseletId)
-        .maybeSingle(),
-      supabase
-        .from("dm_questions")
-        .select(
-          "id, caselet_id, question_number, question_type, question, statements, options, given_answer, answer_source, valid_reason, data_quality_notes, content_label"
-        )
-        .eq("caselet_id", caseletId)
-        .order("question_number", { ascending: true }),
-      supabase.from("dm_caselets").select("caselet_id, year"),
-      fetchLatestAttemptsMap(userId, guestId ?? null),
+    const [caseletBundle, catalog, latestAttempts, profile] = await Promise.all([
+      getCachedCaseletWithQuestions(caseletId),
+      getCachedDmCatalog(),
+      fetchLatestAttemptsMap(userId, guestId ?? null, caseletId),
+      includeProfile === "1" && userId
+        ? fetchOrBackfillDmProfile(userId)
+        : Promise.resolve(null),
     ]);
 
-    if (caseletRes.error) {
-      throw new Error(`Failed to fetch caselet ${caseletId}: ${caseletRes.error.message}`);
-    }
-    if (!caseletRes.data) {
+    if (!caseletBundle) {
       return NextResponse.json({ error: "Caselet not found" }, { status: 404 });
     }
-    if (questionsRes.error) {
-      throw new Error(`Failed to fetch questions for ${caseletId}: ${questionsRes.error.message}`);
-    }
-    if (allIdsRes.error) {
-      throw new Error(`Failed to fetch caselet navigation: ${allIdsRes.error.message}`);
-    }
 
-    const caselet = caseletRes.data as DbCaseletRow;
-    const rawQuestions = (questionsRes.data ?? []) as DbQuestionRow[];
+    const { caselet, questions: rawQuestions } = caseletBundle;
 
     // Strict exam integrity: strip given_answer, answer_source, valid_reason from active questions
     const publicQuestions: DmQuestionPublic[] = rawQuestions.map((q) => ({
@@ -104,12 +87,11 @@ export async function GET(
       contentLabel: q.content_label ?? null,
     }));
 
-    // Determine prev/next caselet IDs (scoped to mockYear if in Full Year Mock mode)
-    const navPool = sortCaseletsCanonically(
-      ((allIdsRes.data ?? []) as Array<{ caselet_id: string; year: number }>).filter((c) =>
-        mockYear !== undefined ? c.year === mockYear : true
-      )
-    );
+    // Determine prev/next caselet IDs from pre-sorted cached navOrder (scoped to mockYear if in Full Year Mock mode)
+    const navPool =
+      mockYear !== undefined
+        ? catalog.navOrder.filter((c) => c.year === mockYear)
+        : catalog.navOrder;
     const currentIndex = navPool.findIndex((c) => c.caselet_id === caselet.caselet_id);
     const prevCaseletId =
       currentIndex > 0 ? navPool[currentIndex - 1].caselet_id : null;
@@ -154,7 +136,7 @@ export async function GET(
       };
     }
 
-    const response: DmCaseletDetail = {
+    const response: DmCaseletDetail & { profile?: typeof profile } = {
       id: caselet.id,
       caseletId: caselet.caselet_id,
       year: caselet.year,
@@ -165,6 +147,7 @@ export async function GET(
       prevCaseletId,
       nextCaseletId,
       existingDebrief,
+      ...(profile ? { profile } : {}),
     };
 
     return NextResponse.json(response);

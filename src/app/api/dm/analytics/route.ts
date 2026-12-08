@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getSupabaseAdmin, resolveOptionalUserId } from "@/lib/supabase/server";
+import { resolveOptionalUserId } from "@/lib/supabase/server";
 import {
   buildAnalyticsSummary,
   fetchLatestAttemptsMap,
+  getCachedDmCatalog,
 } from "@/lib/dm/server-queries";
 
 export const dynamic = "force-dynamic";
@@ -27,28 +28,15 @@ export async function GET(request: Request) {
     }
 
     const userId = await resolveOptionalUserId(request);
-    const supabase = getSupabaseAdmin();
 
-    const [caseletsRes, questionsRes, latestAttempts] = await Promise.all([
-      supabase.from("dm_caselets").select("caselet_id, year"),
-      supabase.from("dm_questions").select("id, caselet_id, question_type"),
+    const [catalog, latestAttempts] = await Promise.all([
+      getCachedDmCatalog(),
       fetchLatestAttemptsMap(userId, parsed.data.guestId ?? null),
     ]);
 
-    if (caseletsRes.error) {
-      throw new Error(`Failed to fetch dm_caselets: ${caseletsRes.error.message}`);
-    }
-    if (questionsRes.error) {
-      throw new Error(`Failed to fetch dm_questions: ${questionsRes.error.message}`);
-    }
-
     const analytics = buildAnalyticsSummary(
-      (caseletsRes.data ?? []) as Array<{ caselet_id: string; year: number }>,
-      (questionsRes.data ?? []) as Array<{
-        id: string;
-        caselet_id: string;
-        question_type: string;
-      }>,
+      catalog.caselets,
+      catalog.questions,
       latestAttempts
     );
 

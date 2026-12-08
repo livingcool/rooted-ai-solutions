@@ -27,14 +27,18 @@ import {
   DmProfileBar,
 } from "@/components/decision-making/DmAuthPanel";
 import { supabase } from "@/integrations/supabase/client";
-import { getDmAuthHeaders } from "@/lib/dm/client-storage";
+import {
+  clearCachedDmSessionProfile,
+  getCachedDmSessionProfile,
+  getDmAuthHeaders,
+  setCachedDmSessionProfile,
+} from "@/lib/dm/client-storage";
 import { formatDisplayCaseletCode } from "@/lib/dm/option-helpers";
 import {
   DM_QUESTION_TYPES,
   type CaseletCompletionStatus,
   type DmAnalyticsSummary,
   type DmCaseletSummary,
-  type DmCaseletsListResponse,
   type DmProfile,
   type DmQuestionType,
 } from "@/types/decision-making";
@@ -71,103 +75,76 @@ function DecisionMakingLobbyInner() {
     [caselets]
   );
 
-  const checkSessionAndProfile = useCallback(async () => {
-    setAuthChecking(true);
+  const loadHub = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
     try {
       const {
         data: { session },
       } = await supabase.auth.getSession();
 
       if (!session?.access_token) {
+        clearCachedDmSessionProfile();
+        setProfile(null);
+        setAuthChecking(false);
+        setLoading(false);
+        return;
+      }
+
+      const cached = session.user?.id
+        ? getCachedDmSessionProfile(session.user.id)
+        : null;
+      if (cached) {
+        setProfile(cached);
+        setAuthChecking(false);
+      }
+
+      const res = await fetch("/api/dm/hub", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        cache: "no-store",
+      });
+
+      if (res.status === 401) {
+        clearCachedDmSessionProfile();
         setProfile(null);
         return;
       }
 
-      const res = await fetch("/api/dm/profile", {
-        headers: { Authorization: `Bearer ${session.access_token}` },
-        cache: "no-store",
-      });
       if (!res.ok) {
-        setProfile(null);
-        return;
+        const errBody = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(
+          errBody.error || `Failed to load Decision Making hub (${res.status})`
+        );
       }
-      const body = (await res.json()) as { profile?: DmProfile };
-      setProfile(body.profile ?? null);
+
+      const hubJson = (await res.json()) as {
+        profile: DmProfile;
+        caselets: DmCaseletSummary[];
+        analytics: DmAnalyticsSummary;
+      };
+
+      setCachedDmSessionProfile(hubJson.profile);
+      setProfile(hubJson.profile);
+      setCaselets(hubJson.caselets);
+      setAnalytics(hubJson.analytics);
     } catch (err) {
-      console.error("Failed to verify DM session:", err);
-      setProfile(null);
+      console.error("Error loading Decision Making hub:", err);
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Unable to load Decision Making caselets."
+      );
     } finally {
       setAuthChecking(false);
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void checkSessionAndProfile();
-  }, [checkSessionAndProfile]);
-
-  const profileId = profile?.id ?? null;
-
-  const loadData = useCallback(async () => {
-    if (!profileId) return;
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const headers = await getDmAuthHeaders();
-      if (!headers.Authorization) {
-        setProfile(null);
-        return;
-      }
-
-      const [caseletsRes, analyticsRes, profileRes] = await Promise.all([
-        fetch("/api/dm/caselets", { headers, cache: "no-store" }),
-        fetch("/api/dm/analytics", { headers, cache: "no-store" }),
-        fetch("/api/dm/profile", { headers, cache: "no-store" }),
-      ]);
-
-      if (caseletsRes.status === 401 || profileRes.status === 401) {
-        setProfile(null);
-        return;
-      }
-
-      if (!caseletsRes.ok) {
-        const errBody = (await caseletsRes.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(errBody.error || `Failed to load caselets (${caseletsRes.status})`);
-      }
-      if (!analyticsRes.ok) {
-        const errBody = (await analyticsRes.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(errBody.error || `Failed to load analytics (${analyticsRes.status})`);
-      }
-
-      const caseletsJson = (await caseletsRes.json()) as DmCaseletsListResponse;
-      const analyticsJson = (await analyticsRes.json()) as DmAnalyticsSummary;
-      if (profileRes.ok) {
-        const profileJson = (await profileRes.json()) as { profile?: DmProfile };
-        if (profileJson.profile) {
-          setProfile(profileJson.profile);
-        }
-      }
-
-      setCaselets(caseletsJson.caselets);
-      setAnalytics(analyticsJson);
-    } catch (err) {
-      console.error("Error loading Decision Making hub:", err);
-      setErrorMsg(
-        err instanceof Error ? err.message : "Unable to load Decision Making caselets."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [profileId]);
-
-  useEffect(() => {
-    if (profileId) {
-      void loadData();
-    }
-  }, [profileId, loadData]);
+    void loadHub();
+  }, [loadHub]);
 
   const filteredCaselets = useMemo(() => {
     return caselets.filter((c) => {
@@ -230,6 +207,7 @@ function DecisionMakingLobbyInner() {
       <DmAuthPanel
         onAuthenticated={(authenticatedProfile) => {
           setProfile(authenticatedProfile);
+          void loadHub();
         }}
       />
     );
@@ -248,7 +226,7 @@ function DecisionMakingLobbyInner() {
               Think Like an <span className="text-[#F6851B]">Executive</span> Decision Maker.
             </h1>
             <p className="max-w-2xl font-sans text-sm sm:text-base text-[#F5E6C8]/90 leading-relaxed">
-              {analytics?.totalCaselets ?? 61} caselets and {analytics?.totalQuestions ?? 178} questions across 8 specialized decision-making UIs—with deferred end-of-caselet reveals, distractor elimination, and structured ethical & stakeholder debriefs.
+              {analytics?.totalCaselets ?? 111} caselets and {analytics?.totalQuestions ?? 328} questions across 8 specialized decision-making UIs—with deferred end-of-caselet reveals, distractor elimination, and structured ethical & stakeholder debriefs.
             </p>
           </div>
 
@@ -316,7 +294,7 @@ function DecisionMakingLobbyInner() {
             </div>
             <button
               type="button"
-              onClick={() => void loadData()}
+              onClick={() => void loadHub()}
               className="nb-btn bg-white text-[#240747] px-4 py-2 text-xs"
             >
               <RefreshCw size={14} /> Retry
@@ -545,7 +523,8 @@ function DecisionMakingLobbyInner() {
                 <Link
                   key={c.caseletId}
                   href={`/decision-making/${c.caseletId}`}
-                  className={`group flex flex-col justify-between rounded-2xl border-[3px] p-5 transition-all hover:-translate-x-0.5 hover:-translate-y-0.5 no-underline ${
+                  prefetch={false}
+                  className={`group flex flex-col justify-between rounded-2xl border-[3px] p-5 transition-all hover:-translate-x-0.5 hover:-translate-y-0.5 no-underline [content-visibility:auto] [contain-intrinsic-size:240px] ${
                     isContentHighlighted
                       ? "border-[#240747] bg-[#F5E6C8] ring-2 ring-[#F6851B] shadow-[6px_6px_0_#F6851B] hover:shadow-[9px_9px_0_#F6851B]"
                       : "border-[#240747] bg-[#F9EFE9] shadow-[5px_5px_0_#240747] hover:shadow-[8px_8px_0_#240747]"

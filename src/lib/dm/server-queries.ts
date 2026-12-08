@@ -4,6 +4,7 @@ import {
   type CaseletCompletionStatus,
   type DmAnalyticsSummary,
   type DmCaseletSummary,
+  type DmProfile,
   type DmQuestionGraded,
   type DmQuestionType,
   type DmStructuredData,
@@ -14,6 +15,18 @@ import {
 } from "@/types/decision-making";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
+export interface DbCaseletSummaryRow {
+  id: string;
+  caselet_id: string;
+  year: number;
+  content_label?: string | null;
+  preview_text?: string;
+  context_of_the_situation?: string;
+  has_structured_data?: boolean;
+  structured_data_kind?: "timetable" | "pert" | null;
+  structured_data?: DmStructuredData;
+}
+
 export interface DbCaseletRow {
   id: string;
   caselet_id: string;
@@ -22,6 +35,35 @@ export interface DbCaseletRow {
   context_of_the_situation: string;
   structured_data: DmStructuredData;
   created_at: string;
+}
+
+export interface DbQuestionSummaryRow {
+  id: string;
+  caselet_id: string;
+  question_number: number;
+  question_type: string;
+}
+
+export interface DbProfileRow {
+  id: string;
+  full_name: string;
+  email: string;
+  xp: number;
+  streak_days: number;
+  last_practiced_date: string | null;
+  created_at: string;
+}
+
+export function mapDbProfile(row: DbProfileRow): DmProfile {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    xp: row.xp,
+    streakDays: row.streak_days,
+    lastPracticedDate: row.last_practiced_date,
+    createdAt: row.created_at,
+  };
 }
 
 export interface DbQuestionRow {
@@ -79,13 +121,213 @@ export function getStructuredDataKind(
   return null;
 }
 
+const CATALOG_TTL_MS = 5 * 60 * 1000;
+
+export interface CachedDmCatalog {
+  caselets: DbCaseletSummaryRow[];
+  questions: DbQuestionSummaryRow[];
+  navOrder: Array<{ caselet_id: string; year: number }>;
+  expiresAt: number;
+}
+
+let cachedCatalog: CachedDmCatalog | null = null;
+let pendingCatalogPromise: Promise<CachedDmCatalog> | null = null;
+
+interface CachedCaseletEntry {
+  caselet: DbCaseletRow;
+  questions: DbQuestionRow[];
+  expiresAt: number;
+}
+
+const cachedCaseletMap = new Map<string, CachedCaseletEntry>();
+
+/**
+ * Returns the static DM caselets & question-type catalog with a 5-minute in-memory TTL
+ * and single-flight deduplication so hub/analytics/navigation requests avoid repeated scans.
+ */
+export async function getCachedDmCatalog(): Promise<CachedDmCatalog> {
+  const now = Date.now();
+  if (cachedCatalog && cachedCatalog.expiresAt > now) {
+    return cachedCatalog;
+  }
+  if (pendingCatalogPromise) {
+    return pendingCatalogPromise;
+  }
+
+  pendingCatalogPromise = (async () => {
+    const supabase = getSupabaseAdmin();
+    const [caseletsRes, questionsRes] = await Promise.all([
+      supabase
+        .from("dm_caselets")
+        .select(
+          "id, caselet_id, year, content_label, context_of_the_situation, structured_data"
+        ),
+      supabase
+        .from("dm_questions")
+        .select("id, caselet_id, question_number, question_type"),
+    ]);
+
+    if (caseletsRes.error) {
+      throw new Error(`Failed to fetch dm_caselets: ${caseletsRes.error.message}`);
+    }
+    if (questionsRes.error) {
+      throw new Error(`Failed to fetch dm_questions: ${questionsRes.error.message}`);
+    }
+
+    const rawCaselets = (caseletsRes.data ?? []) as Array<{
+      id: string;
+      caselet_id: string;
+      year: number;
+      content_label?: string | null;
+      context_of_the_situation: string;
+      structured_data: DmStructuredData;
+    }>;
+
+    const sortedCaselets = sortCaseletsCanonically(rawCaselets);
+    const caselets: DbCaseletSummaryRow[] = sortedCaselets.map((c) => {
+      const ctx = c.context_of_the_situation ?? "";
+      return {
+        id: c.id,
+        caselet_id: c.caselet_id,
+        year: c.year,
+        content_label: c.content_label ?? null,
+        preview_text: ctx.length > 180 ? `${ctx.slice(0, 177).trim()}...` : ctx,
+        has_structured_data: c.structured_data !== null,
+        structured_data_kind: getStructuredDataKind(c.structured_data),
+      };
+    });
+
+    const questions = (questionsRes.data ?? []) as DbQuestionSummaryRow[];
+    const navOrder = sortedCaselets.map((c) => ({
+      caselet_id: c.caselet_id,
+      year: c.year,
+    }));
+
+    const result: CachedDmCatalog = {
+      caselets,
+      questions,
+      navOrder,
+      expiresAt: Date.now() + CATALOG_TTL_MS,
+    };
+    cachedCatalog = result;
+    return result;
+  })().finally(() => {
+    pendingCatalogPromise = null;
+  });
+
+  return pendingCatalogPromise;
+}
+
+/**
+ * Fetches and caches a single caselet's passage, structured_data, and ordered questions for 5 minutes.
+ */
+export async function getCachedCaseletWithQuestions(
+  caseletId: string
+): Promise<{ caselet: DbCaseletRow; questions: DbQuestionRow[] } | null> {
+  const now = Date.now();
+  const cached = cachedCaseletMap.get(caseletId);
+  if (cached && cached.expiresAt > now) {
+    return { caselet: cached.caselet, questions: cached.questions };
+  }
+
+  const supabase = getSupabaseAdmin();
+  const [caseletRes, questionsRes] = await Promise.all([
+    supabase
+      .from("dm_caselets")
+      .select(
+        "id, caselet_id, year, content_label, context_of_the_situation, structured_data, created_at"
+      )
+      .eq("caselet_id", caseletId)
+      .maybeSingle(),
+    supabase
+      .from("dm_questions")
+      .select(
+        "id, caselet_id, question_number, question_type, question, statements, options, given_answer, answer_source, valid_reason, data_quality_notes, content_label"
+      )
+      .eq("caselet_id", caseletId)
+      .order("question_number", { ascending: true }),
+  ]);
+
+  if (caseletRes.error) {
+    throw new Error(`Failed to fetch caselet ${caseletId}: ${caseletRes.error.message}`);
+  }
+  if (!caseletRes.data) {
+    return null;
+  }
+  if (questionsRes.error) {
+    throw new Error(`Failed to fetch questions for ${caseletId}: ${questionsRes.error.message}`);
+  }
+
+  const entry: CachedCaseletEntry = {
+    caselet: caseletRes.data as DbCaseletRow,
+    questions: (questionsRes.data ?? []) as DbQuestionRow[],
+    expiresAt: now + CATALOG_TTL_MS,
+  };
+  cachedCaseletMap.set(caseletId, entry);
+  return { caselet: entry.caselet, questions: entry.questions };
+}
+
+/**
+ * Fetches an authenticated user's dm_profiles row, backfilling from auth.users if needed.
+ */
+export async function fetchOrBackfillDmProfile(
+  userId: string
+): Promise<DmProfile | null> {
+  const supabase = getSupabaseAdmin();
+  const { data: existing, error } = await supabase
+    .from("dm_profiles")
+    .select("id, full_name, email, xp, streak_days, last_practiced_date, created_at")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to fetch profile: ${error.message}`);
+  }
+  if (existing) {
+    return mapDbProfile(existing as DbProfileRow);
+  }
+
+  const { data: authData, error: authErr } =
+    await supabase.auth.admin.getUserById(userId);
+  if (authErr || !authData.user) {
+    return null;
+  }
+
+  const authUser = authData.user;
+  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+  const inferredName =
+    typeof meta.full_name === "string" && meta.full_name.trim().length > 0
+      ? meta.full_name.trim()
+      : (authUser.email ?? "Decision Maker").split("@")[0];
+
+  const { data: inserted, error: insertErr } = await supabase
+    .from("dm_profiles")
+    .upsert(
+      {
+        id: userId,
+        full_name: inferredName,
+        email: (authUser.email ?? `${userId}@local.user`).toLowerCase(),
+      },
+      { onConflict: "id" }
+    )
+    .select("id, full_name, email, xp, streak_days, last_practiced_date, created_at")
+    .single();
+
+  if (insertErr) {
+    throw new Error(`Failed to initialize user profile: ${insertErr.message}`);
+  }
+
+  return mapDbProfile(inserted as DbProfileRow);
+}
+
 /**
  * Fetches latest attempt per question strictly isolated per authenticated userId (or guestId when unauthenticated).
  * Never merges guest_id attempts into an authenticated user's progress to guarantee zero cross-user collisions.
  */
 export async function fetchLatestAttemptsMap(
   userId: string | null,
-  guestId: string | null
+  guestId: string | null,
+  caseletId?: string
 ): Promise<Map<string, DbAttemptRow>> {
   const latestMap = new Map<string, DbAttemptRow>();
   if (!userId && !guestId) {
@@ -104,6 +346,10 @@ export async function fetchLatestAttemptsMap(
     query = query.eq("user_id", userId);
   } else if (guestId) {
     query = query.is("user_id", null).eq("guest_id", guestId);
+  }
+
+  if (caseletId) {
+    query = query.eq("caselet_id", caseletId);
   }
 
   const { data, error } = await query;
@@ -259,7 +505,7 @@ export function buildAnalyticsSummary(
 }
 
 export function buildCaseletSummaries(
-  caselets: DbCaseletRow[],
+  caselets: Array<DbCaseletRow | DbCaseletSummaryRow>,
   questions: Array<{
     id: string;
     caselet_id: string;
@@ -294,10 +540,20 @@ export function buildCaseletSummaries(
       }
     }
 
+    const summaryRow = c as DbCaseletSummaryRow;
+    const rawContext = summaryRow.context_of_the_situation ?? "";
     const preview =
-      c.context_of_the_situation.length > 180
-        ? `${c.context_of_the_situation.slice(0, 177).trim()}...`
-        : c.context_of_the_situation;
+      summaryRow.preview_text ??
+      (rawContext.length > 180
+        ? `${rawContext.slice(0, 177).trim()}...`
+        : rawContext);
+
+    const hasStructuredData =
+      summaryRow.has_structured_data ?? summaryRow.structured_data !== null;
+    const structuredDataKind =
+      summaryRow.structured_data_kind !== undefined
+        ? summaryRow.structured_data_kind
+        : getStructuredDataKind(summaryRow.structured_data ?? null);
 
     return {
       id: c.id,
@@ -305,8 +561,8 @@ export function buildCaseletSummaries(
       year: c.year,
       contentLabel: c.content_label ?? null,
       previewText: preview,
-      hasStructuredData: c.structured_data !== null,
-      structuredDataKind: getStructuredDataKind(c.structured_data),
+      hasStructuredData,
+      structuredDataKind,
       questionCount: cQuestions.length,
       questionTypes: Array.from(typeSet),
       attemptedCount,

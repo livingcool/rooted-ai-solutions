@@ -149,7 +149,6 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
-        <link rel="preload" href="/models/RobotExpressive.glb" as="fetch" crossOrigin="anonymous" />
         <link rel="ai-actions" href="/ai-actions.json" />
         <link rel="alternate" type="text/plain" href="/llms.txt" title="AI-Friendly Context" />
         {/* Google Tag Manager */}

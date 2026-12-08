@@ -723,3 +723,11 @@
     }
   }
 }
+
+/* Performance isolation inside Decision Making Lab: skip expensive fixed SVG noise compositing */
+body:has([data-dm-lab="true"]) {
+  background-attachment: scroll;
+}
+body:has([data-dm-lab="true"])::before {
+  display: none;
+}

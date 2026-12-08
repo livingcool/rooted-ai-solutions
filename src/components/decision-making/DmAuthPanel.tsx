@@ -20,6 +20,10 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  clearCachedDmSessionProfile,
+  setCachedDmSessionProfile,
+} from "@/lib/dm/client-storage";
 import type { DmProfile } from "@/types/decision-making";
 
 interface DmAuthPanelProps {
@@ -116,6 +120,7 @@ export function DmAuthPanel({
       const profile = await fetchProfileWithToken(
         signInData.session.access_token
       );
+      setCachedDmSessionProfile(profile);
       onAuthenticated(profile);
     } catch (err) {
       console.error("DM authentication error:", err);
@@ -382,6 +387,7 @@ export function DmProfileBar({
         throw new Error(body.error || "Failed to update name.");
       }
 
+      setCachedDmSessionProfile(body.profile);
       onProfileUpdated(body.profile);
       setEditing(false);
     } catch (err) {
@@ -396,6 +402,7 @@ export function DmProfileBar({
   const handleLogout = async () => {
     setSigningOut(true);
     try {
+      clearCachedDmSessionProfile();
       await supabase.auth.signOut();
       onLoggedOut();
     } catch (err) {

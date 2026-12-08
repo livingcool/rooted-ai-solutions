@@ -1,10 +1,11 @@
 "use client";
 
 import { supabase } from "@/integrations/supabase/client";
-import type { OptionKey } from "@/types/decision-making";
+import type { DmProfile, OptionKey } from "@/types/decision-making";
 
 const GUEST_ID_KEY = "rooted_xat_dm_guest_id";
 const XP_STORAGE_KEY = "rooted_xat_dm_xp_stats";
+const SESSION_PROFILE_KEY = "rooted_dm_session_profile_v1";
 
 export interface HighlightRange {
   start: number;
@@ -34,6 +35,37 @@ export function getOrCreateGuestId(): string {
     window.localStorage.setItem(GUEST_ID_KEY, existing);
   }
   return existing;
+}
+
+export function getCachedDmSessionProfile(userId: string): DmProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DmProfile;
+    return parsed && parsed.id === userId ? parsed : null;
+  } catch (err) {
+    console.error("Failed to read cached DM session profile:", err);
+    return null;
+  }
+}
+
+export function setCachedDmSessionProfile(profile: DmProfile): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(SESSION_PROFILE_KEY, JSON.stringify(profile));
+  } catch (err) {
+    console.error("Failed to cache DM session profile:", err);
+  }
+}
+
+export function clearCachedDmSessionProfile(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(SESSION_PROFILE_KEY);
+  } catch (err) {
+    console.error("Failed to clear cached DM session profile:", err);
+  }
 }
 
 export async function getDmAuthHeaders(): Promise<Record<string, string>> {

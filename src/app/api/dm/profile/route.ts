@@ -1,31 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin, resolveOptionalUserId } from "@/lib/supabase/server";
-import type { DmProfile } from "@/types/decision-making";
+import {
+  fetchOrBackfillDmProfile,
+  mapDbProfile,
+  type DbProfileRow,
+} from "@/lib/dm/server-queries";
 
 export const dynamic = "force-dynamic";
-
-interface DbProfileRow {
-  id: string;
-  full_name: string;
-  email: string;
-  xp: number;
-  streak_days: number;
-  last_practiced_date: string | null;
-  created_at: string;
-}
-
-function mapProfile(row: DbProfileRow): DmProfile {
-  return {
-    id: row.id,
-    fullName: row.full_name,
-    email: row.email,
-    xp: row.xp,
-    streakDays: row.streak_days,
-    lastPracticedDate: row.last_practiced_date,
-    createdAt: row.created_at,
-  };
-}
 
 export async function GET(request: Request) {
   try {
@@ -34,52 +16,12 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
 
-    const supabase = getSupabaseAdmin();
-    const { data: existing, error } = await supabase
-      .from("dm_profiles")
-      .select("id, full_name, email, xp, streak_days, last_practiced_date, created_at")
-      .eq("id", userId)
-      .maybeSingle();
-
-    if (error) {
-      throw new Error(`Failed to fetch profile: ${error.message}`);
-    }
-
-    if (existing) {
-      return NextResponse.json({ profile: mapProfile(existing as DbProfileRow) });
-    }
-
-    // Backfill profile if the user existed in Supabase Auth prior to dm_profiles creation
-    const { data: authData, error: authErr } = await supabase.auth.admin.getUserById(userId);
-    if (authErr || !authData.user) {
+    const profile = await fetchOrBackfillDmProfile(userId);
+    if (!profile) {
       return NextResponse.json({ error: "User account not found" }, { status: 404 });
     }
 
-    const authUser = authData.user;
-    const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
-    const inferredName =
-      typeof meta.full_name === "string" && meta.full_name.trim().length > 0
-        ? meta.full_name.trim()
-        : (authUser.email ?? "Decision Maker").split("@")[0];
-
-    const { data: inserted, error: insertErr } = await supabase
-      .from("dm_profiles")
-      .upsert(
-        {
-          id: userId,
-          full_name: inferredName,
-          email: (authUser.email ?? `${userId}@local.user`).toLowerCase(),
-        },
-        { onConflict: "id" }
-      )
-      .select("id, full_name, email, xp, streak_days, last_practiced_date, created_at")
-      .single();
-
-    if (insertErr) {
-      throw new Error(`Failed to initialize user profile: ${insertErr.message}`);
-    }
-
-    return NextResponse.json({ profile: mapProfile(inserted as DbProfileRow) });
+    return NextResponse.json({ profile });
   } catch (err) {
     console.error("GET /api/dm/profile error:", err);
     return NextResponse.json(
@@ -121,7 +63,7 @@ export async function PATCH(request: Request) {
       throw new Error(`Failed to update profile: ${error.message}`);
     }
 
-    return NextResponse.json({ profile: mapProfile(data as DbProfileRow) });
+    return NextResponse.json({ profile: mapDbProfile(data as DbProfileRow) });
   } catch (err) {
     console.error("PATCH /api/dm/profile error:", err);
     return NextResponse.json(
