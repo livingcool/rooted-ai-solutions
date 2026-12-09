@@ -70,8 +70,7 @@ export default function Footer() {
               <div className="flex items-start gap-2.5 text-[#240747]/75">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#F6851B]" />
                 <span>
-                  Serving Hosur, Bengaluru, Chennai, Coimbatore, Salem and
-                  manufacturing hubs across India.
+                  Operating in Hosur, Tamil Nadu &amp; Remote across India.
                 </span>
               </div>
             </div>
@@ -197,6 +196,12 @@ export default function Footer() {
             © {new Date().getFullYear()} RootedAI · www.rootedai.co.in
           </p>
           <div className="flex flex-wrap items-center gap-6 font-mono text-xs">
+            <Link
+              href="/locations/hosur"
+              className="text-[#240747]/75 transition hover:text-[#240747]"
+            >
+              Hosur
+            </Link>
             <Link
               href="/decision-making"
               className="font-bold text-[#240747] transition hover:text-[#F6851B]"

@@ -1,93 +1,111 @@
 export interface BlogPost {
-    id: string;
-    slug: string;
-    title: string;
-    excerpt: string;
-    cover_image?: string;
-    coverImage?: string;
-    published_at?: string;
-    date?: string;
-    read_time?: string;
-    readTime?: string;
-    author: string;
-    author_image?: string;
-    author_role?: string;
-    author_linkedin?: string;
-    category: string;
-    content: string;
-    cta_title?: string;
-    cta_description?: string;
-    cta_button_text?: string;
-    cta_link?: string;
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  cover_image?: string;
+  coverImage?: string;
+  published_at?: string;
+  date?: string;
+  read_time?: string;
+  readTime?: string;
+  author: string;
+  author_role?: string;
+  author_linkedin?: string;
+  category: string;
+  content: string;
+  cta_title?: string;
+  cta_description?: string;
+  cta_button_text?: string;
+  cta_link?: string;
 }
 
 export const blogPosts: BlogPost[] = [
-    {
-        id: "ab8d0d02-9429-434e-a81b-ed5dda38f34d",
-        slug: "the-outsourcing-myth-why-cheap-labor-is-actually-expensive-and-why-ai-is-the-fix",
-        title: "The Outsourcing Myth Why Cheap Labor is Actually Expensive And Why AI is the Fix",
-        excerpt: "Discover why cheap labor outsourcing often leads to hidden costs, quality issues, and delays. Learn how AI-driven automation provides a cost-effective, high-quality alternative for modern businesses.",
-        cover_image: "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w4MTMwMjB8MHwxfHNlYXJjaHwxfHxvdXRzb3VyY2luZyUyMGNvc3RzJTIwaGlkZGVuJTIwZXhwZW5zZXN8ZW58MXwwfHx8MTc2ODM3MzMwOHww&ixlib=rb-4.1.0&q=80&w=1080",
-        coverImage: "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w4MTMwMjB8MHwxfHNlYXJjaHwxfHxvdXRzb3VyY2luZyUyMGNvc3RzJTIwaGlkZGVuJTIwZXhwZW5zZXN8ZW58MXwwfHx8MTc2ODM3MzMwOHww&ixlib=rb-4.1.0&q=80&w=1080",
-        published_at: "2026-01-14T07:50:01.140895+00:00",
-        date: "2026-01-14",
-        read_time: "10 min read",
-        readTime: "10 min read",
-        author: "Ganesh K",
-        author_role: "CEO & Founder",
-        author_linkedin: "https://www.linkedin.com/in/ganeshkhovalan/",
-        category: "Technology",
-        content: `
-            <p class="text-xl font-medium leading-relaxed mb-8">Picture this: you're a business owner lured by the promise of slashing costs through cheap labor outsourcing. On paper, the math looks simple—why pay high rates locally when you can get tasks done offshore? That's the classic outsourcing myth. But as we've seen firsthand managing 40+ outsourcing projects, those "savings" can vanish once you tally up the true cost of outsourcing labor.</p>
-
-            <h2 class="text-2xl font-bold mt-10 mb-4 text-zinc-900 dark:text-white">Why Outsourcing Cheap Labor Often Costs More Than You Think</h2>
-            <p class="mb-6">Let's dig into why cheap labor outsourcing fails so often. You'll see how hidden costs, quality issues, and communication gaps can quietly eat up your budget. According to a Deloitte survey, 59% of companies underestimated outsourcing costs hidden expenses, leading to project overruns and missed targets.</p>
-
-            <h2 class="text-2xl font-bold mt-10 mb-4 text-zinc-900 dark:text-white">Evaluating Engineering Partners & AI Integration</h2>
-            <p class="mb-6">Integrating AI-driven automation offers a tangible solution to these challenges. By automating repetitive tasks and improving workflow consistency, AI can reduce operational costs by up to 30%. When evaluating <a href="https://www.goodfirms.co/companies/web-development-agency" target="_blank" rel="noopener noreferrer" class="text-orange-500 font-bold underline hover:text-orange-600 transition-colors">Top Web Development Companies</a>, organizations increasingly prioritize modern AI integration and high-velocity engineering over traditional cheap labor outsourcing models.</p>
-
-            <h2 class="text-2xl font-bold mt-10 mb-4 text-zinc-900 dark:text-white">Conclusion</h2>
-            <p class="mb-6">Integrating AI-driven automation offers a tangible solution to hidden outsourcing expenses. By automating repetitive tasks and improving workflow consistency, AI reduces operational overhead while maintaining top quality standards.</p>
-        `,
-        cta_title: "Explore AI Alternatives to Outsourcing",
-        cta_description: "Book a call to see how custom AI workflows can replace costly offshore labor.",
-        cta_button_text: "Schedule Strategy Call",
-        cta_link: "https://wa.me/917904168521"
-    },
-    {
-        id: "e5aae8f8-5006-4828-9159-8d8811ef30fb",
-        slug: "how-ai-powered-onboarding-is-revolutionizing-cost-reduction-for-indian-smes",
-        title: "How AI-Powered Onboarding is Revolutionizing Cost Reduction for Indian SMEs",
-        excerpt: "Discover how AI-powered employee onboarding is transforming Indian SMEs by reducing hiring costs, speeding up integration, and driving operational efficiency.",
-        cover_image: "https://images.unsplash.com/photo-1551836022-d5d88e9218df?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1080",
-        coverImage: "https://images.unsplash.com/photo-1551836022-d5d88e9218df?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1080",
-        published_at: "2026-01-21T09:08:17.942187+00:00",
-        date: "2026-01-21",
-        read_time: "5 min read",
-        readTime: "5 min read",
-        author: "Ganesh K",
-        author_role: "CEO & Founder",
-        author_linkedin: "https://www.linkedin.com/in/ganeshkhovalan/",
-        category: "Technology",
-        content: `
-            <p class="text-xl font-medium leading-relaxed mb-8">AI-powered employee onboarding is transforming how Indian SMEs streamline integration, reduce documentation overhead, and accelerate new hire productivity.</p>
-        `
-    },
-    {
-        id: "a05602da-dd46-4bd5-9952-fb41bc63ad7c",
-        slug: "resolve-internal-tickets-in-5-seconds",
-        title: "Resolve Internal Tickets in 5 Seconds, Not 48 Hours",
-        excerpt: "Turn every resolved ticket into instant, searchable knowledge. Deflect 60% of internal support tickets automatically.",
-        cover_image: "/og-image.png",
-        coverImage: "/og-image.png",
-        published_at: "2026-01-18T12:00:00.000Z",
-        date: "2026-01-18",
-        read_time: "4 min read",
-        readTime: "4 min read",
-        author: "RootedAI Engineering Team",
-        category: "Automation",
-        content: `
-            <p class="text-xl font-medium leading-relaxed mb-8">Internal IT and HR ticketing bottlenecks waste hundreds of engineering hours every month. Automated retrieval-augmented generation (RAG) resolves support queries in under 5 seconds.</p>
-        `
-    }
+  {
+    id: "visual-inspection-manual-vs-ai",
+    slug: "manual-visual-inspection-vs-ai-camera-inspection-in-manufacturing",
+    title: "Manual Visual Inspection vs. AI Camera Inspection in Manufacturing",
+    excerpt:
+      "Why factories are pairing quality inspectors with camera-based AI screening to spot scratches, dents, and missing parts more consistently across shifts.",
+    cover_image: "/og-image.png",
+    published_at: "2026-12-01T09:00:00.000Z",
+    date: "2026-12-01",
+    read_time: "5 min read",
+    readTime: "5 min read",
+    author: "RootedAI Engineering",
+    author_role: "Computer Vision Team",
+    category: "Visual Inspection",
+    content: `
+      <p class="text-lg leading-relaxed mb-6">In many manufacturing plants, finished or semi-finished parts are still checked one by one by human inspectors. While experienced operators know their products deeply, long shifts, repetitive checks, and changing factory lighting make it hard to catch every small defect consistently.</p>
+      <h2 class="text-2xl font-bold mt-8 mb-4">Where Manual Checking Struggles</h2>
+      <p class="mb-5">Fine scratches on machined steel, small dents on stamped brackets, or a missing screw on an assembly can easily slip past when hundreds or thousands of parts pass a station each shift. Even when defects are caught, paper tally sheets rarely show photos or clear patterns over time.</p>
+      <h2 class="text-2xl font-bold mt-8 mb-4">How Cameras and AI Assist Quality Teams</h2>
+      <p class="mb-5">An AI visual inspection system does not replace quality managers or experienced inspectors. Instead, a camera takes a clear photo of each part, highlights suspected problem areas on screen, and lets your team verify or override flagged parts quickly.</p>
+      <h2 class="text-2xl font-bold mt-8 mb-4">Starting Practically with a Pilot</h2>
+      <p class="mb-5">The safest way to evaluate camera inspection is to start with one part family and clearly defined defect types, test real samples under proper lighting, and review results with your quality team before scaling.</p>
+    `,
+    cta_title: "Have a Visual Inspection Bottleneck?",
+    cta_description:
+      "Tell us what components you make and what defects your team checks today.",
+    cta_button_text: "Discuss Your Inspection Needs",
+    cta_link: "/contact",
+  },
+  {
+    id: "suitability-ai-defect-detection",
+    slug: "how-to-know-if-your-product-is-suitable-for-ai-defect-detection",
+    title: "How to Know If Your Product Is Suitable for AI Defect Detection",
+    excerpt:
+      "A plain-English checklist of what determines whether a camera and AI model can reliably spot defects on your machined, molded, or assembled parts.",
+    cover_image: "/og-image.png",
+    published_at: "2026-12-03T09:00:00.000Z",
+    date: "2026-12-03",
+    read_time: "4 min read",
+    readTime: "4 min read",
+    author: "RootedAI Engineering",
+    author_role: "Computer Vision Team",
+    category: "Feasibility Guide",
+    content: `
+      <p class="text-lg leading-relaxed mb-6">Not every manufacturing defect can be detected using the same camera or AI model. Before building any software, checking feasibility saves time and prevents unrealistic expectations.</p>
+      <h2 class="text-2xl font-bold mt-8 mb-4">1. Can the Defect Be Seen Clearly in a Photo?</h2>
+      <p class="mb-5">If a defect is clearly visible under proper camera resolution and lighting without physically touching or cutting the part, computer vision is usually a good candidate.</p>
+      <h2 class="text-2xl font-bold mt-8 mb-4">2. Lighting and Surface Reflections</h2>
+      <p class="mb-5">Shiny CNC-machined steel and dark plastic moldings behave very differently under factory lights. Proper camera angles and controlled LED lighting often matter just as much as the AI model itself.</p>
+      <h2 class="text-2xl font-bold mt-8 mb-4">3. Sample Availability and Review Rules</h2>
+      <p class="mb-5">Having real examples of both acceptable parts and defective parts lets engineering teams test detection behavior honestly and tune when a part should be marked Pass, Review, or Defect.</p>
+    `,
+    cta_title: "Check Sample Feasibility",
+    cta_description:
+      "Share your part type and inspection challenge with our team in Hosur or remotely.",
+    cta_button_text: "Request Feasibility Discussion",
+    cta_link: "/contact",
+  },
+  {
+    id: "spotting-scratches-dents-missing-parts",
+    slug: "using-cameras-and-ai-to-spot-scratches-dents-and-missing-parts",
+    title: "Using Cameras and AI to Spot Scratches, Dents, and Missing Parts",
+    excerpt:
+      "How automotive, CNC machining, plastic moulding, and metal fabrication plants apply task-specific visual checks at the inspection station.",
+    cover_image: "/og-image.png",
+    published_at: "2026-12-05T09:00:00.000Z",
+    date: "2026-12-05",
+    read_time: "5 min read",
+    readTime: "5 min read",
+    author: "RootedAI Engineering",
+    author_role: "Computer Vision Team",
+    category: "Applications",
+    content: `
+      <p class="text-lg leading-relaxed mb-6">Manufacturers rarely face just one type of quality issue. Depending on the process, inspection stations typically look for surface damage, missing components, or assembly alignment errors.</p>
+      <h2 class="text-2xl font-bold mt-8 mb-4">Surface Scratches, Dents &amp; Cracks</h2>
+      <p class="mb-5">On machined metal parts and stamped brackets, directional lighting brings out scratches, edge burrs, and dents so visual inspection software can highlight the exact defect location.</p>
+      <h2 class="text-2xl font-bold mt-8 mb-4">Missing Components &amp; Assembly Verification</h2>
+      <p class="mb-5">For multi-part assemblies, overhead cameras verify that every required screw, clip, seal, or fastener is present and fitted properly before the unit moves to packing.</p>
+      <h2 class="text-2xl font-bold mt-8 mb-4">Turning Checks Into Quality Records</h2>
+      <p class="mb-5">Storing flagged images alongside pass/defect logs gives plant and quality managers clear visibility into recurring defect patterns across batches.</p>
+    `,
+    cta_title: "Explore Rooted Inspect",
+    cta_description:
+      "See how Rooted Inspect organizes camera capture, defect highlights, and human review.",
+    cta_button_text: "Explore Rooted Inspect",
+    cta_link: "/rooted-inspect",
+  },
 ];

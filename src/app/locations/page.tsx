@@ -2,10 +2,11 @@ import { Metadata } from "next";
 import LocationsClient from "./LocationsClient";
 
 export const metadata: Metadata = {
-  title: "Our Locations | AI Solutions & Software Development Offices",
-  description: "RootedAI operates across South India's major tech & industrial hubs: Bangalore, Chennai, Coimbatore, and Hosur. Deployed factory-floor-ready AI systems.",
+  title: "Locations | Hosur & Remote Industrial AI Operations | RootedAI",
+  description:
+    "RootedAI operates in Hosur, Tamil Nadu and remotely across India, building AI visual quality inspection and computer vision solutions for factories.",
   alternates: {
-    canonical: "https://www.rootedai.co.in/locations",
+    canonical: "/locations",
   },
 };
 

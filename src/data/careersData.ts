@@ -31,7 +31,7 @@ export const CAREER_ROLE_PROFILES: Record<string, RoleDetailProfile> = {
       "ML Product Engineer",
     ],
     department: "Engineering",
-    location: "Hybrid / On-site (Hosur / Bengaluru / Chennai)",
+    location: "Remote & Hosur, Tamil Nadu",
     type: "Full-time",
     summary:
       "Take real manufacturing inspection problems and turn them into working computer vision products — building and improving Rooted Inspect from camera capture to edge deployment. We prioritize practical product-building experience over academic credentials.",
@@ -120,7 +120,7 @@ export const CAREER_ROLE_PROFILES: Record<string, RoleDetailProfile> = {
       "B2B Lead Generation & Partnerships Executive",
     ],
     department: "Sales",
-    location: "On-site / Field & Hybrid (Hosur / Bengaluru / Chennai / Coimbatore)",
+    location: "Remote & Hosur, Tamil Nadu (On-site / Field)",
     type: "Full-time",
     summary:
       "Identify manufacturing companies, reach quality and plant decision-makers, explain RootedAI's visual quality inspection solutions clearly, and secure qualified business discovery meetings.",

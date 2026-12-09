@@ -37,8 +37,8 @@ const VALUES = [
   },
   {
     icon: Factory,
-    title: "Close to Indian Manufacturing",
-    desc: "Working directly with quality teams and plant heads across Hosur, Bengaluru, Chennai, and Coimbatore.",
+    title: "Built for Indian Manufacturing",
+    desc: "Operating from Hosur and remotely across India to help quality teams and plant heads modernize inspection.",
   },
 ];
 
@@ -190,7 +190,7 @@ export default function CareersPage() {
                       <div className="flex flex-wrap items-center gap-5 pt-1 text-xs font-semibold text-[#240747]/75">
                         <span className="inline-flex items-center gap-1.5">
                           <MapPin className="h-3.5 w-3.5 text-[#F6851B]" />
-                          {role.location || "Hosur / Bengaluru / Chennai"}
+                          {role.location || "Remote & Hosur, Tamil Nadu"}
                         </span>
                         <span className="inline-flex items-center gap-1.5">
                           <Briefcase className="h-3.5 w-3.5 text-[#F6851B]" />

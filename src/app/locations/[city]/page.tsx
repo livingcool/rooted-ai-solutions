@@ -8,12 +8,7 @@ interface Props {
 }
 
 export async function generateStaticParams() {
-  return [
-    { city: "bangalore" },
-    { city: "coimbatore" },
-    { city: "chennai" },
-    { city: "hosur" },
-  ];
+  return [{ city: "hosur" }];
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -22,10 +17,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!detail) return {};
 
   return {
-    title: `AI Solutions & Software Development in ${detail.city}, ${detail.state}`,
-    description: `${detail.tagline} ${detail.headline}. Contact our office for custom ML, software engineering, and app development.`,
+    title: `AI Visual Inspection & Computer Vision in ${detail.city} | RootedAI`,
+    description: `${detail.tagline} Helping ${detail.city} and remote manufacturers detect scratches, dents, cracks, and missing parts automatically.`,
     alternates: {
-      canonical: `https://www.rootedai.co.in/locations/${citySlug}`,
+      canonical: `/locations/${citySlug}`,
     },
   };
 }
@@ -37,5 +32,34 @@ export default function Page({ params }: Props) {
     notFound();
   }
 
-  return <LocationDetailClient detail={detail} />;
+  const localBusinessJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "ProfessionalService",
+    name: "RootedAI",
+    url: `https://www.rootedai.co.in/locations/${citySlug}`,
+    email: "info@rootedai.co.in",
+    telephone: "+91-7904168521",
+    areaServed: [
+      { "@type": "City", name: "Hosur" },
+      { "@type": "Country", name: "India" },
+    ],
+    address: {
+      "@type": "PostalAddress",
+      addressLocality: "Hosur",
+      addressRegion: "Tamil Nadu",
+      addressCountry: "IN",
+    },
+    description:
+      "AI-powered visual quality inspection and custom computer vision solutions for manufacturing plants in Hosur and remotely across India.",
+  };
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(localBusinessJsonLd) }}
+      />
+      <LocationDetailClient detail={detail} />
+    </>
+  );
 }

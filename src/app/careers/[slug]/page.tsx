@@ -76,5 +76,44 @@ export default async function JobDetailPage({ params }: Props) {
     notFound();
   }
 
-  return <JobDetailClient job={resolved.job} profile={resolved.profile} />;
+  const title = resolved.profile?.title || (resolved.job as any).title;
+  const description =
+    resolved.profile?.summary || (resolved.job as any).description || title;
+
+  const jobPostingJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "JobPosting",
+    title,
+    description,
+    employmentType: "FULL_TIME",
+    hiringOrganization: {
+      "@type": "Organization",
+      name: "RootedAI",
+      sameAs: "https://www.rootedai.co.in",
+    },
+    jobLocationType: "TELECOMMUTE",
+    applicantLocationRequirements: {
+      "@type": "Country",
+      name: "IN",
+    },
+    jobLocation: {
+      "@type": "Place",
+      address: {
+        "@type": "PostalAddress",
+        addressLocality: "Hosur",
+        addressRegion: "Tamil Nadu",
+        addressCountry: "IN",
+      },
+    },
+  };
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jobPostingJsonLd) }}
+      />
+      <JobDetailClient job={resolved.job} profile={resolved.profile} />
+    </>
+  );
 }

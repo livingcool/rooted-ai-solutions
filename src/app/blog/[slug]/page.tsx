@@ -1,79 +1,68 @@
 import { Metadata } from "next";
-import { supabase } from "@/integrations/supabase/client";
-import BlogClient from "./BlogClient";
 import { notFound } from "next/navigation";
+import BlogClient from "./BlogClient";
+import { blogPosts } from "@/data/blogPosts";
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
-    const { data: post } = await (supabase
-        .from('blog_posts' as any)
-        .select('*')
-        .eq('slug', params.slug)
-        .single() as any);
-
-    if (!post) return { title: "Post Not Found" };
-
-    return {
-        title: post.title,
-        description: post.excerpt,
-        alternates: {
-            canonical: `/blog/${params.slug}`,
-        },
-        openGraph: {
-            title: post.title,
-            description: post.excerpt,
-            images: post.cover_image ? [{ url: post.cover_image }] : [],
-            type: "article",
-            publishedTime: post.published_at,
-            authors: [post.author || "RootedAI Team"],
-        },
-        twitter: {
-            card: "summary_large_image",
-            title: post.title,
-            description: post.excerpt,
-            images: post.cover_image ? [post.cover_image] : [],
-        },
-    };
+export async function generateStaticParams() {
+  return blogPosts.map((post) => ({ slug: post.slug }));
 }
 
-export default async function BlogPostPage({ params }: { params: { slug: string } }) {
-    const { data: post } = await (supabase
-        .from('blog_posts' as any)
-        .select('*')
-        .eq('slug', params.slug)
-        .single() as any);
+export async function generateMetadata({
+  params,
+}: {
+  params: { slug: string };
+}): Promise<Metadata> {
+  const post = blogPosts.find((p) => p.slug === params.slug);
+  if (!post) return { title: "Article Not Found | RootedAI" };
 
-    if (!post) {
-        notFound();
-    }
+  return {
+    title: `${post.title} | RootedAI`,
+    description: post.excerpt,
+    alternates: {
+      canonical: `/blog/${post.slug}`,
+    },
+    openGraph: {
+      title: post.title,
+      description: post.excerpt,
+      type: "article",
+    },
+  };
+}
 
-    const jsonLd = {
-        "@context": "https://schema.org",
-        "@type": "BlogPosting",
-        "headline": post.title,
-        "description": post.excerpt,
-        "image": post.cover_image,
-        "url": `https://www.rootedai.co.in/blog/${post.slug}`,
-        "datePublished": post.created_at,
-        "dateModified": post.updated_at || post.created_at,
-        "author": {
-            "@type": "Organization",
-            "name": "RootedAI Solutions",
-            "url": "https://www.rootedai.co.in"
-        },
-        "publisher": {
-            "@type": "Organization",
-            "name": "RootedAI Solutions",
-            "url": "https://www.rootedai.co.in"
-        }
-    };
+export default async function BlogPostPage({
+  params,
+}: {
+  params: { slug: string };
+}) {
+  const post = blogPosts.find((p) => p.slug === params.slug);
+  if (!post) {
+    notFound();
+  }
 
-    return (
-        <div className="min-h-screen relative bg-white dark:bg-black">
-            <script
-                type="application/ld+json"
-                dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-            />
-            <BlogClient post={post} />
-        </div>
-    );
+  const articleJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    headline: post.title,
+    description: post.excerpt,
+    datePublished: post.published_at,
+    author: {
+      "@type": "Organization",
+      name: "RootedAI",
+    },
+    publisher: {
+      "@type": "Organization",
+      name: "RootedAI",
+      url: "https://www.rootedai.co.in",
+    },
+  };
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }}
+      />
+      <BlogClient post={post} />
+    </>
+  );
 }

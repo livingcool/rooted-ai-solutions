@@ -97,6 +97,12 @@ const jsonLd = {
       "@id": "https://www.rootedai.co.in/#organization",
       "name": "RootedAI",
       "url": "https://www.rootedai.co.in",
+      "address": {
+        "@type": "PostalAddress",
+        "addressLocality": "Hosur",
+        "addressRegion": "Tamil Nadu",
+        "addressCountry": "IN"
+      },
       "sameAs": [
         "https://www.linkedin.com/company/rootdai",
         "https://github.com/rootedai",

@@ -58,8 +58,8 @@ export default function AboutPage() {
               },
               {
                 icon: MapPin,
-                title: "Serving Indian Manufacturing",
-                desc: "Working with manufacturers in Hosur, Bengaluru, Chennai, Coimbatore, Salem, and industrial hubs across India.",
+                title: "Hosur & Remote Operations",
+                desc: "Based in Hosur, Tamil Nadu and working remotely with manufacturing plants across India.",
               },
             ].map((item) => (
               <div key={item.title} className="rooted-card p-6">

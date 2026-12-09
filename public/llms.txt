@@ -1,24 +1,37 @@
-# RootedAI | Making Manufacturing Quality Intelligent
+# RootedAI | Better Quality Starts with Better Inspection
 
-> Industrial AI, Machine Learning & Computer Vision Solutions for Manufacturing Quality Inspection.
+> AI-powered visual quality inspection and custom computer vision solutions for manufacturing companies.
 
-RootedAI is an industrial AI and computer vision engineering company focused on helping manufacturing businesses in India modernize visual quality inspection, identify defined product defects, support quality-control teams, and gain structured inspection visibility.
+RootedAI helps manufacturing factories use cameras and AI to find product defects automatically — including surface scratches, dents, cracks, missing components, and assembly errors.
 
-## Core Positioning
-- **Focus**: Industrial AI & Computer Vision Engineering for Manufacturing
-- **Primary Product Direction**: Rooted Inspect — Configurable AI-powered visual quality inspection (in development / product demonstration)
+## Core Identity
+- **Company**: RootedAI
 - **Website**: https://www.rootedai.co.in
-- **Target Clusters**: Hosur, Bengaluru, Chennai, Coimbatore, Salem, and major manufacturing hubs in India
+- **Operations**: Hosur, Tamil Nadu (On-site) & Remote (India)
+- **Primary Product**: Rooted Inspect (`/rooted-inspect`) — Configurable AI visual inspection software (in development / product demonstration)
 
-## Core Services
-1. **AI-Powered Quality Inspection** (`/ai-quality-inspection`): Automated visual inspection, custom defect detection models, component classification, inspection dashboards, and camera workflow integration.
-2. **Custom Computer Vision & Machine Learning** (`/computer-vision-development`, `/machine-learning-solutions`): Image classification, object detection, segmentation, anomaly detection, dataset annotation, and model optimization.
-3. **AI Integration & Deployment** (`/ai-integration-deployment`): Industrial inspection applications, APIs, camera integration, suitable edge or on-premise deployment, and ongoing model monitoring.
+## Key Pages
+- **Home**: https://www.rootedai.co.in/
+- **Rooted Inspect**: https://www.rootedai.co.in/rooted-inspect
+- **AI Visual Inspection**: https://www.rootedai.co.in/ai-quality-inspection
+- **Custom Computer Vision**: https://www.rootedai.co.in/computer-vision-development
+- **Machine Learning Solutions**: https://www.rootedai.co.in/machine-learning-solutions
+- **Inspection Automation & Integration**: https://www.rootedai.co.in/ai-integration-deployment
+- **Manufacturing Industries**: https://www.rootedai.co.in/industries/manufacturing
+- **Inspection Demonstrations**: https://www.rootedai.co.in/demonstrations
+- **How We Work**: https://www.rootedai.co.in/how-we-work
+- **Hosur & Remote Operations**: https://www.rootedai.co.in/locations/hosur
+- **Careers**: https://www.rootedai.co.in/careers
+- **Contact / Enquiry**: https://www.rootedai.co.in/contact
 
-## Engagement Process (`/how-we-work`)
-Discovery -> Feasibility Assessment -> Pilot Development -> Validation -> Deployment -> Continuous Improvement
+## Industries Served
+- Automotive Components
+- CNC Machining
+- Plastic Injection Moulding & Plastic Manufacturing
+- Metal Fabrication & Stamping
+- Industrial & Electrical Components
 
 ## Contact
 - **Enquiry Form**: https://www.rootedai.co.in/contact
 - **Email**: info@rootedai.co.in
-- **Phone**: +91-7904168521
+- **Phone / WhatsApp**: +91-7904168521 (https://wa.me/917904168521)

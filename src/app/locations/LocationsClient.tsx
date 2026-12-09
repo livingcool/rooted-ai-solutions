@@ -1,60 +1,82 @@
-'use client';
+"use client";
 
 import Link from "next/link";
-import { ArrowRight, MapPin } from "lucide-react";
-
-const LOCATIONS = [
-  { name: "Hosur",      state: "Tamil Nadu", desc: "Our manufacturing AI hub. Embedded with auto-parts & electronics producers on the Hosur industrial belt.",   href: "/locations/hosur",      bg: "#F9EFE9" },
-  { name: "Coimbatore", state: "Tamil Nadu", desc: "Textile, engineering, and MSME automation. Serving the Manchester of South India.",                          href: "/locations/coimbatore", bg: "#F0DCC8" },
-  { name: "Bangalore",  state: "Karnataka",  desc: "Tech enterprise integrations, SaaS AI, and logistics automation for the startup and enterprise corridor.",    href: "/locations/bangalore",  bg: "#EDD5C0" },
-  { name: "Chennai",    state: "Tamil Nadu", desc: "HQ city. Manufacturing, port logistics, HR tech, and knowledge operations across the metro.",                 href: "/locations/chennai",    bg: "#F5E6C8" },
-];
+import { ArrowRight, Globe, MapPin } from "lucide-react";
+import { useModal } from "@/context/ModalContext";
 
 export default function LocationsClient() {
-  return (
-    <div style={{ background: "#240747" }}>
-      {/* Hero Section */}
-      <div style={{ background: "#240747", padding: "4px 4px 0" }}>
-        <div style={{ maxWidth: 1320, margin: "0 auto", background: "#F9EFE9", padding: "3.5rem 3.5rem 3rem" }}>
-          <span className="nb-label-orange animate-fade-in" style={{ display: "block", marginBottom: "1rem" }}>Where We Operate</span>
-          <h1 style={{ fontFamily: "var(--font-display)", fontWeight: 900, fontSize: "clamp(3rem, 6vw, 5rem)", color: "#240747", lineHeight: 0.95, letterSpacing: "-0.04em" }}>
-            4 cities.<br /><span style={{ color: "#F6851B" }}>One mission.</span>
-          </h1>
-        </div>
-      </div>
+  const { openLeadModal } = useModal();
 
-      {/* Locations Grid */}
-      <div style={{ background: "#240747", padding: "4px" }}>
-        <div style={{ maxWidth: 1320, margin: "0 auto" }} className="grid grid-cols-1 sm:grid-cols-2 gap-[4px]">
-          {LOCATIONS.map((loc) => (
+  return (
+    <div className="bg-[#FAF7F4] text-[#1E1926]">
+      <section className="border-b-2 border-[#240747] bg-[#F9EFE9] py-14 lg:py-20">
+        <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
+          <div className="max-w-3xl space-y-5">
+            <span className="rooted-eyebrow">Where We Operate</span>
+            <h1 className="font-display text-4xl font-extrabold tracking-tight text-[#240747] sm:text-5xl">
+              Hosur &amp; <span className="text-[#F6851B]">Remote.</span>
+            </h1>
+            <p className="text-base leading-relaxed text-[#433A4D] sm:text-lg">
+              RootedAI is based in Hosur, Tamil Nadu and works remotely with
+              manufacturing companies across India to evaluate sample parts,
+              build visual inspection models, and support pilot testing.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="py-16">
+        <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            {/* Hosur Card */}
             <Link
-              key={loc.href}
-              href={loc.href}
-              style={{
-                background: loc.bg,
-                padding: "3rem 2.5rem",
-                display: "flex",
-                flexDirection: "column",
-                gap: "1rem",
-                textDecoration: "none",
-                borderLeft: "4px solid transparent",
-                transition: "border-color 0.12s",
-              }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.borderLeftColor = "#F6851B"; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.borderLeftColor = "transparent"; }}
+              href="/locations/hosur"
+              className="rooted-card-cream flex flex-col justify-between p-8 no-underline"
             >
-              <span style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontFamily: "var(--font-mono)", fontSize: "0.62rem", color: "#F6851B", fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase" }}>
-                <MapPin size={12} /> {loc.state}
-              </span>
-              <h2 style={{ fontFamily: "var(--font-display)", fontWeight: 900, fontSize: "clamp(2rem, 4vw, 3.5rem)", color: "#240747", lineHeight: 1, letterSpacing: "-0.04em" }}>{loc.name}</h2>
-              <p style={{ fontFamily: "var(--font-sans)", fontSize: "0.9rem", color: "#240747", opacity: 0.65, lineHeight: 1.6, flex: 1 }}>{loc.desc}</p>
-              <span style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontFamily: "var(--font-mono)", fontSize: "0.65rem", color: "#F6851B", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>
-                Learn more <ArrowRight size={12} />
+              <div className="space-y-4">
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wider text-[#E06D06]">
+                  <MapPin className="h-4 w-4" /> Tamil Nadu · On-Site Hub
+                </span>
+                <h2 className="font-display text-3xl font-extrabold text-[#240747]">
+                  Hosur
+                </h2>
+                <p className="text-sm leading-relaxed text-[#433A4D]">
+                  Supporting automotive component makers, CNC machine shops,
+                  plastic molders, and metal fabricators across the Hosur
+                  industrial belt with AI-powered visual inspection.
+                </p>
+              </div>
+              <span className="mt-6 inline-flex items-center gap-2 font-display text-sm font-bold text-[#240747]">
+                Explore Hosur Operations <ArrowRight className="h-4 w-4 text-[#F6851B]" />
               </span>
             </Link>
-          ))}
+
+            {/* Remote Card */}
+            <div className="rooted-card flex flex-col justify-between p-8">
+              <div className="space-y-4">
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wider text-[#E06D06]">
+                  <Globe className="h-4 w-4" /> Pan-India · Remote Delivery
+                </span>
+                <h2 className="font-display text-3xl font-extrabold text-[#240747]">
+                  Remote Engineering
+                </h2>
+                <p className="text-sm leading-relaxed text-[#433A4D]">
+                  Factories outside Hosur can share product sample images or
+                  ship sample parts so we can test visual defect detection
+                  feasibility and build pilot systems remotely.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openLeadModal}
+                className="rooted-btn rooted-btn-primary mt-6 w-fit"
+              >
+                Discuss Remote Pilot <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

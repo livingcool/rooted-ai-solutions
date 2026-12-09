@@ -58,17 +58,32 @@ const nextConfig = {
       },
       {
         source: '/coimbatore',
-        destination: '/locations/coimbatore',
+        destination: '/locations/hosur',
         permanent: true,
       },
       {
         source: '/bangalore',
-        destination: '/locations/bangalore',
+        destination: '/locations/hosur',
         permanent: true,
       },
       {
         source: '/chennai',
-        destination: '/locations/chennai',
+        destination: '/locations/hosur',
+        permanent: true,
+      },
+      {
+        source: '/locations/coimbatore',
+        destination: '/locations/hosur',
+        permanent: true,
+      },
+      {
+        source: '/locations/bangalore',
+        destination: '/locations/hosur',
+        permanent: true,
+      },
+      {
+        source: '/locations/chennai',
+        destination: '/locations/hosur',
         permanent: true,
       },
       {

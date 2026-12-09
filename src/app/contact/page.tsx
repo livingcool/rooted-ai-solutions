@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
+import { Mail, MapPin, MessageSquare, Phone, ShieldCheck } from "lucide-react";
 import InspectionEnquiryForm from "@/components/InspectionEnquiryForm";
 
 export default function ContactPage() {
@@ -60,11 +60,19 @@ export default function ContactPage() {
                     <Phone className="h-4 w-4 text-[#F6851B]" />
                     +91 79041 68521
                   </a>
+                  <a
+                    href="https://wa.me/917904168521"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-3 font-semibold text-[#240747] hover:text-[#F6851B]"
+                  >
+                    <MessageSquare className="h-4 w-4 text-[#F6851B]" />
+                    WhatsApp Business Chat
+                  </a>
                   <div className="flex items-start gap-3 text-[#433A4D]">
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#F6851B]" />
                     <span>
-                      Serving manufacturing plants in Hosur, Bengaluru, Chennai,
-                      Coimbatore, Salem &amp; across India.
+                      Operating in Hosur, Tamil Nadu &amp; remotely across India.
                     </span>
                   </div>
                 </div>

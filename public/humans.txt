@@ -1,16 +1,15 @@
 /* TEAM */
-  Founder & CEO: RootedAI
-  Location: Hosur, Tamil Nadu, IN
+  Company: RootedAI
+  Operations: Hosur, Tamil Nadu, IN & Remote (India)
   Contact: info@rootedai.co.in
-  Twitter: @RootedAI
+  X: @rootedai2025
 
 /* SITE */
-  Last update: 2026-02-18
-  Standards: HTML5, CSS3, ES6+
-  Components: React, Shadcn/UI, TailwindCSS
-  Software: VS Code
+  Last update: 2026-12-09
+  Focus: AI Visual Quality Inspection & Computer Vision for Manufacturing
+  Standards: HTML5, CSS3, Next.js App Router, Tailwind CSS
 
 /* SEARCH & AI */
   Sitemap: https://www.rootedai.co.in/sitemap.xml
   LLM Context: https://www.rootedai.co.in/llms.txt
-  Keywords: https://www.rootedai.co.in/keywords.txt
+  AI Actions: https://www.rootedai.co.in/ai-actions.json

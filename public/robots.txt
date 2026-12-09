@@ -1,28 +1,38 @@
 User-agent: *
 Allow: /
-Disallow: /locations
-Disallow: /technical-assessment
 Disallow: /admin-hiring
+Disallow: /admin-pass-set
+Disallow: /ai-interview
+Disallow: /assessment
+Disallow: /interview
+Disallow: /technical-assessment
 Disallow: /blog-admin
 Disallow: /blog-creation-page
-Disallow: /final-interview-login
+Disallow: /business-card
 Disallow: /candidate-login
 Disallow: /candidate-status
+Disallow: /final-interview-login
+Disallow: /login
+Disallow: /jobs
+Disallow: /api
 
-# LLM Signal: AI Agents are allowed for real-time browsing, but massive training scrapes are restricted.
-# Refer to /llms.txt for structured site overview.
-# Refer to /ai-actions.json for machine-readable site interactions.
-
-User-agent: DeepSeek-AI
+# Search & Generative Engine Crawlers (SEO + GEO)
+User-agent: Googlebot
 Allow: /
 
-User-agent: DeepSeekBot
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Bingbot
 Allow: /
 
 User-agent: GPTBot
-Disallow: /
+Allow: /
 
 User-agent: ChatGPT-User
+Allow: /
+
+User-agent: OAI-SearchBot
 Allow: /
 
 User-agent: ClaudeBot
@@ -31,25 +41,10 @@ Allow: /
 User-agent: anthropic-ai
 Allow: /
 
-User-agent: Claude-Web
-Allow: /
-
-User-agent: Googlebot
-Allow: /
-
-User-agent: Google-Extended
-Disallow: /
-
 User-agent: PerplexityBot
 Allow: /
 
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: CCBot
+User-agent: DeepSeekBot
 Allow: /
 
 Sitemap: https://www.rootedai.co.in/sitemap.xml

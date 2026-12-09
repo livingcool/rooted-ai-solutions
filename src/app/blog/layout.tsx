@@ -1,8 +1,9 @@
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Blog | Rooted AI Solutions",
-  description: "Read the latest engineering logs, case studies, and insights from the Rooted AI team on machine learning, custom software, and system automation.",
+  title: "Insights | AI Visual Quality Inspection for Manufacturing | RootedAI",
+  description:
+    "Practical guides for factory owners and quality managers on camera-based defect detection, visual inspection feasibility, and modernizing quality control.",
   alternates: {
     canonical: "/blog",
   },
