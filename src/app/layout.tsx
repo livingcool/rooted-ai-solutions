@@ -99,12 +99,25 @@ const jsonLd = {
       "@type": "Organization",
       "@id": "https://www.rootedai.co.in/#organization",
       "name": "RootedAI",
+      "alternateName": "Rooted AI Solutions",
       "url": "https://www.rootedai.co.in",
+      "logo": "https://www.rootedai.co.in/icons/icon-512x512.png",
+      "slogan": "Making Manufacturing Quality Intelligent.",
+      "description":
+        "Industrial AI and computer vision engineering company helping manufacturers in Hosur and across India detect surface scratches, dents, cracks, and missing components using smart camera systems and Rooted Inspect.",
+      "knowsAbout": [
+        "AI Visual Quality Inspection",
+        "Computer Vision for Manufacturing",
+        "Automated Defect Detection",
+        "Surface Scratch and Dent Inspection",
+        "Assembly Verification",
+        "Rooted Inspect",
+      ],
       "address": {
         "@type": "PostalAddress",
         "addressLocality": "Hosur",
         "addressRegion": "Tamil Nadu",
-        "addressCountry": "IN"
+        "addressCountry": "IN",
       },
       "sameAs": [
         "https://www.linkedin.com/company/rootdai",
@@ -127,7 +140,27 @@ const jsonLd = {
       "name": "RootedAI",
       "publisher": { "@id": "https://www.rootedai.co.in/#organization" },
       "description":
-        "Industrial AI, Machine Learning & Computer Vision Solutions for Manufacturing Quality Inspection.",
+        "AI-powered visual quality inspection, custom computer vision defect detection, and Rooted Inspect for manufacturing operations.",
+    },
+    {
+      "@type": "SiteNavigationElement",
+      "@id": "https://www.rootedai.co.in/#site-navigation",
+      "name": [
+        "Rooted Inspect",
+        "AI Visual Inspection",
+        "Custom Computer Vision",
+        "Manufacturing Industries",
+        "How We Work",
+        "Discuss Your Inspection Challenge",
+      ],
+      "url": [
+        "https://www.rootedai.co.in/rooted-inspect",
+        "https://www.rootedai.co.in/ai-quality-inspection",
+        "https://www.rootedai.co.in/computer-vision-development",
+        "https://www.rootedai.co.in/industries/manufacturing",
+        "https://www.rootedai.co.in/how-we-work",
+        "https://www.rootedai.co.in/contact",
+      ],
     },
   ],
 };

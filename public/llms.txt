@@ -25,4 +25,3 @@ RootedAI helps manufacturing companies use cameras and AI to spot visible produc
 - [FAQ](https://www.rootedai.co.in/faq): Answers on feasibility, human-in-the-loop review, and getting started.
 - [Careers](https://www.rootedai.co.in/careers): Open roles in Computer Vision Engineering and Industrial Business Development.
 - [Contact RootedAI](https://www.rootedai.co.in/contact): Enquiry form and direct contact (`info@rootedai.co.in`, `+91-7904168521`, [WhatsApp](https://wa.me/917904168521)).
-- [DM Lab](https://www.rootedai.co.in/decision-making): Interactive Decision Making practice workbench.

@@ -94,24 +94,24 @@
     <priority>0.8</priority>
   </url>
 
-  <!-- Careers -->
+  <!-- Careers & Guides -->
   <url>
     <loc>https://www.rootedai.co.in/careers</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.3</priority>
   </url>
   <url>
     <loc>https://www.rootedai.co.in/careers/ml-computer-vision-edge-ai-engineer</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.3</priority>
   </url>
   <url>
     <loc>https://www.rootedai.co.in/careers/business-development-executive-industrial-ai</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.3</priority>
   </url>
 
   <!-- Insights & Guides -->
@@ -119,44 +119,38 @@
     <loc>https://www.rootedai.co.in/blog</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.4</priority>
   </url>
   <url>
     <loc>https://www.rootedai.co.in/blog/manual-visual-inspection-vs-ai-camera-inspection-in-manufacturing</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://www.rootedai.co.in/blog/how-to-know-if-your-product-is-suitable-for-ai-defect-detection</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
+    <priority>0.5</priority>
   </url>
   <url>
     <loc>https://www.rootedai.co.in/blog/using-cameras-and-ai-to-spot-scratches-dents-and-missing-parts</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
+    <priority>0.5</priority>
   </url>
 
-  <!-- Tools & Legal -->
-  <url>
-    <loc>https://www.rootedai.co.in/decision-making</loc>
-    <lastmod>2026-12-09</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
-  </url>
+  <!-- Legal -->
   <url>
     <loc>https://www.rootedai.co.in/privacy</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>yearly</changefreq>
-    <priority>0.4</priority>
+    <priority>0.2</priority>
   </url>
   <url>
     <loc>https://www.rootedai.co.in/terms</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>yearly</changefreq>
-    <priority>0.4</priority>
+    <priority>0.2</priority>
   </url>
 </urlset>

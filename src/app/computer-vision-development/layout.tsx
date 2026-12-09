@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Custom Computer Vision Development for Manufacturing | RootedAI",
+  title: "Custom Computer Vision Development for Manufacturing",
   description:
     "Custom defect detection, image classification, object detection, segmentation, and anomaly detection built around real factory inspection needs.",
   alternates: {

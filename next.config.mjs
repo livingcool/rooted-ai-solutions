@@ -100,6 +100,61 @@ const nextConfig = {
         permanent: true,
       },
       {
+        source: '/services/process-automation',
+        destination: '/ai-integration-deployment',
+        permanent: true,
+      },
+      {
+        source: '/services/ProcessAutomation',
+        destination: '/ai-integration-deployment',
+        permanent: true,
+      },
+      {
+        source: '/services/enterprise-security',
+        destination: '/ai-integration-deployment',
+        permanent: true,
+      },
+      {
+        source: '/services/EnterpriseSecurity',
+        destination: '/ai-integration-deployment',
+        permanent: true,
+      },
+      {
+        source: '/services/ai-safety',
+        destination: '/how-we-work',
+        permanent: true,
+      },
+      {
+        source: '/services/custom-software',
+        destination: '/ai-quality-inspection',
+        permanent: true,
+      },
+      {
+        source: '/services/CustomSoftware',
+        destination: '/ai-quality-inspection',
+        permanent: true,
+      },
+      {
+        source: '/services/web-solutions',
+        destination: '/ai-quality-inspection',
+        permanent: true,
+      },
+      {
+        source: '/services/app-development',
+        destination: '/ai-integration-deployment',
+        permanent: true,
+      },
+      {
+        source: '/services/outsourcing',
+        destination: '/ai-integration-deployment',
+        permanent: true,
+      },
+      {
+        source: '/services/predictive-analytics',
+        destination: '/rooted-inspect',
+        permanent: true,
+      },
+      {
         source: '/services/:slug',
         destination: '/computer-vision-development',
         permanent: true,

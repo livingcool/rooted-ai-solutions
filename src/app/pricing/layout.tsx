@@ -1,10 +1,13 @@
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Pricing & Engagement Models | Rooted AI Solutions",
-  description: "Understand our pricing models, from pilot proofs-of-concept to retainer partnerships, for custom ML, software, and application development.",
+  title: "How We Work — Engagement & Pilot Models",
+  robots: {
+    index: false,
+    follow: false,
+  },
   alternates: {
-    canonical: "/pricing",
+    canonical: "/how-we-work",
   },
 };
 

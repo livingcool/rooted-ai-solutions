@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!detail) return {};
 
   return {
-    title: `AI Visual Inspection & Computer Vision in ${detail.city} | RootedAI`,
+    title: `AI Visual Inspection & Computer Vision in ${detail.city}`,
     description: `${detail.tagline} Helping ${detail.city} and remote manufacturers detect scratches, dents, cracks, and missing parts automatically.`,
     alternates: {
       canonical: `/locations/${citySlug}`,

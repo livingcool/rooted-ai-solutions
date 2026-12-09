@@ -2,7 +2,7 @@ import { Metadata } from "next";
 import { PRODUCT_FAQS } from "@/data/industrialData";
 
 export const metadata: Metadata = {
-  title: "FAQ | AI Visual Inspection for Manufacturing | RootedAI",
+  title: "FAQ — AI Visual Inspection for Manufacturing",
   description:
     "Answers to common questions about RootedAI, Rooted Inspect, camera feasibility, human-in-the-loop quality review, and starting a factory pilot.",
   alternates: {

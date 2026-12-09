@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "AI Inspection Demonstrations | RootedAI",
+  title: "AI Inspection Demonstrations",
   description:
     "Explore RootedAI's visual inspection demonstrations and prototypes across surface defect detection, metal components, plastic molding, and assembly verification.",
   alternates: {

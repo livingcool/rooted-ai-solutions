@@ -22,14 +22,10 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { name: "Home", href: "/" },
+  { name: "Rooted Inspect", href: "/rooted-inspect" },
   {
     name: "Solutions",
     items: [
-      {
-        name: "Rooted Inspect",
-        href: "/rooted-inspect",
-        desc: "Our AI visual inspection product",
-      },
       {
         name: "AI Visual Inspection",
         href: "/ai-quality-inspection",
@@ -39,6 +35,11 @@ const NAV_ITEMS: NavItem[] = [
         name: "Custom Computer Vision",
         href: "/computer-vision-development",
         desc: "Solutions built around your parts and defects",
+      },
+      {
+        name: "Machine Learning Solutions",
+        href: "/machine-learning-solutions",
+        desc: "Custom defect models, labeling and validation",
       },
       {
         name: "Inspection Automation & Integration",
@@ -53,7 +54,6 @@ const NAV_ITEMS: NavItem[] = [
   },
   { name: "How We Work", href: "/how-we-work" },
   { name: "About RootedAI", href: "/about" },
-  { name: "Careers", href: "/careers" },
   { name: "Contact", href: "/contact" },
 ];
 
@@ -152,37 +152,37 @@ export default function Navigation() {
                     />
                   </button>
 
-                  <AnimatePresence>
-                    {openDropdown === item.name && item.items && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 6 }}
-                        transition={{ duration: 0.16 }}
-                        className="absolute left-0 top-full w-80 pt-2"
-                      >
-                        <div className="rounded-2xl border-2 border-[#240747] bg-white p-2 shadow-[6px_6px_0_#240747]">
-                          {item.items.map((sub) => (
-                            <Link
-                              key={sub.name}
-                              href={sub.href}
-                              onClick={() => setOpenDropdown(null)}
-                              className="block rounded-xl px-3.5 py-2.5 transition-colors hover:bg-[#F9EFE9]"
-                            >
-                              <span className="block font-display text-sm font-bold text-[#240747]">
-                                {sub.name}
+                  {item.items && (
+                    <div
+                      aria-hidden={openDropdown !== item.name}
+                      className={`absolute left-0 top-full w-80 pt-2 transition-all duration-150 ${
+                        openDropdown === item.name
+                          ? "visible pointer-events-auto translate-y-0 opacity-100"
+                          : "invisible pointer-events-none translate-y-1.5 opacity-0"
+                      }`}
+                    >
+                      <div className="rounded-2xl border-2 border-[#240747] bg-white p-2 shadow-[6px_6px_0_#240747]">
+                        {item.items.map((sub) => (
+                          <Link
+                            key={sub.name}
+                            href={sub.href}
+                            tabIndex={openDropdown === item.name ? 0 : -1}
+                            onClick={() => setOpenDropdown(null)}
+                            className="block rounded-xl px-3.5 py-2.5 transition-colors hover:bg-[#F9EFE9]"
+                          >
+                            <span className="block font-display text-sm font-bold text-[#240747]">
+                              {sub.name}
+                            </span>
+                            {sub.desc && (
+                              <span className="mt-0.5 block text-xs text-[#5C5266]">
+                                {sub.desc}
                               </span>
-                              {sub.desc && (
-                                <span className="mt-0.5 block text-xs text-[#5C5266]">
-                                  {sub.desc}
-                                </span>
-                              )}
-                            </Link>
-                          ))}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                            )}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

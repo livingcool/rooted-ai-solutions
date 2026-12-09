@@ -1,10 +1,13 @@
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Our Impact | Rooted AI Solutions",
-  description: "Read about our client success stories, key metrics, and the real-world operational impact delivered by our tactical AI systems.",
+  title: "AI Inspection Demonstrations",
+  robots: {
+    index: false,
+    follow: false,
+  },
   alternates: {
-    canonical: "/impact",
+    canonical: "/demonstrations",
   },
 };
 

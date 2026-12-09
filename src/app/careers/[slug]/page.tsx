@@ -53,7 +53,7 @@ async function resolveJob(slugOrId: string) {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const resolved = await resolveJob(params.slug);
   if (!resolved) {
-    return { title: "Role Not Found | RootedAI" };
+    return { title: "Role Not Found" };
   }
 
   const title = resolved.profile?.title || (resolved.job as any).title;
@@ -62,7 +62,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     `Apply for ${title} at RootedAI — Industrial AI & Computer Vision.`;
 
   return {
-    title: `${title} | Careers | RootedAI`,
+    title: `${title} — Careers`,
     description,
     alternates: {
       canonical: `/careers/${resolved.profile?.slug || params.slug}`,

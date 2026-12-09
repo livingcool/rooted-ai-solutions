@@ -71,9 +71,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   return {
     title: detail.tag,
-    description: `${detail.subline} ${detail.body.substring(0, 120)}...`,
+    robots: {
+      index: false,
+      follow: false,
+    },
     alternates: {
-      canonical: `https://www.rootedai.co.in/services/${canonicalSlug}`,
+      canonical: `https://www.rootedai.co.in/computer-vision-development`,
     },
   };
 }

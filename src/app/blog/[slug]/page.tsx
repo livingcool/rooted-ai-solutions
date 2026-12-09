@@ -13,10 +13,10 @@ export async function generateMetadata({
   params: { slug: string };
 }): Promise<Metadata> {
   const post = blogPosts.find((p) => p.slug === params.slug);
-  if (!post) return { title: "Article Not Found | RootedAI" };
+  if (!post) return { title: "Article Not Found" };
 
   return {
-    title: `${post.title} | RootedAI`,
+    title: post.title,
     description: post.excerpt,
     alternates: {
       canonical: `/blog/${post.slug}`,

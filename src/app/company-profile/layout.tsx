@@ -1,10 +1,13 @@
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Company Profile | Rooted AI Solutions",
-  description: "Learn about the mission, operational core, and team members behind Rooted AI Solutions.",
+  title: "About RootedAI",
+  robots: {
+    index: false,
+    follow: false,
+  },
   alternates: {
-    canonical: "/company-profile",
+    canonical: "/about",
   },
 };
 
