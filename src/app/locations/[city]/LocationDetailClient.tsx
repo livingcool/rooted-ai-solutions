@@ -18,7 +18,7 @@ export default function LocationDetailClient({ detail }: Props) {
         <div className="mx-auto max-w-[1320px] px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
             <div className="space-y-4 lg:col-span-7">
-              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wider text-[#E06D06]">
+              <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wider text-[#9E4000]">
                 <MapPin className="h-4 w-4" /> {detail.state}
               </span>
               <h1 className="font-display text-4xl font-extrabold tracking-tight text-[#240747] sm:text-5xl lg:text-6xl">

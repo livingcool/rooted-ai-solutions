@@ -1,7 +1,11 @@
-'use client';
+"use client";
 
-import React, { createContext, useContext, useState } from 'react';
-import LeadModal from '../components/LeadModal';
+import React, { createContext, useContext, useState } from "react";
+import dynamic from "next/dynamic";
+
+const LeadModal = dynamic(() => import("../components/LeadModal"), {
+  ssr: false,
+});
 
 interface ModalContextType {
   openLeadModal: () => void;
@@ -19,7 +23,9 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
   return (
     <ModalContext.Provider value={{ openLeadModal, closeLeadModal }}>
       {children}
-      <LeadModal isOpen={isLeadModalOpen} onClose={closeLeadModal} />
+      {isLeadModalOpen && (
+        <LeadModal isOpen={isLeadModalOpen} onClose={closeLeadModal} />
+      )}
     </ModalContext.Provider>
   );
 }
@@ -27,7 +33,7 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
 export function useModal() {
   const context = useContext(ModalContext);
   if (context === undefined) {
-    throw new Error('useModal must be used within a ModalProvider');
+    throw new Error("useModal must be used within a ModalProvider");
   }
   return context;
 }

@@ -63,7 +63,7 @@ export default function ServiceVisualShowcase() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <span className="nb-tag">02 · Defect Detection</span>
-              <span className="font-mono text-xs font-bold text-[#F6851B]">
+              <span className="font-mono text-xs font-bold text-[#9E4000]">
                 Scratches · Dents · Cracks
               </span>
             </div>

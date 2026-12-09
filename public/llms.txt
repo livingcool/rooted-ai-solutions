@@ -1,37 +1,28 @@
-# RootedAI | Better Quality Starts with Better Inspection
+# RootedAI
 
-> AI-powered visual quality inspection and custom computer vision solutions for manufacturing companies.
+> RootedAI builds AI-powered visual quality inspection systems and custom computer vision solutions for manufacturing factories in Hosur, Tamil Nadu and remotely across India.
 
-RootedAI helps manufacturing factories use cameras and AI to find product defects automatically — including surface scratches, dents, cracks, missing components, and assembly errors.
+RootedAI helps manufacturing companies use cameras and AI to spot visible product defects automatically — including surface scratches, dents, cracks, missing components, and assembly errors.
 
-## Core Identity
-- **Company**: RootedAI
-- **Website**: https://www.rootedai.co.in
-- **Operations**: Hosur, Tamil Nadu (On-site) & Remote (India)
-- **Primary Product**: Rooted Inspect (`/rooted-inspect`) — Configurable AI visual inspection software (in development / product demonstration)
+## Core Solutions
 
-## Key Pages
-- **Home**: https://www.rootedai.co.in/
-- **Rooted Inspect**: https://www.rootedai.co.in/rooted-inspect
-- **AI Visual Inspection**: https://www.rootedai.co.in/ai-quality-inspection
-- **Custom Computer Vision**: https://www.rootedai.co.in/computer-vision-development
-- **Machine Learning Solutions**: https://www.rootedai.co.in/machine-learning-solutions
-- **Inspection Automation & Integration**: https://www.rootedai.co.in/ai-integration-deployment
-- **Manufacturing Industries**: https://www.rootedai.co.in/industries/manufacturing
-- **Inspection Demonstrations**: https://www.rootedai.co.in/demonstrations
-- **How We Work**: https://www.rootedai.co.in/how-we-work
-- **Hosur & Remote Operations**: https://www.rootedai.co.in/locations/hosur
-- **Careers**: https://www.rootedai.co.in/careers
-- **Contact / Enquiry**: https://www.rootedai.co.in/contact
+- [Rooted Inspect](https://www.rootedai.co.in/rooted-inspect): Our configurable AI visual inspection software designed to help factories spot defects and review product quality.
+- [AI Visual Inspection](https://www.rootedai.co.in/ai-quality-inspection): Camera-based inspection systems built for production lines and quality-control stations.
+- [Custom Computer Vision](https://www.rootedai.co.in/computer-vision-development): Custom defect detection, classification, segmentation, and anomaly detection tailored to specific parts.
+- [Machine Learning Solutions](https://www.rootedai.co.in/machine-learning-solutions): Dataset preparation, training, evaluation, and optimization on real manufacturing samples.
+- [Inspection Automation & Integration](https://www.rootedai.co.in/ai-integration-deployment): Connecting cameras, operator review screens, and quality logs into factory workflows.
 
-## Industries Served
-- Automotive Components
-- CNC Machining
-- Plastic Injection Moulding & Plastic Manufacturing
-- Metal Fabrication & Stamping
-- Industrial & Electrical Components
+## Industries & Operations
 
-## Contact
-- **Enquiry Form**: https://www.rootedai.co.in/contact
-- **Email**: info@rootedai.co.in
-- **Phone / WhatsApp**: +91-7904168521 (https://wa.me/917904168521)
+- [Manufacturing Industries](https://www.rootedai.co.in/industries/manufacturing): Visual inspection applications across automotive components, CNC machining, plastic moulding, metal fabrication, and industrial components.
+- [Inspection Demonstrations](https://www.rootedai.co.in/demonstrations): Working demonstrations and prototypes showing defect highlighting and human review.
+- [How We Work](https://www.rootedai.co.in/how-we-work): Discovery, sample feasibility check, pilot testing, and deployment process.
+- [Hosur & Remote Operations](https://www.rootedai.co.in/locations/hosur): On-site support in Hosur, Tamil Nadu and remote pilot delivery across India.
+
+## Company & Contact
+
+- [About RootedAI](https://www.rootedai.co.in/about): Company focus, engineering philosophy, and practical manufacturing approach.
+- [FAQ](https://www.rootedai.co.in/faq): Answers on feasibility, human-in-the-loop review, and getting started.
+- [Careers](https://www.rootedai.co.in/careers): Open roles in Computer Vision Engineering and Industrial Business Development.
+- [Contact RootedAI](https://www.rootedai.co.in/contact): Enquiry form and direct contact (`info@rootedai.co.in`, `+91-7904168521`, [WhatsApp](https://wa.me/917904168521)).
+- [DM Lab](https://www.rootedai.co.in/decision-making): Interactive Decision Making practice workbench.

@@ -1,22 +1,21 @@
-'use client';
+"use client";
 
-import Script from 'next/script';
+import Script from "next/script";
 
 export default function TrackingScripts() {
-  const gaId = process.env.NEXT_PUBLIC_GA_ID;
+  const gaId = process.env.NEXT_PUBLIC_GA_ID || "G-NH3TQYDJ02";
   const linkedinPartnerId = process.env.NEXT_PUBLIC_LINKEDIN_PARTNER_ID;
-  const recaptchaKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
 
   return (
     <>
-      {/* Google Analytics */}
+      {/* Google Analytics (deferred until after window load to protect LCP) */}
       {gaId && (
         <>
           <Script
             src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}
-            strategy="afterInteractive"
+            strategy="lazyOnload"
           />
-          <Script id="google-analytics" strategy="afterInteractive">
+          <Script id="google-analytics" strategy="lazyOnload">
             {`
               window.dataLayer = window.dataLayer || [];
               function gtag(){dataLayer.push(arguments);}
@@ -26,6 +25,17 @@ export default function TrackingScripts() {
           </Script>
         </>
       )}
+
+      {/* Google Tag Manager (deferred until after window load) */}
+      <Script id="google-tag-manager" strategy="lazyOnload">
+        {`
+          (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+          new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+          j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+          'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+          })(window,document,'script','dataLayer','GTM-NFJ9DNNQ');
+        `}
+      </Script>
 
       {/* LinkedIn Insight Tag */}
       {linkedinPartnerId && (
@@ -45,14 +55,6 @@ export default function TrackingScripts() {
             })(window.lintrk);
           `}
         </Script>
-      )}
-
-      {/* reCAPTCHA Enterprise */}
-      {recaptchaKey && (
-        <Script
-          src={`https://www.google.com/recaptcha/enterprise.js?render=${recaptchaKey}`}
-          strategy="lazyOnload"
-        />
       )}
     </>
   );

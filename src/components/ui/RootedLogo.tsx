@@ -39,7 +39,7 @@ const RootedLogo: React.FC<RootedLogoProps> = ({
             isDark ? "text-[#F9EFE9]" : "text-[#240747]"
           )}
         >
-          Rooted<span className="text-[#F6851B]">AI</span>
+          Rooted<span className={isDark ? "text-[#F6851B]" : "text-[#9E4000]"}>AI</span>
         </span>
       )}
     </div>

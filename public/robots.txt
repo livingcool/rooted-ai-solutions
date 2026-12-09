@@ -16,7 +16,6 @@ Disallow: /login
 Disallow: /jobs
 Disallow: /api
 
-# Search & Generative Engine Crawlers (SEO + GEO)
 User-agent: Googlebot
 Allow: /
 
@@ -48,4 +47,3 @@ User-agent: DeepSeekBot
 Allow: /
 
 Sitemap: https://www.rootedai.co.in/sitemap.xml
-AI-Actions: https://www.rootedai.co.in/ai-actions.json

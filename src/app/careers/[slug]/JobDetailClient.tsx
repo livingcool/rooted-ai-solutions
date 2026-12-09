@@ -287,7 +287,7 @@ export default function JobDetailClient({
                                 <td className="px-4 py-3 font-medium text-[#240747]">
                                   {row.activity}
                                 </td>
-                                <td className="px-4 py-3 font-mono text-xs font-bold text-[#E06D06]">
+                                <td className="px-4 py-3 font-mono text-xs font-bold text-[#9E4000]">
                                   {row.target}
                                 </td>
                               </tr>
