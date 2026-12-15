@@ -26,10 +26,10 @@ export const metadata: Metadata = {
     siteName: "Ganesh Khovalan",
     images: [
       {
-        url: "/images/ganesh-og.jpg",
-        width: 300,
-        height: 300,
-        alt: "Ganesh Khovalan",
+        url: "/images/rooted-logo-og.png",
+        width: 256,
+        height: 256,
+        alt: "RootedAI Logo",
       },
     ],
     locale: "en_IN",
@@ -40,7 +40,7 @@ export const metadata: Metadata = {
     title: "Ganesh Khovalan — Applied AI, Edge Systems & Strategy",
     description:
       "Founder at RootedAI & Mechatronics Engineer. Bridging Edge AI systems, product delivery, and business strategy.",
-    images: ["/images/ganesh-og.jpg"],
+    images: ["/images/rooted-logo-og.png"],
   },
   robots: {
     index: false,
