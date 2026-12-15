@@ -10,9 +10,38 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "Ganesh K — Applied AI & Edge Systems Engineer · Strategy Consultant",
+  title: {
+    absolute: "Ganesh Khovalan — Applied AI, Edge Systems & Strategy",
+  },
   description:
-    "Executive portfolio of Ganesh K: Co-Founder at RootedAI, Mechatronics & Applied AI Engineer, and Enterprise Strategy Consultant.",
+    "Founder at RootedAI & Mechatronics Engineer. Bridging Edge AI systems, product delivery, and business strategy.",
+  alternates: {
+    canonical: "/ganesh-k",
+  },
+  openGraph: {
+    title: "Ganesh Khovalan — Applied AI, Edge Systems & Strategy",
+    description:
+      "Founder at RootedAI & Mechatronics Engineer. Bridging Edge AI systems, product delivery, and business strategy.",
+    url: "https://www.rootedai.co.in/ganesh-k",
+    siteName: "Ganesh Khovalan",
+    images: [
+      {
+        url: "/images/ganesh-og.jpg",
+        width: 300,
+        height: 300,
+        alt: "Ganesh Khovalan",
+      },
+    ],
+    locale: "en_IN",
+    type: "profile",
+  },
+  twitter: {
+    card: "summary",
+    title: "Ganesh Khovalan — Applied AI, Edge Systems & Strategy",
+    description:
+      "Founder at RootedAI & Mechatronics Engineer. Bridging Edge AI systems, product delivery, and business strategy.",
+    images: ["/images/ganesh-og.jpg"],
+  },
   robots: {
     index: false,
     follow: false,
