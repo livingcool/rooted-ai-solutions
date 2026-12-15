@@ -82,6 +82,10 @@ export default function Navigation() {
     };
   }, [mobileOpen]);
 
+  if (pathname?.startsWith("/ganesh-k")) {
+    return null;
+  }
+
   return (
     <>
       <header

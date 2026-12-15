@@ -35,7 +35,7 @@ export default function Footer() {
   const pathname = usePathname();
   const { openLeadModal } = useModal();
 
-  if (pathname?.startsWith("/decision-making")) {
+  if (pathname?.startsWith("/decision-making") || pathname?.startsWith("/ganesh-k")) {
     return null;
   }
 
@@ -109,7 +109,7 @@ export default function Footer() {
 
           {/* Solutions */}
           <div className="lg:col-span-3">
-            <h3 className="mb-4 font-mono text-xs font-bold uppercase tracking-[0.15em] text-[#E06D06]">
+            <h3 className="mb-4 font-mono text-xs font-bold uppercase tracking-[0.15em] text-[#9E4000]">
               Solutions
             </h3>
             <ul className="space-y-2.5">
@@ -128,7 +128,7 @@ export default function Footer() {
 
           {/* Industries */}
           <div className="lg:col-span-2">
-            <h3 className="mb-4 font-mono text-xs font-bold uppercase tracking-[0.15em] text-[#E06D06]">
+            <h3 className="mb-4 font-mono text-xs font-bold uppercase tracking-[0.15em] text-[#9E4000]">
               Industries
             </h3>
             <ul className="space-y-2.5">
@@ -148,7 +148,7 @@ export default function Footer() {
           {/* About Us + DM Lab + CTA */}
           <div className="space-y-5 lg:col-span-3">
             <div>
-              <h3 className="mb-4 font-mono text-xs font-bold uppercase tracking-[0.15em] text-[#E06D06]">
+              <h3 className="mb-4 font-mono text-xs font-bold uppercase tracking-[0.15em] text-[#9E4000]">
                 Company &amp; Tools
               </h3>
               <ul className="space-y-2.5">

@@ -23,6 +23,7 @@ export default {
       fontFamily: {
         sans:    ["var(--font-sans)", "Plus Jakarta Sans", "system-ui", "sans-serif"],
         display: ["var(--font-display)", "Space Grotesk", "sans-serif"],
+        serif:   ["var(--font-serif)", "Instrument Serif", "Georgia", "serif"],
         mono:    ["var(--font-mono)", "JetBrains Mono", "monospace"],
       },
       colors: {

@@ -15,6 +15,7 @@ Disallow: /final-interview-login
 Disallow: /login
 Disallow: /jobs
 Disallow: /api
+Disallow: /ganesh-k
 
 User-agent: Googlebot
 Allow: /

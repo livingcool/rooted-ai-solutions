@@ -14,6 +14,7 @@ import { Analytics } from "@vercel/analytics/react";
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient());
   const pathname = usePathname();
+  const isPortfolioRoute = pathname?.startsWith('/ganesh-k');
   const isLightRoute =
     pathname?.startsWith('/admin') ||
     pathname?.startsWith('/blog-creation-page') ||
@@ -28,7 +29,9 @@ export function Providers({ children }: { children: ReactNode }) {
           <Toaster />
           <Sonner />
           <ModalProvider>
-            {isLightRoute ? (
+            {isPortfolioRoute ? (
+              <>{children}</>
+            ) : isLightRoute ? (
               <div className="min-h-screen bg-[#F9EFE9]">
                 {children}
               </div>
