@@ -39,8 +39,11 @@ import {
   computeCrmMetrics,
   CRM_STAGE_META,
   CRM_STAGES,
+  LEAD_TYPE_META,
+  LEAD_TYPES,
   type CrmStage,
   type DealCurrency,
+  type LeadType,
 } from "@/lib/leads/crm";
 import type {
   EnrichedProspect,
@@ -120,6 +123,12 @@ export default function LeadPipelineClient() {
   );
   const [workbenchFilter, setWorkbenchFilter] =
     useState<WorkbenchFilter>("actionable");
+  const [workbenchLeadType, setWorkbenchLeadType] = useState<"all" | LeadType>(
+    "all"
+  );
+  const [tableLeadTypeFilter, setTableLeadTypeFilter] = useState<
+    "all" | LeadType
+  >("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(urlLeadId);
 
@@ -266,6 +275,12 @@ export default function LeadPipelineClient() {
   const filteredWorkbenchProspects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return prospects.filter((p) => {
+      if (
+        workbenchLeadType !== "all" &&
+        p.crm.leadType !== workbenchLeadType
+      ) {
+        return false;
+      }
       if (workbenchFilter === "actionable" && !p.analysis.isActionable)
         return false;
       if (
@@ -291,7 +306,7 @@ export default function LeadPipelineClient() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [prospects, searchQuery, workbenchFilter]);
+  }, [prospects, searchQuery, workbenchFilter, workbenchLeadType]);
 
   const spamLeads = useMemo(
     () =>
@@ -472,6 +487,24 @@ export default function LeadPipelineClient() {
       leadId,
       { priority: nextPriority },
       `Priority: ${nextPriority.toUpperCase()}`
+    );
+  };
+
+  const handleChangeLeadType = async (
+    leadId: string,
+    nextLeadType: LeadType
+  ) => {
+    setProspects((curr) =>
+      curr.map((p) =>
+        p.id === leadId
+          ? { ...p, crm: { ...p.crm, leadType: nextLeadType } }
+          : p
+      )
+    );
+    await patchLead(
+      leadId,
+      { leadType: nextLeadType },
+      `Lead Type: ${LEAD_TYPE_META[nextLeadType].shortLabel}`
     );
   };
 
@@ -656,15 +689,16 @@ export default function LeadPipelineClient() {
 
   const handleBulkAction = async (
     leadIds: string[],
-    operation: "mark_spam" | "set_stage" | "delete",
-    crmStage?: CrmStage
+    operation: "mark_spam" | "set_stage" | "set_lead_type" | "delete",
+    crmStage?: CrmStage,
+    leadType?: LeadType
   ) => {
     try {
       const headers = buildAuthHeaders();
       const res = await fetch("/api/leads/bulk", {
         method: "POST",
         headers,
-        body: JSON.stringify({ leadIds, operation, crmStage }),
+        body: JSON.stringify({ leadIds, operation, crmStage, leadType }),
       });
       const data = (await res.json()) as {
         error?: string;
@@ -696,6 +730,7 @@ export default function LeadPipelineClient() {
     dealValue: number;
     currency: DealCurrency;
     crmStage: CrmStage;
+    leadType: LeadType;
     priority: LeadPriority;
     leadSource: string;
   }) => {
@@ -951,7 +986,12 @@ export default function LeadPipelineClient() {
           <CrmOverviewTab
             metrics={metrics}
             onSelectLead={openDossier}
-            onJumpToTab={(t) => setActiveCrmTab(t)}
+            onJumpToTab={(t, leadType) => {
+              if (leadType && t === "table") {
+                setTableLeadTypeFilter(leadType);
+              }
+              setActiveCrmTab(t);
+            }}
           />
         )}
 
@@ -967,10 +1007,13 @@ export default function LeadPipelineClient() {
         {activeCrmTab === "table" && (
           <CrmTableTab
             prospects={prospects}
+            leadTypeFilter={tableLeadTypeFilter}
+            onLeadTypeFilterChange={setTableLeadTypeFilter}
             onSelectLead={openDossier}
             onOpenWorkbench={openInWorkbench}
             onOpenAddLead={() => setIsAddLeadOpen(true)}
             onChangeStage={handleChangeStage}
+            onChangeLeadType={handleChangeLeadType}
             onChangePriority={handleChangePriority}
             onDeleteLead={handleDeleteLead}
             onBulkAction={handleBulkAction}
@@ -1112,41 +1155,75 @@ export default function LeadPipelineClient() {
         {activeCrmTab === "workbench" && (
           <div className="space-y-4">
             {/* Workbench Filter & Search */}
-            <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-4 shadow-[4px_4px_0_#240747] md:flex-row md:items-center md:justify-between">
-              <div className="flex flex-wrap gap-2">
-                {(
-                  [
-                    { id: "actionable", label: "Actionable Leads" },
-                    { id: "drafted", label: "Awaiting Approval" },
-                    { id: "sent", label: "Sent" },
-                    { id: "replied", label: "Replied" },
-                    { id: "all", label: "All Records" },
-                  ] as Array<{ id: WorkbenchFilter; label: string }>
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setWorkbenchFilter(tab.id)}
-                    className={`rounded-lg border-2 px-3 py-1.5 text-xs font-bold transition ${
-                      workbenchFilter === tab.id
-                        ? "border-[#240747] bg-[#240747] text-[#F9EFE9]"
-                        : "border-[#240747]/20 bg-[#FAF7F4] text-[#240747] hover:border-[#240747]"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+            <div className="space-y-3 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-4 shadow-[4px_4px_0_#240747]">
+              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: "actionable", label: "Actionable Leads" },
+                      { id: "drafted", label: "Awaiting Approval" },
+                      { id: "sent", label: "Sent" },
+                      { id: "replied", label: "Replied" },
+                      { id: "all", label: "All Records" },
+                    ] as Array<{ id: WorkbenchFilter; label: string }>
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setWorkbenchFilter(tab.id)}
+                      className={`rounded-lg border-2 px-3 py-1.5 text-xs font-bold transition ${
+                        workbenchFilter === tab.id
+                          ? "border-[#240747] bg-[#240747] text-[#F9EFE9]"
+                          : "border-[#240747]/20 bg-[#FAF7F4] text-[#240747] hover:border-[#240747]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative w-full md:w-72">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5C5266]" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search lead, company, defect..."
+                    className="w-full rounded-xl border-2 border-[#240747] bg-[#FAF7F4] py-2 pl-9 pr-3 text-sm font-medium text-[#1E1926] focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
+                  />
+                </div>
               </div>
 
-              <div className="relative w-full md:w-72">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5C5266]" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search lead, company, defect..."
-                  className="w-full rounded-xl border-2 border-[#240747] bg-[#FAF7F4] py-2 pl-9 pr-3 text-sm font-medium text-[#1E1926] focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
-                />
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#240747]/15">
+                <span className="text-[11px] font-black uppercase tracking-wider text-[#5C5266]">
+                  Lead Type:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setWorkbenchLeadType("all")}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                    workbenchLeadType === "all"
+                      ? "border-[#240747] bg-[#240747] text-[#F9EFE9]"
+                      : "border-[#240747]/30 bg-[#FAF7F4] text-[#240747]"
+                  }`}
+                >
+                  All
+                </button>
+                {LEAD_TYPES.map((lt) => (
+                  <button
+                    key={lt}
+                    type="button"
+                    onClick={() => setWorkbenchLeadType(lt)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                      workbenchLeadType === lt
+                        ? "border-[#240747] bg-[#F6851B] text-[#1E1926]"
+                        : "border-[#240747]/30 bg-[#FAF7F4] text-[#240747]"
+                    }`}
+                  >
+                    {LEAD_TYPE_META[lt].shortLabel} (
+                    {prospects.filter((p) => p.crm.leadType === lt).length})
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -1189,6 +1266,15 @@ export default function LeadPipelineClient() {
                             className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${stageMeta.badgeClass}`}
                           >
                             {stageMeta.shortLabel}
+                          </span>
+                        </div>
+                        <div className="mb-1.5">
+                          <span
+                            className={`inline-block rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${
+                              LEAD_TYPE_META[lead.crm.leadType].badgeClass
+                            }`}
+                          >
+                            {LEAD_TYPE_META[lead.crm.leadType].shortLabel}
                           </span>
                         </div>
 
@@ -1267,6 +1353,28 @@ export default function LeadPipelineClient() {
                             {CRM_STAGES.map((st) => (
                               <option key={st} value={st}>
                                 {CRM_STAGE_META[st].label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            aria-label="Lead type"
+                            value={selectedLead.crm.leadType}
+                            onChange={(e) =>
+                              void handleChangeLeadType(
+                                selectedLead.id,
+                                e.target.value as LeadType
+                              )
+                            }
+                            disabled={savingDraft}
+                            className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-black uppercase ${
+                              LEAD_TYPE_META[selectedLead.crm.leadType]
+                                .badgeClass
+                            }`}
+                          >
+                            {LEAD_TYPES.map((lt) => (
+                              <option key={lt} value={lt}>
+                                {LEAD_TYPE_META[lt].shortLabel}
                               </option>
                             ))}
                           </select>

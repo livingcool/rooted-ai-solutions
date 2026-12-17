@@ -33,8 +33,65 @@ export interface CrmActivity {
   summary: string;
 }
 
+export const LEAD_TYPES = [
+  "inbound",
+  "outbound",
+  "referral",
+  "partner_vendor",
+  "internal_test",
+] as const;
+
+export type LeadType = (typeof LEAD_TYPES)[number];
+
+export interface LeadTypeMeta {
+  id: LeadType;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+  barColor: string;
+}
+
+export const LEAD_TYPE_META: Record<LeadType, LeadTypeMeta> = {
+  inbound: {
+    id: "inbound",
+    label: "Inbound Enquiry",
+    shortLabel: "Inbound",
+    badgeClass: "bg-sky-100 text-sky-900 border-sky-400",
+    barColor: "#0284C7",
+  },
+  outbound: {
+    id: "outbound",
+    label: "Outbound Prospect",
+    shortLabel: "Outbound",
+    badgeClass: "bg-amber-100 text-amber-950 border-amber-500",
+    barColor: "#F6851B",
+  },
+  referral: {
+    id: "referral",
+    label: "Referral / Warm Intro",
+    shortLabel: "Referral",
+    badgeClass: "bg-emerald-100 text-emerald-900 border-emerald-500",
+    barColor: "#10B981",
+  },
+  partner_vendor: {
+    id: "partner_vendor",
+    label: "Vendor / Media Pitch",
+    shortLabel: "Partner/Vendor",
+    badgeClass: "bg-stone-200 text-stone-800 border-stone-400",
+    barColor: "#78716C",
+  },
+  internal_test: {
+    id: "internal_test",
+    label: "Internal / Test",
+    shortLabel: "Test",
+    badgeClass: "bg-rose-100 text-rose-800 border-rose-300",
+    barColor: "#EF4444",
+  },
+};
+
 export interface LeadCrmData {
   crmStage: CrmStage;
+  leadType: LeadType;
   dealValue: number;
   currency: DealCurrency;
   owner: string;
@@ -121,22 +178,56 @@ export function inferCrmStageFromStatus(
   return "new_lead";
 }
 
+export function inferLeadType(options: {
+  source?: string | null;
+  category?: string | null;
+  leadSource?: string | null;
+}): LeadType {
+  const cat = (options.category || "").toLowerCase();
+  const ls = (options.leadSource || "").toLowerCase();
+  const src = (options.source || "").toLowerCase();
+
+  if (cat.includes("internal test") || cat.includes("junk")) {
+    return "internal_test";
+  }
+  if (cat.includes("paid media") || cat.includes("solicitation")) {
+    return "partner_vendor";
+  }
+  if (ls.includes("referral") || ls.includes("partner intro")) {
+    return "referral";
+  }
+  if (
+    ls.includes("outbound") ||
+    ls.includes("cold") ||
+    ls.includes("n8n") ||
+    ls.includes("scraper") ||
+    src === "outbound"
+  ) {
+    return "outbound";
+  }
+  return "inbound";
+}
+
 export function deriveDefaultCrmData(
   status: ProspectStatus,
   isActionable: boolean,
-  source?: string | null
+  source?: string | null,
+  category?: string | null
 ): LeadCrmData {
+  const leadSource =
+    source === "contact_submissions"
+      ? "Website Enquiry"
+      : source === "manual"
+      ? "Manual Entry"
+      : "Website Enquiry";
+
   return {
     crmStage: inferCrmStageFromStatus(status, isActionable),
+    leadType: inferLeadType({ source, category, leadSource }),
     dealValue: 0,
     currency: "INR",
     owner: "Ganesh K",
-    leadSource:
-      source === "contact_submissions"
-        ? "Website Enquiry"
-        : source === "manual"
-        ? "Manual Entry"
-        : "Website Enquiry",
+    leadSource,
     nextFollowUpAt: null,
     convertedAt: null,
     activities: [],
@@ -216,6 +307,15 @@ export interface CrmMetricsSummary {
     category: string;
     count: number;
     converted: number;
+  }>;
+  leadTypeBreakdown: Array<{
+    type: LeadType;
+    label: string;
+    total: number;
+    active: number;
+    converted: number;
+    valueInr: number;
+    fill: string;
   }>;
   recentActivities: Array<{
     id: string;
@@ -396,6 +496,30 @@ export function computeCrmMetrics(
     }))
     .sort((a, b) => b.count - a.count);
 
+  const leadTypeBreakdown = LEAD_TYPES.map((lt) => {
+    const matches = prospects.filter((p) => p.crm.leadType === lt);
+    const active = matches.filter(
+      (p) =>
+        p.crm.crmStage !== "spam" &&
+        p.crm.crmStage !== "lost" &&
+        p.crm.crmStage !== "converted"
+    ).length;
+    const conv = matches.filter((p) => p.crm.crmStage === "converted").length;
+    const valueInr = matches.reduce(
+      (sum, p) => sum + toInrEquivalent(p.crm.dealValue, p.crm.currency),
+      0
+    );
+    return {
+      type: lt,
+      label: LEAD_TYPE_META[lt].shortLabel,
+      total: matches.length,
+      active,
+      converted: conv,
+      valueInr,
+      fill: LEAD_TYPE_META[lt].barColor,
+    };
+  });
+
   // Recent CRM activities across all prospects
   const activityFeed: CrmMetricsSummary["recentActivities"] = [];
   for (const p of prospects) {
@@ -435,6 +559,7 @@ export function computeCrmMetrics(
     stageFunnel,
     timelineSeries,
     categoryBreakdown,
+    leadTypeBreakdown,
     recentActivities: activityFeed.slice(0, 12),
     dueFollowUps,
   };

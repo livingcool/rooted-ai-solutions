@@ -4,6 +4,7 @@ import { authorizeLeadRequest } from "@/lib/leads/auth";
 import {
   computeCrmMetrics,
   CRM_STAGES,
+  LEAD_TYPES,
   type CrmStage,
   type LeadCrmData,
 } from "@/lib/leads/crm";
@@ -31,6 +32,7 @@ const CreateLeadSchema = z.object({
   dealValue: z.number().min(0).max(1000000000).optional().default(0),
   currency: z.enum(["INR", "USD"]).optional().default("INR"),
   crmStage: z.enum(CRM_STAGES).optional().default("new_lead"),
+  leadType: z.enum(LEAD_TYPES).optional().default("inbound"),
   priority: z.enum(["high", "medium", "low", "spam"]).optional(),
   leadSource: z.string().max(80).optional().default("Manual Entry"),
   nextFollowUpAt: z.string().nullable().optional(),
@@ -171,6 +173,7 @@ export async function POST(request: NextRequest) {
 
     const crmData: LeadCrmData = {
       crmStage: input.crmStage,
+      leadType: input.leadType,
       dealValue: input.dealValue,
       currency: input.currency,
       owner: "Ganesh K",

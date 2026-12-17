@@ -32,7 +32,9 @@ import {
   CRM_STAGE_META,
   formatCompactInr,
   formatDealValue,
+  LEAD_TYPE_META,
   type CrmMetricsSummary,
+  type LeadType,
 } from "@/lib/leads/crm";
 import type { EnrichedProspect } from "@/lib/leads/pipeline";
 
@@ -40,7 +42,8 @@ interface CrmOverviewTabProps {
   metrics: CrmMetricsSummary;
   onSelectLead: (lead: EnrichedProspect) => void;
   onJumpToTab: (
-    tab: "board" | "table" | "workbench" | "converted" | "logs"
+    tab: "board" | "table" | "workbench" | "converted" | "logs",
+    leadTypeFilter?: LeadType
   ) => void;
 }
 
@@ -158,6 +161,55 @@ export function CrmOverviewTab({
             </button>
           );
         })}
+      </div>
+
+      {/* Lead Type Segregation Strip */}
+      <div className="rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-5 shadow-[5px_5px_0_#240747]">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-base font-black text-[#240747]">
+              Leads Segregated by Type (Inbound / Outbound / Referral)
+            </h3>
+            <p className="text-xs text-[#5C5266]">
+              Click any lead type to inspect and manage its segregated records
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onJumpToTab("table")}
+            className="rounded-lg border border-[#240747] bg-[#F9EFE9] px-2.5 py-1 text-[11px] font-bold text-[#240747] hover:bg-[#F0DCC8]"
+          >
+            View All in Table &rarr;
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {metrics.leadTypeBreakdown.map((item) => {
+            const meta = LEAD_TYPE_META[item.type];
+            return (
+              <button
+                key={item.type}
+                type="button"
+                onClick={() => onJumpToTab("table", item.type)}
+                className="text-left rounded-xl border-2 border-[#240747]/80 bg-[#FAF7F4] p-3.5 shadow-[3px_3px_0_#240747] transition hover:translate-y-[-1px] hover:bg-[#F9EFE9]"
+              >
+                <span
+                  className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${meta.badgeClass}`}
+                >
+                  {meta.shortLabel}
+                </span>
+                <div className="mt-2 font-display text-2xl font-black text-[#240747]">
+                  {item.total}
+                </div>
+                <div className="mt-0.5 text-[11px] font-semibold text-[#5C5266]">
+                  {item.active} active &middot; {item.converted} converted
+                </div>
+                <div className="mt-0.5 text-[11px] font-bold text-[#240747]">
+                  {formatDealValue(item.valueInr, "INR")}
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Main Analytics Charts */}

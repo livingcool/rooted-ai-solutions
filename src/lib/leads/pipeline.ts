@@ -238,7 +238,12 @@ export function extractToolsAndAnalysis(
     const crm =
       obj.crm && typeof obj.crm === "object"
         ? ({
-            ...deriveDefaultCrmData("drafted", true, analysis?.source),
+            ...deriveDefaultCrmData(
+              "drafted",
+              true,
+              analysis?.source,
+              analysis?.category
+            ),
             ...(obj.crm as Partial<LeadCrmData>),
             activities: Array.isArray((obj.crm as Partial<LeadCrmData>).activities)
               ? (obj.crm as Partial<LeadCrmData>).activities!
@@ -999,7 +1004,12 @@ export function enrichProspect(row: ProspectRow): EnrichedProspect {
       analysis,
       crm:
         crm ||
-        deriveDefaultCrmData(row.status, analysis.isActionable, analysis.source),
+        deriveDefaultCrmData(
+          row.status,
+          analysis.isActionable,
+          analysis.source,
+          analysis.category
+        ),
     };
   }
   const fallback = deterministicAnalyzeAndDraft(row);
@@ -1012,7 +1022,8 @@ export function enrichProspect(row: ProspectRow): EnrichedProspect {
       deriveDefaultCrmData(
         row.status,
         fallback.analysis.isActionable,
-        fallback.analysis.source
+        fallback.analysis.source,
+        fallback.analysis.category
       ),
   };
 }

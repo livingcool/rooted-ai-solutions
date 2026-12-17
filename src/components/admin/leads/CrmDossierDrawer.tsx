@@ -19,8 +19,11 @@ import {
 import {
   CRM_STAGE_META,
   CRM_STAGES,
+  LEAD_TYPE_META,
+  LEAD_TYPES,
   type CrmStage,
   type DealCurrency,
+  type LeadType,
 } from "@/lib/leads/crm";
 import type { EnrichedProspect, LeadPriority } from "@/lib/leads/pipeline";
 
@@ -32,6 +35,7 @@ interface CrmDossierDrawerProps {
     leadId: string,
     payload: {
       crmStage: CrmStage;
+      leadType: LeadType;
       priority: LeadPriority;
       dealValue: number;
       currency: DealCurrency;
@@ -55,6 +59,7 @@ export function CrmDossierDrawer({
   onDeleteLead,
 }: CrmDossierDrawerProps) {
   const [crmStage, setCrmStage] = useState<CrmStage>("new_lead");
+  const [leadType, setLeadType] = useState<LeadType>("inbound");
   const [priority, setPriority] = useState<LeadPriority>("medium");
   const [dealValue, setDealValue] = useState<string>("0");
   const [currency, setCurrency] = useState<DealCurrency>("INR");
@@ -68,6 +73,7 @@ export function CrmDossierDrawer({
   useEffect(() => {
     if (!lead) return;
     setCrmStage(lead.crm.crmStage);
+    setLeadType(lead.crm.leadType);
     setPriority(lead.analysis.priority);
     setDealValue(String(lead.crm.dealValue || 0));
     setCurrency(lead.crm.currency || "INR");
@@ -91,6 +97,7 @@ export function CrmDossierDrawer({
     try {
       await onSaveCrm(lead.id, {
         crmStage,
+        leadType,
         priority,
         dealValue: Number(dealValue) || 0,
         currency,
@@ -155,6 +162,23 @@ export function CrmDossierDrawer({
                   {CRM_STAGES.map((st) => (
                     <option key={st} value={st}>
                       {CRM_STAGE_META[st].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-[#5C5266] mb-1">
+                  Lead Type (Inbound / Outbound)
+                </label>
+                <select
+                  value={leadType}
+                  onChange={(e) => setLeadType(e.target.value as LeadType)}
+                  className="w-full rounded-xl border-2 border-[#240747] bg-[#FFFFFF] px-3 py-2 text-xs font-bold text-[#240747]"
+                >
+                  {LEAD_TYPES.map((lt) => (
+                    <option key={lt} value={lt}>
+                      {LEAD_TYPE_META[lt].label}
                     </option>
                   ))}
                 </select>

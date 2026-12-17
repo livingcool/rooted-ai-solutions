@@ -4,6 +4,7 @@ import { authorizeLeadRequest } from "@/lib/leads/auth";
 import {
   CRM_STAGE_META,
   CRM_STAGES,
+  LEAD_TYPES,
   type CrmStage,
   type LeadCrmData,
 } from "@/lib/leads/crm";
@@ -28,6 +29,7 @@ const UpdateLeadSchema = z.object({
   correctionNotes: z.string().max(1000).optional(),
   requirementSummary: z.string().max(2000).optional(),
   crmStage: z.enum(CRM_STAGES).optional(),
+  leadType: z.enum(LEAD_TYPES).optional(),
   dealValue: z.number().min(0).max(1000000000).optional(),
   currency: z.enum(["INR", "USD"]).optional(),
   owner: z.string().max(120).optional(),
@@ -108,6 +110,9 @@ export async function PATCH(
 
     const nextCrm: LeadCrmData = {
       ...enriched.crm,
+      ...(parsed.data.leadType !== undefined
+        ? { leadType: parsed.data.leadType }
+        : {}),
       ...(parsed.data.dealValue !== undefined
         ? { dealValue: parsed.data.dealValue }
         : {}),

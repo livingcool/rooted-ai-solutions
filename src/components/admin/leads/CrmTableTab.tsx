@@ -22,22 +22,29 @@ import {
   CRM_STAGE_META,
   CRM_STAGES,
   formatDealValue,
+  LEAD_TYPE_META,
+  LEAD_TYPES,
   type CrmStage,
+  type LeadType,
 } from "@/lib/leads/crm";
 import type { EnrichedProspect, LeadPriority } from "@/lib/leads/pipeline";
 
 interface CrmTableTabProps {
   prospects: EnrichedProspect[];
+  leadTypeFilter: "all" | LeadType;
+  onLeadTypeFilterChange: (next: "all" | LeadType) => void;
   onSelectLead: (lead: EnrichedProspect) => void;
   onOpenWorkbench: (lead: EnrichedProspect) => void;
   onOpenAddLead: () => void;
   onChangeStage: (leadId: string, nextStage: CrmStage) => Promise<void>;
+  onChangeLeadType: (leadId: string, nextType: LeadType) => Promise<void>;
   onChangePriority: (leadId: string, nextPriority: LeadPriority) => Promise<void>;
   onDeleteLead: (leadId: string) => Promise<void>;
   onBulkAction: (
     leadIds: string[],
-    operation: "mark_spam" | "set_stage" | "delete",
-    crmStage?: CrmStage
+    operation: "mark_spam" | "set_stage" | "set_lead_type" | "delete",
+    crmStage?: CrmStage,
+    leadType?: LeadType
   ) => Promise<void>;
 }
 
@@ -59,10 +66,13 @@ const PRIORITY_BADGE: Record<string, string> = {
 
 export function CrmTableTab({
   prospects,
+  leadTypeFilter,
+  onLeadTypeFilterChange,
   onSelectLead,
   onOpenWorkbench,
   onOpenAddLead,
   onChangeStage,
+  onChangeLeadType,
   onChangePriority,
   onDeleteLead,
   onBulkAction,
@@ -74,11 +84,21 @@ export function CrmTableTab({
   const [sortAsc, setSortAsc] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkStage, setBulkStage] = useState<CrmStage>("contacted");
+  const [bulkLeadType, setBulkLeadType] = useState<LeadType>("inbound");
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = prospects.filter((p) => {
-      if (stageFilter === "active" && p.crm.crmStage === "spam") return false;
+      if (leadTypeFilter !== "all" && p.crm.leadType !== leadTypeFilter) {
+        return false;
+      }
+      if (
+        stageFilter === "active" &&
+        leadTypeFilter === "all" &&
+        p.crm.crmStage === "spam"
+      ) {
+        return false;
+      }
       if (
         stageFilter !== "all" &&
         stageFilter !== "active" &&
@@ -100,6 +120,7 @@ export function CrmTableTab({
         p.company_name || "",
         p.analysis.category,
         p.analysis.requirementSummary,
+        LEAD_TYPE_META[p.crm.leadType].label,
       ]
         .join(" ")
         .toLowerCase();
@@ -124,7 +145,15 @@ export function CrmTableTab({
       }
       return sortAsc ? cmp : -cmp;
     });
-  }, [priorityFilter, prospects, search, sortAsc, sortBy, stageFilter]);
+  }, [
+    leadTypeFilter,
+    priorityFilter,
+    prospects,
+    search,
+    sortAsc,
+    sortBy,
+    stageFilter,
+  ]);
 
   const toggleSort = (field: SortField) => {
     if (sortBy === field) {
@@ -158,6 +187,7 @@ export function CrmTableTab({
       "Company",
       "Email",
       "Phone",
+      "Lead Type",
       "Category",
       "CRM Stage",
       "Priority",
@@ -178,6 +208,7 @@ export function CrmTableTab({
           r.company_name || "",
           r.email,
           r.analysis.phone || "",
+          LEAD_TYPE_META[r.crm.leadType].label,
           r.analysis.category,
           CRM_STAGE_META[r.crm.crmStage].label,
           r.analysis.priority,
@@ -206,17 +237,55 @@ export function CrmTableTab({
   };
 
   const runBulk = async (
-    op: "mark_spam" | "set_stage" | "delete",
-    stage?: CrmStage
+    op: "mark_spam" | "set_stage" | "set_lead_type" | "delete",
+    stage?: CrmStage,
+    leadType?: LeadType
   ) => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
-    await onBulkAction(ids, op, stage);
+    await onBulkAction(ids, op, stage, leadType);
     setSelectedIds(new Set());
   };
 
   return (
     <div className="space-y-4">
+      {/* Lead Type Segregator Strip */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-3 shadow-[4px_4px_0_#240747]">
+        <span className="text-[11px] font-black uppercase tracking-wider text-[#5C5266] mr-1">
+          Segregate by Type:
+        </span>
+        <button
+          type="button"
+          onClick={() => onLeadTypeFilterChange("all")}
+          className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+            leadTypeFilter === "all"
+              ? "border-[#240747] bg-[#240747] text-[#F9EFE9]"
+              : "border-[#240747]/30 bg-[#FAF7F4] text-[#240747]"
+          }`}
+        >
+          All ({prospects.length})
+        </button>
+        {LEAD_TYPES.map((lt) => {
+          const meta = LEAD_TYPE_META[lt];
+          const count = prospects.filter((p) => p.crm.leadType === lt).length;
+          const active = leadTypeFilter === lt;
+          return (
+            <button
+              key={lt}
+              type="button"
+              onClick={() => onLeadTypeFilterChange(lt)}
+              className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                active
+                  ? "border-[#240747] bg-[#F6851B] text-[#1E1926] shadow-[2px_2px_0_#240747]"
+                  : "border-[#240747]/30 bg-[#FAF7F4] text-[#240747] hover:bg-[#F9EFE9]"
+              }`}
+            >
+              {meta.shortLabel} ({count})
+            </button>
+          );
+        })}
+      </div>
+
       {/* Toolbar */}
       <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-4 shadow-[4px_4px_0_#240747] lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -306,6 +375,25 @@ export function CrmTableTab({
             >
               Apply Stage
             </button>
+            <select
+              aria-label="Bulk target lead type"
+              value={bulkLeadType}
+              onChange={(e) => setBulkLeadType(e.target.value as LeadType)}
+              className="rounded-lg border border-[#240747] bg-[#FFFFFF] px-2.5 py-1 text-xs font-bold text-[#240747]"
+            >
+              {LEAD_TYPES.map((lt) => (
+                <option key={lt} value={lt}>
+                  {LEAD_TYPE_META[lt].shortLabel}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => void runBulk("set_lead_type", undefined, bulkLeadType)}
+              className="rounded-lg border border-[#240747] bg-[#F9EFE9] px-3 py-1 text-xs font-bold text-[#240747]"
+            >
+              Apply Type
+            </button>
             <button
               type="button"
               onClick={() => void runBulk("mark_spam")}
@@ -347,6 +435,9 @@ export function CrmTableTab({
                   Lead / Company
                   <ArrowUpDown className="h-3.5 w-3.5" />
                 </button>
+              </TableHead>
+              <TableHead className="font-black text-[#240747]">
+                Lead Type
               </TableHead>
               <TableHead className="font-black text-[#240747]">
                 Requirement &amp; Service
@@ -393,7 +484,7 @@ export function CrmTableTab({
             {rows.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={8}
+                  colSpan={9}
                   className="py-10 text-center text-sm text-[#5C5266]"
                 >
                   No leads match the current filters.
@@ -439,7 +530,28 @@ export function CrmTableTab({
                         </div>
                       </button>
                     </TableCell>
-                    <TableCell className="max-w-[280px]">
+                    <TableCell>
+                      <select
+                        aria-label={`Lead type for ${name}`}
+                        value={lead.crm.leadType}
+                        onChange={(e) =>
+                          void onChangeLeadType(
+                            lead.id,
+                            e.target.value as LeadType
+                          )
+                        }
+                        className={`cursor-pointer rounded-full border px-2.5 py-1 text-[10px] font-black uppercase ${
+                          LEAD_TYPE_META[lead.crm.leadType].badgeClass
+                        }`}
+                      >
+                        {LEAD_TYPES.map((lt) => (
+                          <option key={lt} value={lt}>
+                            {LEAD_TYPE_META[lt].shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </TableCell>
+                    <TableCell className="max-w-[260px]">
                       <div className="text-[11px] font-bold uppercase text-[#F6851B]">
                         {lead.analysis.category}
                       </div>

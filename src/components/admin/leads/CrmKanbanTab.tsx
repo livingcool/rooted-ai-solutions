@@ -6,8 +6,11 @@ import {
   CRM_STAGE_META,
   formatCompactInr,
   formatDealValue,
+  LEAD_TYPE_META,
+  LEAD_TYPES,
   toInrEquivalent,
   type CrmStage,
+  type LeadType,
 } from "@/lib/leads/crm";
 import type { EnrichedProspect } from "@/lib/leads/pipeline";
 
@@ -46,6 +49,12 @@ export function CrmKanbanTab({
     null
   );
   const [dragOverStage, setDragOverStage] = useState<CrmStage | null>(null);
+  const [leadTypeFilter, setLeadTypeFilter] = useState<"all" | LeadType>("all");
+
+  const visibleProspects =
+    leadTypeFilter === "all"
+      ? prospects
+      : prospects.filter((p) => p.crm.leadType === leadTypeFilter);
 
   const handleDragStart = (
     e: React.DragEvent<HTMLDivElement>,
@@ -91,6 +100,46 @@ export function CrmKanbanTab({
 
   return (
     <div className="space-y-3">
+      {/* Lead Type Segregator Pills */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-3 shadow-[4px_4px_0_#240747]">
+        <span className="text-[11px] font-black uppercase tracking-wider text-[#5C5266] mr-1">
+          Segregate by Type:
+        </span>
+        <button
+          type="button"
+          onClick={() => setLeadTypeFilter("all")}
+          className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+            leadTypeFilter === "all"
+              ? "border-[#240747] bg-[#240747] text-[#F9EFE9]"
+              : "border-[#240747]/30 bg-[#FAF7F4] text-[#240747]"
+          }`}
+        >
+          All ({prospects.filter((p) => BOARD_STAGES.includes(p.crm.crmStage)).length})
+        </button>
+        {LEAD_TYPES.map((lt) => {
+          const meta = LEAD_TYPE_META[lt];
+          const count = prospects.filter(
+            (p) =>
+              p.crm.leadType === lt && BOARD_STAGES.includes(p.crm.crmStage)
+          ).length;
+          const active = leadTypeFilter === lt;
+          return (
+            <button
+              key={lt}
+              type="button"
+              onClick={() => setLeadTypeFilter(lt)}
+              className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                active
+                  ? "border-[#240747] bg-[#F6851B] text-[#1E1926] shadow-[2px_2px_0_#240747]"
+                  : "border-[#240747]/30 bg-[#FAF7F4] text-[#240747] hover:bg-[#F9EFE9]"
+              }`}
+            >
+              {meta.shortLabel} ({count})
+            </button>
+          );
+        })}
+      </div>
+
       {/* Drag Hint & Quick Spam Drop Zone while dragging */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#240747]/25 bg-[#FFFFFF] px-4 py-2 text-xs text-[#5C5266]">
         <span className="inline-flex items-center gap-1.5 font-semibold">
@@ -122,7 +171,7 @@ export function CrmKanbanTab({
         <div className="flex min-w-max gap-3.5">
           {BOARD_STAGES.map((stage) => {
             const meta = CRM_STAGE_META[stage];
-            const cards = prospects.filter((p) => p.crm.crmStage === stage);
+            const cards = visibleProspects.filter((p) => p.crm.crmStage === stage);
             const colTotalInr = cards.reduce(
               (sum, p) => sum + toInrEquivalent(p.crm.dealValue, p.crm.currency),
               0
@@ -208,6 +257,13 @@ export function CrmKanbanTab({
                                 }`}
                               >
                                 {lead.analysis.priority}
+                              </span>
+                              <span
+                                className={`rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                  LEAD_TYPE_META[lead.crm.leadType].badgeClass
+                                }`}
+                              >
+                                {LEAD_TYPE_META[lead.crm.leadType].shortLabel}
                               </span>
                             </div>
                             {lead.crm.dealValue > 0 && (

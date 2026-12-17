@@ -13,6 +13,7 @@ import {
 import {
   formatCompactInr,
   formatDealValue,
+  LEAD_TYPE_META,
   type CrmMetricsSummary,
 } from "@/lib/leads/crm";
 import type { EnrichedProspect } from "@/lib/leads/pipeline";
@@ -80,9 +81,26 @@ export function CrmConvertedTab({
 
       {/* Converted Table */}
       <div className="rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-5 shadow-[5px_5px_0_#240747]">
-        <h3 className="font-display text-lg font-black text-[#240747] mb-3">
-          Converted &amp; Won Accounts ({convertedLeads.length})
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 className="font-display text-lg font-black text-[#240747]">
+            Converted &amp; Won Accounts ({convertedLeads.length})
+          </h3>
+          <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+            {(["inbound", "outbound", "referral"] as const).map((lt) => {
+              const cnt = convertedLeads.filter(
+                (c) => c.crm.leadType === lt
+              ).length;
+              return (
+                <span
+                  key={lt}
+                  className={`rounded-full border px-2.5 py-0.5 ${LEAD_TYPE_META[lt].badgeClass}`}
+                >
+                  {LEAD_TYPE_META[lt].shortLabel}: {cnt}
+                </span>
+              );
+            })}
+          </div>
+        </div>
         {convertedLeads.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[#240747]/30 bg-[#FAF7F4] p-8 text-center text-sm text-[#5C5266]">
             No converted accounts yet. Move any qualified lead to{" "}
@@ -94,6 +112,7 @@ export function CrmConvertedTab({
             <TableHeader>
               <TableRow className="border-b-2 border-[#240747]">
                 <TableHead className="font-black text-[#240747]">Client / Company</TableHead>
+                <TableHead className="font-black text-[#240747]">Lead Type</TableHead>
                 <TableHead className="font-black text-[#240747]">Service Line</TableHead>
                 <TableHead className="font-black text-[#240747]">Deal Value</TableHead>
                 <TableHead className="font-black text-[#240747]">Owner</TableHead>
@@ -115,6 +134,15 @@ export function CrmConvertedTab({
                       <div className="text-xs text-[#5C5266]">
                         {lead.company_name || "—"} &middot; {lead.email}
                       </div>
+                    </TableCell>
+                    <TableCell>
+                      <span
+                        className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                          LEAD_TYPE_META[lead.crm.leadType].badgeClass
+                        }`}
+                      >
+                        {LEAD_TYPE_META[lead.crm.leadType].shortLabel}
+                      </span>
                     </TableCell>
                     <TableCell className="text-xs font-semibold">
                       {lead.analysis.category}
