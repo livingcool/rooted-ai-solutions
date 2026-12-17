@@ -146,6 +146,7 @@ export default function LeadPipelineClient() {
   const [syncing, setSyncing] = useState(false);
   const [sendingDigest, setSendingDigest] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
+  const [rewritingDraft, setRewritingDraft] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
 
   const accessTokenRef = useRef<string | null>(null);
@@ -461,6 +462,63 @@ export default function LeadPipelineClient() {
       });
     } finally {
       setSavingDraft(false);
+    }
+  };
+
+  const handleRewriteWithCorrections = async () => {
+    if (!selectedLead) return;
+    const instructions = correctionNotes.trim();
+    if (!instructions) {
+      toast({
+        title: "Add Correction Instructions",
+        description:
+          "Describe what you want changed (e.g., tone, pricing, local visit, shorter length), then click Apply Corrections with AI.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setRewritingDraft(true);
+    try {
+      const headers = buildAuthHeaders();
+      const res = await fetch(`/api/leads/${selectedLead.id}/rewrite`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          instructions,
+          currentSubject: draftSubject,
+          currentBody: draftBody,
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        prospect?: EnrichedProspect;
+      };
+      if (!res.ok || !data.prospect) {
+        throw new Error(data.error || "Failed to rewrite draft");
+      }
+
+      const updated = data.prospect;
+      setDraftSubject(updated.humanized_subject || "");
+      setDraftBody(updated.humanized_body || "");
+      setProspects((curr) => {
+        const next = curr.map((p) => (p.id === updated.id ? updated : p));
+        setCounts(computeCounts(next));
+        return next;
+      });
+      toast({
+        title: "Draft Rewritten & Saved",
+        description:
+          "AI updated Subject and Reply Body from your correction instructions. Review and click Approve & Send Now when ready.",
+      });
+    } catch (err) {
+      toast({
+        title: "AI Rewrite Failed",
+        description: err instanceof Error ? err.message : "Could not rewrite",
+        variant: "destructive",
+      });
+    } finally {
+      setRewritingDraft(false);
     }
   };
 
@@ -1129,29 +1187,46 @@ export default function LeadPipelineClient() {
 
                       <div>
                         <label className="block text-[11px] font-bold uppercase text-[#5C5266] mb-1">
-                          Correction / Internal Notes (Optional)
+                          Correction Instructions (for AI Rewrite) or Internal Notes
                         </label>
                         <input
                           type="text"
                           value={correctionNotes}
                           onChange={(e) => setCorrectionNotes(e.target.value)}
-                          placeholder="Notes on changes made or follow-up plan..."
+                          placeholder="e.g., Make it shorter, mention Coimbatore visit, ask for sample gear images..."
                           className="w-full rounded-xl border border-[#240747]/40 bg-[#FFFFFF] px-3 py-2 text-xs text-[#1E1926] focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
                         />
+                        <p className="mt-1 text-[11px] text-[#5C5266]">
+                          Edit Subject/Body directly and click <strong>Save Manual Edits</strong>, or type instructions above and click <strong>Apply Corrections with AI</strong>.
+                        </p>
                       </div>
 
                       {selectedLead.status === "failed" && (
                         <div className="flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
                           <AlertCircle className="h-4 w-4 shrink-0" />
-                          Previous send failed. Check SMTP settings and retry.
+                          Previous send failed. Ensure GMAIL_EMAIL &amp; GMAIL_APP_PASSWORD are set in Vercel Environment Variables, then retry.
                         </div>
                       )}
 
                       <div className="flex flex-wrap items-center gap-3 pt-2">
                         <button
                           type="button"
+                          onClick={() => void handleRewriteWithCorrections()}
+                          disabled={rewritingDraft || savingDraft || sendingEmail}
+                          className="inline-flex items-center gap-2 rounded-xl border-2 border-[#240747] bg-[#F9EFE9] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-[#240747] shadow-[3px_3px_0_#240747] transition hover:bg-[#F0DCC8] disabled:opacity-60"
+                        >
+                          {rewritingDraft ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-4 w-4 text-[#F6851B]" />
+                          )}
+                          Apply Corrections with AI
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => void handleSaveCorrections()}
-                          disabled={savingDraft || sendingEmail}
+                          disabled={savingDraft || rewritingDraft || sendingEmail}
                           className="inline-flex items-center gap-2 rounded-xl border-2 border-[#240747] bg-[#FFFFFF] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#240747] shadow-[3px_3px_0_#240747] transition hover:bg-[#F9EFE9] disabled:opacity-60"
                         >
                           {savingDraft ? (
@@ -1159,13 +1234,13 @@ export default function LeadPipelineClient() {
                           ) : (
                             <Save className="h-4 w-4" />
                           )}
-                          Save Corrections
+                          Save Manual Edits
                         </button>
 
                         <button
                           type="button"
                           onClick={() => void handleApproveAndSend()}
-                          disabled={sendingEmail || savingDraft}
+                          disabled={sendingEmail || savingDraft || rewritingDraft}
                           className="inline-flex items-center gap-2 rounded-xl border-2 border-[#240747] bg-[#F6851B] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-[#1E1926] shadow-[3px_3px_0_#240747] transition hover:translate-y-[-1px] disabled:opacity-60"
                         >
                           {sendingEmail ? (
