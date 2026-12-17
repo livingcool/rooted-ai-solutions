@@ -41,10 +41,13 @@ export async function POST(request: NextRequest) {
         verifiedEmail = data.user.email;
       }
     } else if (
-      email === (process.env.ADMIN_EMAIL || "admin@rootedai.co.in") &&
-      password === (process.env.ADMIN_PASSWORD || "G22a05n@03")
+      email?.toLowerCase().trim() ===
+        (process.env.ADMIN_EMAIL || "rootedaiofficial@gmail.com")
+          .toLowerCase()
+          .trim() &&
+      password === (process.env.ADMIN_PASSWORD || "Rooted@2025")
     ) {
-      verifiedEmail = email;
+      verifiedEmail = email.toLowerCase().trim();
     }
 
     if (!verifiedEmail) {

@@ -131,7 +131,7 @@ export default function LeadPipelineClient() {
 
   const [loading, setLoading] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(false);
-  const [loginEmail, setLoginEmail] = useState("admin@rootedai.co.in");
+  const [loginEmail, setLoginEmail] = useState("rootedaiofficial@gmail.com");
   const [loginPassword, setLoginPassword] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
 

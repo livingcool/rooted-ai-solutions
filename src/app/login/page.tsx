@@ -37,7 +37,7 @@ export default function LoginPage() {
 
         try {
             // Hardcoded bypass for initial setup
-            if (email === "admin@rootedai.co.in" && password === "G22a05n@03") {
+            if (email.toLowerCase().trim() === "rootedaiofficial@gmail.com" && password === "Rooted@2025") {
                 await fetch("/api/leads/auth", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -75,11 +75,12 @@ export default function LoginPage() {
             });
 
             router.push("/admin-hiring");
-        } catch (error: any) {
-            console.error("Login error:", error);
+        } catch (error: unknown) {
+            const errMsg = error instanceof Error ? error.message : "Invalid credentials.";
+            console.error("Login error:", errMsg);
             toast({
                 title: "Login Failed",
-                description: error.message || "Invalid credentials.",
+                description: errMsg,
                 variant: "destructive",
             });
         } finally {
