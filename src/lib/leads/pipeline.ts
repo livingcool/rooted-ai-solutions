@@ -121,6 +121,7 @@ export const OWNER_REVIEW_EMAIL =
   process.env.LEAD_DIGEST_RECIPIENT || "ganeshkhovalan2203@gmail.com";
 export const SENDER_EMAIL =
   process.env.GMAIL_EMAIL || "rootedaiofficial@gmail.com";
+export const CALENDLY_URL = "https://calendly.com/rootedaiofficial";
 
 export function getSupabaseAdmin(): SupabaseClient {
   const url =
@@ -525,6 +526,8 @@ ${
         "Please feel free to reply with your project overview and technical roadmap for our engineering review."
       } If you'd like to move forward, please share your overview/roadmap and we can schedule a focused 30-minute call to walk through architecture, milestones, and timelines.
 
+Book a time directly on Calendly: ${CALENDLY_URL}
+
 Best regards,
 Ganesh K
 RootedAI Solutions
@@ -577,6 +580,8 @@ ${
           timing.closingCheck ||
           "We would be glad to evaluate the architecture for your setup."
         } If this project is still active, could you share a few details on your mechanical setup (gantry, robotic arm, or mobile rig) and whether you need real-time spray-path guidance or post-coat inspection?
+
+Book a time directly on Calendly: ${CALENDLY_URL}
 
 Best regards,
 Ganesh K
@@ -634,6 +639,8 @@ ${
 
 Would you be available for a brief 20-minute technical call this week to discuss gear dimensions, cycle time, and the specific grinding defects you want to catch?
 
+Book a technical walkthrough on Calendly: ${CALENDLY_URL}
+
 Warm regards,
 Ganesh K
 Founder, RootedAI Solutions (Hosur / Coimbatore Industrial AI)
@@ -682,6 +689,8 @@ ${
         timing.closingCheck ||
         "I'd love to understand where RootedAI can add the most value."
       } If you are still looking for AI/ML engineering support, please let me know your current development stage, latency requirements, and a good time for a 25-minute technical call.
+
+Book a time directly on Calendly: ${CALENDLY_URL}
 
 Best regards,
 Ganesh K
@@ -740,6 +749,8 @@ ${
             "Could you share a bit more context on your workflows?"
           } If you're still exploring this, let us know whether it's for an organization or a pilot/academic project and the top 2–3 HR workflows you want to automate.
 
+Book a time directly on Calendly: ${CALENDLY_URL}
+
 Best regards,
 Ganesh K
 RootedAI Solutions
@@ -760,6 +771,8 @@ ${
             timing.closingCheck ||
             "Let us know which CRM/ERP platform you use and a convenient time for a call."
           } If this is still a priority, let me know which CRM/ERP stack you use and a good time for a quick 20-minute discovery call.
+
+Book a time directly on Calendly: ${CALENDLY_URL}
 
 Best regards,
 Ganesh K
@@ -812,6 +825,8 @@ ${
         "I'd be happy to share a scope, timeline, and estimate."
       } If you are still looking to get this built, let us know your must-have pages/features and target launch date so we can hop on a quick 15-minute call.
 
+Book a time directly on Calendly: ${CALENDLY_URL}
+
 Best regards,
 Ganesh K
 RootedAI Solutions
@@ -851,6 +866,8 @@ ${
     } You can view how we scope and deliver AI & software projects here: ${relevantUrl}
 
 If you are still exploring a project, feel free to reply with a brief summary of your goals and timeline.
+
+Book a time directly on Calendly: ${CALENDLY_URL}
 
 Best regards,
 Ganesh K
@@ -1151,6 +1168,10 @@ export async function approveAndSendLeadEmail(
   }
 
   try {
+    const textWithCalendly = body.includes("calendly.com")
+      ? body
+      : `${body}\n\nSchedule a Meeting: ${CALENDLY_URL}`;
+
     const htmlBody = escapeHtml(body)
       .replace(
         /(https?:\/\/[^\s<]+)/g,
@@ -1158,11 +1179,21 @@ export async function approveAndSendLeadEmail(
       )
       .replace(/\n/g, "<br/>");
 
+    const calendlyCtaHtml = `
+      <div style="margin-top:22px;padding:16px 18px;background:#F9EFE9;border:2px solid #240747;border-radius:12px;">
+        <div style="font-size:13px;font-weight:700;color:#240747;margin-bottom:10px;">
+          Ready to discuss your project? Pick a convenient slot directly on my calendar:
+        </div>
+        <a href="${CALENDLY_URL}" style="display:inline-block;background:#F6851B;color:#1E1926;font-weight:800;font-size:13px;text-decoration:none;padding:10px 18px;border-radius:8px;border:2px solid #240747;">
+          Schedule a Meeting on Calendly &rarr;
+        </a>
+      </div>`;
+
     await sendGmail({
       to: prospect.email,
       subject,
-      text: body,
-      html: `<div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 15px; line-height: 1.6; color: #1E1926;">${htmlBody}</div>`,
+      text: textWithCalendly,
+      html: `<div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 15px; line-height: 1.6; color: #1E1926; max-width: 640px;">${htmlBody}${calendlyCtaHtml}</div>`,
       replyTo: SENDER_EMAIL,
       fromName: "Ganesh K | RootedAI Solutions",
     });

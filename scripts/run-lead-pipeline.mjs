@@ -46,6 +46,7 @@ const SUPABASE_KEY =
 const SENDER_EMAIL = process.env.GMAIL_EMAIL || "rootedaiofficial@gmail.com";
 const OWNER_EMAIL =
   process.env.LEAD_DIGEST_RECIPIENT || "ganeshkhovalan2203@gmail.com";
+const CALENDLY_URL = "https://calendly.com/rootedaiofficial";
 const BASE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL ||
   process.env.NEXT_PUBLIC_APP_URL ||
@@ -329,7 +330,7 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
       )}\n\nIt's great that you already have a structured project overview and technical roadmap in place. At RootedAI, we partner with teams to translate product roadmaps into production-grade MVPs—covering secure web architecture, investor onboarding/KYC workflows, asset & distribution ledgers, and scalable cloud infrastructure.\n\nYou can explore our software engineering capabilities and delivery approach here:\n• Custom Software & Web Solutions: ${relevantUrl}\n• How We Work: ${processUrl}\n\n${
         timing.closingCheck ||
         "Please feel free to reply with your project overview and technical roadmap for our engineering review."
-      } If you'd like to move forward, please share your overview/roadmap and we can schedule a focused 30-minute call to walk through architecture, milestones, and timelines.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+      } If you'd like to move forward, please share your overview/roadmap and we can schedule a focused 30-minute call to walk through architecture, milestones, and timelines.\n\nBook a time directly on Calendly: ${CALENDLY_URL}\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
@@ -365,7 +366,7 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
         )}\n\nAt RootedAI, we build custom Machine Perception and industrial computer-vision systems designed for real-world physical environments—including surface boundary detection, texture/coverage inspection, and vision-to-PLC/motion controller integration.\n\nRelevant capabilities:\n• Custom Computer Vision Development: ${relevantUrl}\n• AI Integration & Deployment: ${integrationUrl}\n\n${
           timing.closingCheck ||
           "We would be glad to evaluate the architecture for your setup."
-        } If this project is still active, could you share a few details on your mechanical setup (gantry, robotic arm, or mobile rig) and whether you need real-time spray-path guidance or post-coat inspection?\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+        } If this project is still active, could you share a few details on your mechanical setup (gantry, robotic arm, or mobile rig) and whether you need real-time spray-path guidance or post-coat inspection?\n\nBook a time directly on Calendly: ${CALENDLY_URL}\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
         recommendedStatus: "drafted",
       };
     }
@@ -404,7 +405,7 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
       )}\n\nDetecting subtle grinding defects on precision gears—such as grinding burns, micro-cracks, chatter marks, and surface blemishes—is challenging under manual visual inspection due to metallic reflectivity and shift-to-shift fatigue. This is exactly what our Rooted Inspect platform is engineered for.\n\nFor gear manufacturing lines, our typical feasibility approach includes:\n• Controlled multi-angle lighting & high-resolution optical capture tuned for reflective machined metal surfaces\n• Custom computer-vision defect models trained on your actual good/defective gear samples\n• Human-in-the-loop operator review stations with full defect logging and optional edge/on-premise deployment\n\nYou can review how Rooted Inspect works and see our live inspection demos here:\n• Rooted Inspect Platform: ${relevantUrl}\n• Interactive Inspection Demonstrations: ${demoUrl}\n\n${
         timing.closingCheck ||
         "Since you mentioned needing guidance on deployment, we can start with a rapid AI Inspection Feasibility Assessment using sample images or parts from your line—with zero disruption to production."
-      }\n\nWould you be available for a brief 20-minute technical call this week to discuss gear dimensions, cycle time, and the specific grinding defects you want to catch?\n\nWarm regards,\nGanesh K\nFounder, RootedAI Solutions (Hosur / Coimbatore Industrial AI)\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+      }\n\nWould you be available for a brief 20-minute technical call this week to discuss gear dimensions, cycle time, and the specific grinding defects you want to catch?\n\nBook a technical walkthrough on Calendly: ${CALENDLY_URL}\n\nWarm regards,\nGanesh K\nFounder, RootedAI Solutions (Hosur / Coimbatore Industrial AI)\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
@@ -437,7 +438,7 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
       )}\n\nWe work closely on custom predictive analytics, real-time anomaly/risk scoring pipelines, and full-stack AI engineering—combining deterministic rule engines with behavioral ML models and explainable investigation dashboards.\n\nRelevant capabilities you can review:\n• Predictive Analytics & Risk Scoring: ${relevantUrl}\n• Machine Learning Solutions: ${mlUrl}\n\n${
         timing.closingCheck ||
         "I'd love to understand where RootedAI can add the most value."
-      } If you are still looking for AI/ML engineering support, please let me know your current development stage, latency requirements, and a good time for a 25-minute technical call.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+      } If you are still looking for AI/ML engineering support, please let me know your current development stage, latency requirements, and a good time for a 25-minute technical call.\n\nBook a time directly on Calendly: ${CALENDLY_URL}\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
@@ -485,7 +486,7 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
           )}\n\nWe build AI-assisted workflow automations for candidate screening, interview scheduling, onboarding checklists, and internal employee Q&A (${relevantUrl}).\n\n${
             timing.closingCheck ||
             "Could you share a bit more context on your workflows?"
-          } If you're still exploring this, let us know whether it's for an organization or a pilot/academic project and the top 2–3 HR workflows you want to automate.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`
+          } If you're still exploring this, let us know whether it's for an organization or a pilot/academic project and the top 2–3 HR workflows you want to automate.\n\nBook a time directly on Calendly: ${CALENDLY_URL}\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`
         : `Hi ${firstName},\n\n${timing.openingPhrase(
             `an integrated AI Chatbot and CRM/ERP platform for ${
               company || "your business"
@@ -493,7 +494,7 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
           )}\n\nWe specialize in building custom AI agents that connect directly to your CRM/ERP—syncing leads, order status, support tickets, inventory, and automated follow-ups:\n• Autonomous AI Agents: ${relevantUrl}\n• Process & ERP Automation: ${secondaryUrl}\n\n${
             timing.closingCheck ||
             "Let us know which CRM/ERP platform you use and a convenient time for a call."
-          } If this is still a priority, let me know which CRM/ERP stack you use and a good time for a quick 20-minute discovery call.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+          } If this is still a priority, let me know which CRM/ERP stack you use and a good time for a quick 20-minute discovery call.\n\nBook a time directly on Calendly: ${CALENDLY_URL}\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
@@ -534,7 +535,7 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
       }. You can review our web engineering work here: ${relevantUrl}\n\n${
         timing.closingCheck ||
         "I'd be happy to share a scope, timeline, and estimate."
-      } If you are still looking to get this built, let us know your must-have pages/features and target launch date so we can hop on a quick 15-minute call.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+      } If you are still looking to get this built, let us know your must-have pages/features and target launch date so we can hop on a quick 15-minute call.\n\nBook a time directly on Calendly: ${CALENDLY_URL}\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
@@ -562,7 +563,7 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
     )}\n\n${
       timing.closingCheck ||
       "We would love to learn more about what you are looking to build or automate."
-    } You can view how we scope and deliver AI & software projects here: ${relevantUrl}\n\nIf you are still exploring a project, feel free to reply with a brief summary of your goals and timeline.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+    } You can view how we scope and deliver AI & software projects here: ${relevantUrl}\n\nIf you are still exploring a project, feel free to reply with a brief summary of your goals and timeline.\n\nBook a time directly on Calendly: ${CALENDLY_URL}\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
     recommendedStatus: "drafted",
   };
 }
@@ -776,7 +777,10 @@ async function run() {
 
     const sub = subByEmail.get(row.email.toLowerCase().trim());
     const shouldRefresh =
-      refreshDrafts && row.status !== "sent" && row.status !== "replied";
+      refreshDrafts &&
+      row.status !== "sent" &&
+      row.status !== "replied" &&
+      row.status !== "opt_out";
 
     let currentRow = row;
     if (row.status === "pending" || !hasAnalysis || shouldRefresh) {
