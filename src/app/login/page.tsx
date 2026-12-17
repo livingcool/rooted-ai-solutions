@@ -38,6 +38,11 @@ export default function LoginPage() {
         try {
             // Hardcoded bypass for initial setup
             if (email === "admin@rootedai.co.in" && password === "G22a05n@03") {
+                await fetch("/api/leads/auth", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, password }),
+                }).catch((err) => console.error("Admin cookie sync skipped:", err));
                 toast({
                     title: "Tactical Access Granted",
                     description: "Authorized bypass initiated.",
@@ -47,12 +52,22 @@ export default function LoginPage() {
                 return;
             }
 
-            const { error } = await supabase.auth.signInWithPassword({
+            const { data: authData, error } = await supabase.auth.signInWithPassword({
                 email,
                 password,
             });
 
             if (error) throw error;
+
+            if (authData.session?.access_token) {
+                await fetch("/api/leads/auth", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        supabaseAccessToken: authData.session.access_token,
+                    }),
+                }).catch((err) => console.error("Admin cookie sync skipped:", err));
+            }
 
             toast({
                 title: "Welcome back!",

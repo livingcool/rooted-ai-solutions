@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ReactMarkdown from 'react-markdown';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -8,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { Job, JobApplication } from "@/types/hiring";
-import { Loader2, Sparkles, LogOut, FileText, Briefcase, Plus, Users } from "lucide-react";
+import { Loader2, Sparkles, LogOut, FileText, Briefcase, Plus, Users, Mail } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -307,6 +308,13 @@ export default function AdminHiringDashboardPage() {
                         <p className="text-[#F9EFE9]/60 font-medium italic">Manage tactical roles, intelligence applications, and AI mission reports.</p>
                     </div>
                     <div className="flex flex-wrap gap-4">
+                        <Link
+                            href="/lead-pipeline"
+                            className="nb-btn nb-btn-ghost border-[#F6851B]/60 text-[#F6851B] hover:bg-[#F6851B]/10"
+                        >
+                            <Mail className="w-4 h-4 mr-2" />
+                            Lead Pipeline
+                        </Link>
                         <button 
                             onClick={handleGenerateReport} 
                             disabled={isGeneratingReport}
