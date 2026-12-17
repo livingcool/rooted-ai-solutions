@@ -1,7 +1,7 @@
 /**
  * Standalone Lead Pipeline Runner for RootedAI Solutions
- * - Syncs non-internal contact_submissions into prospects
- * - Analyzes pending leads & generates tailored reply drafts (Groq + RootedAI domain rules)
+ * - Syncs non-internal contact_submissions into prospects (preserving original created_at)
+ * - Analyzes leads with enquiry-age calibration & attaches exact RootedAI service URLs
  * - Persists analysis & drafts to Supabase
  * - Emails daily approval digest from rootedaiofficial@gmail.com to ganeshkhovalan2203@gmail.com
  *   with inline Approve & Send, Correct & Approve, and Skip options.
@@ -9,9 +9,11 @@
  * Usage:
  *   node scripts/run-lead-pipeline.mjs
  *   node scripts/run-lead-pipeline.mjs --no-email
+ *   node scripts/run-lead-pipeline.mjs --refresh-drafts
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import tls from "node:tls";
 import { createClient } from "@supabase/supabase-js";
@@ -47,7 +49,7 @@ const OWNER_EMAIL =
 const BASE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL ||
   process.env.NEXT_PUBLIC_APP_URL ||
-  "http://localhost:3000"
+  "https://www.rootedai.co.in"
 ).replace(/\/$/, "");
 
 const INTERNAL_TEST_EMAILS = new Set([
@@ -103,12 +105,94 @@ function escapeHtml(text) {
 }
 
 function cleanName(first, last) {
-  return (
-    [first || "", last || ""]
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .join(" ") || "Team"
-  );
+  const sanitize = (val) =>
+    String(val || "")
+      .replace(/https?:\/\/\S+/gi, "")
+      .replace(/\b[\w.-]+\.(com|in|net|org)\/\S*/gi, "")
+      .trim();
+  return [sanitize(first), sanitize(last)].filter(Boolean).join(" ") || "Team";
+}
+
+function getGreetingFirstName(first) {
+  const cleaned = String(first || "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/\b[\w.-]+\.(com|in|net|org)\/\S*/gi, "")
+    .trim();
+  if (!cleaned || cleaned.length <= 1) return "there";
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function getEnquiryTimingContext(submittedAtIso) {
+  const parsed = submittedAtIso ? new Date(submittedAtIso) : new Date();
+  const validDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const diffMs = Math.max(0, Date.now() - validDate.getTime());
+  const daysAgo = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+  const dateLabel = validDate.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const monthLabel = validDate.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    month: "long",
+    year: "numeric",
+  });
+
+  if (daysAgo <= 1) {
+    return {
+      submittedAtIso: validDate.toISOString(),
+      dateLabel,
+      daysAgo,
+      ageLabel: daysAgo === 0 ? "Today" : "Yesterday",
+      openingPhrase: (topic) =>
+        `Thank you for reaching out to RootedAI ${
+          daysAgo === 0 ? "today" : "yesterday"
+        } regarding ${topic}.`,
+      closingCheck: "",
+    };
+  }
+
+  if (daysAgo <= 13) {
+    const weeks = daysAgo >= 7 ? "last week" : `${daysAgo} days ago`;
+    return {
+      submittedAtIso: validDate.toISOString(),
+      dateLabel,
+      daysAgo,
+      ageLabel: `${daysAgo} days ago (${dateLabel})`,
+      openingPhrase: (topic) =>
+        `Thank you for your enquiry from ${weeks} (${dateLabel}) regarding ${topic} — apologies for the slight delay in getting back to you.`,
+      closingCheck:
+        "Please let us know if this requirement is still active and a good time for a brief call this week.",
+    };
+  }
+
+  if (daysAgo <= 45) {
+    const weeks = Math.max(2, Math.round(daysAgo / 7));
+    return {
+      submittedAtIso: validDate.toISOString(),
+      dateLabel,
+      daysAgo,
+      ageLabel: `${weeks} weeks ago (${dateLabel})`,
+      openingPhrase: (topic) =>
+        `Apologies for the delayed response to your enquiry from ${dateLabel} (~${weeks} weeks ago) regarding ${topic}.`,
+      closingCheck:
+        "Wanted to check if you are still exploring an engineering partner for this or if your timeline has shifted.",
+    };
+  }
+
+  const months = Math.max(2, Math.round(daysAgo / 30));
+  return {
+    submittedAtIso: validDate.toISOString(),
+    dateLabel,
+    daysAgo,
+    ageLabel: `${months} months ago (${dateLabel})`,
+    openingPhrase: (topic) =>
+      `Apologies for the delayed follow-up on your ${monthLabel} enquiry regarding ${topic}.`,
+    closingCheck:
+      "We wanted to check in and see if this initiative is still open or if you are still looking for support.",
+  };
 }
 
 function isGibberishOrTest(p) {
@@ -121,7 +205,8 @@ function isGibberishOrTest(p) {
     text.includes("just testing") ||
     text.includes("test message") ||
     text.includes("sdabgrsnufvkjbllk") ||
-    text.includes("febb")
+    text.includes("febb") ||
+    text.includes("tools fun contains many tools")
   ) {
     return true;
   }
@@ -158,17 +243,19 @@ function isSolicitation(p) {
 
 function deterministicAnalyzeAndDraft(prospect, subMeta) {
   const email = prospect.email.toLowerCase().trim();
-  const firstName =
-    prospect.first_name && prospect.first_name.trim().length > 1
-      ? prospect.first_name.trim()
-      : "there";
+  const firstName = getGreetingFirstName(prospect.first_name);
   const displayName = cleanName(prospect.first_name, prospect.last_name);
   const company = (prospect.company_name || subMeta?.company || "").trim();
   const pain = (prospect.pain_point || subMeta?.message || "").trim();
   const painLower = pain.toLowerCase();
   const nowIso = new Date().toISOString();
+  const timing = getEnquiryTimingContext(
+    subMeta?.created_at || prospect.created_at
+  );
 
   const baseMeta = {
+    submittedAt: timing.submittedAtIso,
+    ageLabel: timing.ageLabel,
     phone: subMeta?.phone || null,
     projectType: subMeta?.project_type || null,
     businessType: subMeta?.business_type || null,
@@ -184,7 +271,7 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
         priority: "spam",
         isActionable: false,
         requirementSummary:
-          "Internal form test or placeholder gibberish entry. No customer requirement.",
+          "Internal form test, placeholder, or low-signal non-enquiry text. No customer requirement.",
         recommendedAction: "Archive / mark opt-out (do not reply).",
       },
       tools: ["test-entry"],
@@ -214,28 +301,35 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
   }
 
   if (
-    painLower.includes("real-estate") ||
-    painLower.includes("real estate") ||
-    painLower.includes("tokenized")
+    !painLower.includes("paint machine") &&
+    (painLower.includes("tokenized") ||
+      ((painLower.includes("real-estate") || painLower.includes("real estate")) &&
+        (painLower.includes("investment platform") || painLower.includes("mvp"))))
   ) {
+    const relevantUrl = "https://www.rootedai.co.in/services/web-solutions";
+    const processUrl = "https://www.rootedai.co.in/how-we-work";
     return {
       analysis: {
         ...baseMeta,
         category: "Custom Web / MVP Engineering",
         priority: "high",
         isActionable: true,
+        relevantUrl,
         requirementSummary: `${
           company || displayName
         } has a prepared project overview & technical roadmap for a Tokenized Real-Estate Investment Platform and needs an engineering partner to build the MVP and core infrastructure.`,
         recommendedAction:
-          "Request their project overview & technical roadmap ahead of a scoping call to propose MVP architecture and milestones.",
+          "Acknowledge the ~1-week gap, request their project overview & technical roadmap, and attach Custom Software/Web Solutions + How We Work links.",
       },
       tools: ["Custom Software", "Full-Stack MVP", "Platform Architecture"],
       subject:
         "Re: Technical Partner for Tokenized Real-Estate Platform MVP — RootedAI",
-      body: `Hi ${firstName},\n\nThank you for reaching out to RootedAI regarding ${
-        company ? `${company}'s` : "your"
-      } tokenized real-estate investment platform.\n\nIt's great that you already have a structured project overview and technical roadmap in place. At RootedAI, we partner with teams to translate product roadmaps into production-grade MVPs—covering secure web architecture, investor onboarding/KYC workflows, asset & distribution ledgers, and scalable cloud infrastructure.\n\nPlease feel free to reply with your project overview and technical roadmap for our engineering review. Once we go through it, we can schedule a focused 30-minute call to walk through architectural recommendations, milestone breakdown, and delivery timelines.\n\nLooking forward to reviewing your roadmap.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+      body: `Hi ${firstName},\n\n${timing.openingPhrase(
+        `${company ? `${company}'s` : "your"} tokenized real-estate investment platform`
+      )}\n\nIt's great that you already have a structured project overview and technical roadmap in place. At RootedAI, we partner with teams to translate product roadmaps into production-grade MVPs—covering secure web architecture, investor onboarding/KYC workflows, asset & distribution ledgers, and scalable cloud infrastructure.\n\nYou can explore our software engineering capabilities and delivery approach here:\n• Custom Software & Web Solutions: ${relevantUrl}\n• How We Work: ${processUrl}\n\n${
+        timing.closingCheck ||
+        "Please feel free to reply with your project overview and technical roadmap for our engineering review."
+      } If you'd like to move forward, please share your overview/roadmap and we can schedule a focused 30-minute call to walk through architecture, milestones, and timelines.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
@@ -248,20 +342,30 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
     (subMeta?.project_type || "").toLowerCase().includes("inspection")
   ) {
     if (painLower.includes("paint machine")) {
+      const relevantUrl =
+        "https://www.rootedai.co.in/computer-vision-development";
+      const integrationUrl =
+        "https://www.rootedai.co.in/ai-integration-deployment";
       return {
         analysis: {
           ...baseMeta,
           category: "Industrial Vision / Rooted Inspect",
           priority: "high",
           isActionable: true,
+          relevantUrl,
           requirementSummary:
             "Needs machine perception & vision-guided automation for paint/coating machines in the real estate/construction sector.",
           recommendedAction:
-            "Propose a technical feasibility call covering surface detection, depth/edge perception, and controller integration.",
+            "Acknowledge the May enquiry delay, check if the paint-automation project is still active, and attach Computer Vision + Integration links.",
         },
         tools: ["Computer Vision", "Machine Perception", "Edge Automation"],
         subject: "Re: Paint Machine Vision & Automation — RootedAI",
-        body: `Hi ${firstName},\n\nThank you for reaching out to RootedAI regarding your paint machine automation initiative for the real estate sector.\n\nAt RootedAI, we build custom Machine Perception and industrial computer-vision systems designed for real-world physical environments—including surface boundary detection, texture/coverage inspection, and vision-to-PLC/motion controller integration.\n\nTo help evaluate the right architecture for your setup, could you share a few details?\n1. The mechanical/hardware setup you are working with (gantry, robotic arm, or mobile rig)\n2. Surface types and working distance/lighting conditions\n3. Whether you need real-time spray-path guidance, post-coat quality inspection, or both\n\nWe would be glad to schedule a brief 20-minute technical call this week to walk through feasibility and next steps.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+        body: `Hi ${firstName},\n\n${timing.openingPhrase(
+          "your paint machine automation initiative in the real estate sector"
+        )}\n\nAt RootedAI, we build custom Machine Perception and industrial computer-vision systems designed for real-world physical environments—including surface boundary detection, texture/coverage inspection, and vision-to-PLC/motion controller integration.\n\nRelevant capabilities:\n• Custom Computer Vision Development: ${relevantUrl}\n• AI Integration & Deployment: ${integrationUrl}\n\n${
+          timing.closingCheck ||
+          "We would be glad to evaluate the architecture for your setup."
+        } If this project is still active, could you share a few details on your mechanical setup (gantry, robotic arm, or mobile rig) and whether you need real-time spray-path guidance or post-coat inspection?\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
         recommendedStatus: "drafted",
       };
     }
@@ -270,6 +374,8 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
     const component = componentMatch?.[1]?.trim() || "precision components";
     const challengeMatch = pain.match(/Challenge:\s*(.+)/i);
     const challenge = challengeMatch?.[1]?.trim() || "defect detection";
+    const relevantUrl = "https://www.rootedai.co.in/rooted-inspect";
+    const demoUrl = "https://www.rootedai.co.in/demonstrations";
 
     return {
       analysis: {
@@ -277,11 +383,12 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
         category: "Industrial Vision / Rooted Inspect",
         priority: "high",
         isActionable: true,
+        relevantUrl,
         requirementSummary: `${
           company || displayName
         } needs automated AI visual inspection for ${component} (${challenge}), replacing manual visual inspection with guided deployment.`,
         recommendedAction:
-          "High-priority Rooted Inspect fit. Propose a 20-min feasibility session + sample gear/part image evaluation under controlled optics.",
+          "High-priority Rooted Inspect fit (same-day enquiry). Propose a 20-min feasibility session + attach Rooted Inspect & Demonstrations links.",
       },
       tools: [
         "Rooted Inspect",
@@ -292,9 +399,12 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
       subject: `Re: AI Grinding Defect Inspection for ${
         company || "Gear Manufacturing"
       } — Rooted Inspect`,
-      body: `Dear ${displayName},\n\nThank you for contacting RootedAI regarding automated visual quality inspection at ${
-        company || "your facility"
-      }.\n\nDetecting subtle grinding defects on precision gears—such as grinding burns, micro-cracks, chatter marks, and surface blemishes—is challenging under manual visual inspection due to metallic reflectivity and shift-to-shift fatigue. This is exactly what our Rooted Inspect platform is engineered for.\n\nFor gear manufacturing lines, our typical feasibility approach includes:\n• Controlled multi-angle lighting & high-resolution optical capture tuned for reflective machined metal surfaces\n• Custom computer-vision defect models trained on your actual good/defective gear samples\n• Human-in-the-loop operator review stations with full defect logging and optional edge/on-premise deployment\n\nSince you mentioned needing guidance on deployment, we can start with a rapid AI Inspection Feasibility Assessment using sample images or parts from your line—no disruption to production.\n\nWould you be available for a brief 20-minute technical call this week to discuss gear dimensions, cycle time, and the specific grinding defects you want to catch?\n\nWarm regards,\nGanesh K\nFounder, RootedAI Solutions (Hosur / Coimbatore Industrial AI)\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+      body: `Dear ${displayName},\n\n${timing.openingPhrase(
+        `automated visual quality inspection at ${company || "your facility"}`
+      )}\n\nDetecting subtle grinding defects on precision gears—such as grinding burns, micro-cracks, chatter marks, and surface blemishes—is challenging under manual visual inspection due to metallic reflectivity and shift-to-shift fatigue. This is exactly what our Rooted Inspect platform is engineered for.\n\nFor gear manufacturing lines, our typical feasibility approach includes:\n• Controlled multi-angle lighting & high-resolution optical capture tuned for reflective machined metal surfaces\n• Custom computer-vision defect models trained on your actual good/defective gear samples\n• Human-in-the-loop operator review stations with full defect logging and optional edge/on-premise deployment\n\nYou can review how Rooted Inspect works and see our live inspection demos here:\n• Rooted Inspect Platform: ${relevantUrl}\n• Interactive Inspection Demonstrations: ${demoUrl}\n\n${
+        timing.closingCheck ||
+        "Since you mentioned needing guidance on deployment, we can start with a rapid AI Inspection Feasibility Assessment using sample images or parts from your line—with zero disruption to production."
+      }\n\nWould you be available for a brief 20-minute technical call this week to discuss gear dimensions, cycle time, and the specific grinding defects you want to catch?\n\nWarm regards,\nGanesh K\nFounder, RootedAI Solutions (Hosur / Coimbatore Industrial AI)\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
@@ -304,51 +414,30 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
     painLower.includes("fintech") ||
     painLower.includes("risk scoring")
   ) {
+    const relevantUrl =
+      "https://www.rootedai.co.in/services/predictive-analytics";
+    const mlUrl = "https://www.rootedai.co.in/machine-learning-solutions";
     return {
       analysis: {
         ...baseMeta,
         category: "Custom AI / ML Platform",
         priority: "high",
         isActionable: true,
+        relevantUrl,
         requirementSummary: `${
           company || displayName
         } is building an AI-powered FinTech fraud detection platform (real-time risk scoring, behavioral analysis, rule engine, blockchain verification, analytics).`,
         recommendedAction:
-          "Schedule an architecture & ML modeling discovery call covering real-time scoring latency, feature pipelines, and verification workflow.",
+          "Acknowledge the October enquiry delay, check current platform status, and attach Predictive Analytics + ML Solutions links.",
       },
       tools: ["Predictive Analytics", "Fraud ML", "Real-Time Scoring"],
       subject: "Re: AI FinTech Fraud Detection Platform Collaboration — RootedAI",
-      body: `Hi ${firstName},\n\nThank you for sharing the overview of ${
-        company ? `${company}'s` : "your"
-      } AI-powered FinTech fraud detection platform.\n\nWe work closely on custom predictive analytics, real-time anomaly/risk scoring pipelines, and full-stack AI engineering—combining deterministic rule engines with behavioral ML models and explainable investigation dashboards.\n\nTo understand where RootedAI can add the most value, could you share:\n1. Your target launch timeline and current development stage\n2. Expected transaction throughput / latency requirements\n3. Whether you already have historical labeled transaction datasets or need cold-start risk modeling\n\nI'd be happy to jump on a 25-minute technical discovery call this week to discuss architecture and scope.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
-      recommendedStatus: "drafted",
-    };
-  }
-
-  if (
-    painLower.includes("real-estate") ||
-    painLower.includes("real estate") ||
-    painLower.includes("tokenized") ||
-    painLower.includes("mvp")
-  ) {
-    return {
-      analysis: {
-        ...baseMeta,
-        category: "Custom Web / MVP Engineering",
-        priority: "high",
-        isActionable: true,
-        requirementSummary: `${
-          company || displayName
-        } has a prepared project overview & technical roadmap for a Tokenized Real-Estate Investment Platform and needs an engineering partner to build the MVP and core infrastructure.`,
-        recommendedAction:
-          "Request their project overview & technical roadmap ahead of a scoping call to propose MVP architecture and milestones.",
-      },
-      tools: ["Custom Software", "Full-Stack MVP", "Platform Architecture"],
-      subject:
-        "Re: Technical Partner for Tokenized Real-Estate Platform MVP — RootedAI",
-      body: `Hi ${firstName},\n\nThank you for reaching out to RootedAI regarding ${
-        company ? `${company}'s` : "your"
-      } tokenized real-estate investment platform.\n\nIt's great that you already have a structured project overview and technical roadmap in place. At RootedAI, we partner with teams to translate product roadmaps into production-grade MVPs—covering secure web architecture, investor onboarding/KYC workflows, asset & distribution ledgers, and scalable cloud infrastructure.\n\nPlease feel free to reply with your project overview and technical roadmap for our engineering review. Once we go through it, we can schedule a focused 30-minute call to walk through architectural recommendations, milestone breakdown, and delivery timelines.\n\nLooking forward to reviewing your roadmap.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+      body: `Hi ${firstName},\n\n${timing.openingPhrase(
+        `${company ? `${company}'s` : "your"} AI-powered FinTech fraud detection platform`
+      )}\n\nWe work closely on custom predictive analytics, real-time anomaly/risk scoring pipelines, and full-stack AI engineering—combining deterministic rule engines with behavioral ML models and explainable investigation dashboards.\n\nRelevant capabilities you can review:\n• Predictive Analytics & Risk Scoring: ${relevantUrl}\n• Machine Learning Solutions: ${mlUrl}\n\n${
+        timing.closingCheck ||
+        "I'd love to understand where RootedAI can add the most value."
+      } If you are still looking for AI/ML engineering support, please let me know your current development stage, latency requirements, and a good time for a 25-minute technical call.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
@@ -360,20 +449,27 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
     painLower.includes("automate hr")
   ) {
     const isHr = painLower.includes("automate hr");
+    const relevantUrl = isHr
+      ? "https://www.rootedai.co.in/services/process-automation"
+      : "https://www.rootedai.co.in/services/ai-agents";
+    const secondaryUrl =
+      "https://www.rootedai.co.in/services/process-automation";
+
     return {
       analysis: {
         ...baseMeta,
         category: "AI Agents & Process Automation",
         priority: isHr ? "low" : "high",
         isActionable: true,
+        relevantUrl,
         requirementSummary: isHr
           ? `${displayName} (${email}) wants to automate HR department workflows.`
           : `${
               company || displayName
             } requires an integrated AI Chatbot connected directly with their CRM/ERP platform.`,
         recommendedAction: isHr
-          ? "Qualify whether this is an enterprise HR automation project or academic/pilot inquiry and clarify target HR workflows."
-          : "Ask which CRM/ERP system they run and propose an AI agent + workflow integration walkthrough.",
+          ? "Acknowledge the delayed follow-up, qualify if active/academic, and attach Process Automation link."
+          : "Acknowledge the August enquiry delay, check if CRM/ERP AI chatbot scope is still open, and attach AI Agents + Process Automation links.",
       },
       tools: isHr
         ? ["Process Automation", "HR AI Agents"]
@@ -384,10 +480,20 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
             company || "Your Team"
           } — RootedAI`,
       body: isHr
-        ? `Hi ${firstName},\n\nThank you for reaching out to RootedAI regarding HR department automation.\n\nWe build AI-assisted workflow automations for candidate screening, interview scheduling, onboarding checklists, and internal employee Q&A.\n\nCould you share a bit more context on:\n1. Whether this is for an active organization or a pilot/academic initiative\n2. The top 2–3 HR workflows you want to automate first\n3. Any existing HRMS tools or spreadsheets you currently use\n\nHappy to suggest the cleanest starting approach once we know a bit more.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`
-        : `Hi ${firstName},\n\nThank you for contacting RootedAI regarding an integrated AI Chatbot and CRM/ERP platform for ${
-            company || "your business"
-          }.\n\nWe specialize in building custom AI agents that don't just answer customer queries—they read and write directly to your CRM/ERP (syncing leads, order status, support tickets, inventory, and automated follow-ups).\n\nTo help us prepare the right architecture and estimate, could you let us know:\n1. Which CRM/ERP platform(s) you currently use (or plan to adopt)\n2. Your primary channels (website chat, WhatsApp, email, internal ops)\n3. Key workflows you want automated end-to-end\n\nLet us know a convenient time this week for a quick 20-minute discovery call.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+        ? `Hi ${firstName},\n\n${timing.openingPhrase(
+            "HR department automation"
+          )}\n\nWe build AI-assisted workflow automations for candidate screening, interview scheduling, onboarding checklists, and internal employee Q&A (${relevantUrl}).\n\n${
+            timing.closingCheck ||
+            "Could you share a bit more context on your workflows?"
+          } If you're still exploring this, let us know whether it's for an organization or a pilot/academic project and the top 2–3 HR workflows you want to automate.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`
+        : `Hi ${firstName},\n\n${timing.openingPhrase(
+            `an integrated AI Chatbot and CRM/ERP platform for ${
+              company || "your business"
+            }`
+          )}\n\nWe specialize in building custom AI agents that connect directly to your CRM/ERP—syncing leads, order status, support tickets, inventory, and automated follow-ups:\n• Autonomous AI Agents: ${relevantUrl}\n• Process & ERP Automation: ${secondaryUrl}\n\n${
+            timing.closingCheck ||
+            "Let us know which CRM/ERP platform you use and a convenient time for a call."
+          } If this is still a priority, let me know which CRM/ERP stack you use and a good time for a quick 20-minute discovery call.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
@@ -397,12 +503,14 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
     painLower.includes("new website") ||
     painLower.includes("restaurant")
   ) {
+    const relevantUrl = "https://www.rootedai.co.in/services/web-solutions";
     return {
       analysis: {
         ...baseMeta,
         category: "Custom Web / MVP Engineering",
         priority: "medium",
         isActionable: true,
+        relevantUrl,
         requirementSummary: `${
           company || displayName
         } needs custom website design and development${
@@ -411,42 +519,50 @@ function deterministicAnalyzeAndDraft(prospect, subMeta) {
             : ""
         }.`,
         recommendedAction:
-          "Send a tailored web-solutions response asking for feature requirements, branding assets, and target launch date.",
+          "Calibrate reply to enquiry date, ask if website build is still open, and attach Custom Software / Web Solutions link.",
       },
       tools: ["Custom Web Solutions", "Next.js", "UI/UX Design"],
       subject: `Re: Website Design & Development for ${
         company || "Your Business"
       } — RootedAI`,
-      body: `Hi ${firstName},\n\nThank you for reaching out to RootedAI about designing and developing a new website for ${
-        company || "your business"
-      }.\n\nWe build fast, conversion-focused modern websites tailored to your brand${
+      body: `Hi ${firstName},\n\n${timing.openingPhrase(
+        `designing and developing a website for ${company || "your business"}`
+      )}\n\nWe build fast, conversion-focused modern websites tailored to your brand${
         painLower.includes("restaurant")
           ? "—including interactive menus, table reservations/online ordering integrations, mobile-first UX, and local SEO for your Florida launch"
           : ""
-      }.\n\nTo share a clear scope, timeline, and estimate, could you let us know:\n1. Your target launch date\n2. Must-have pages or features (e.g., menu/catalog, bookings, payments, CMS)\n3. Any reference websites or existing branding/logo assets you have\n\nI'd be happy to hop on a quick 15-minute call at your convenience to discuss your vision.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+      }. You can review our web engineering work here: ${relevantUrl}\n\n${
+        timing.closingCheck ||
+        "I'd be happy to share a scope, timeline, and estimate."
+      } If you are still looking to get this built, let us know your must-have pages/features and target launch date so we can hop on a quick 15-minute call.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
       recommendedStatus: "drafted",
     };
   }
 
+  const relevantUrl = "https://www.rootedai.co.in/how-we-work";
   return {
     analysis: {
       ...baseMeta,
       category: "Exploratory Inquiry",
       priority: "low",
       isActionable: true,
+      relevantUrl,
       requirementSummary: pain
         ? `Exploratory submission from ${displayName}: "${pain.slice(0, 160)}${
             pain.length > 160 ? "..." : ""
           }"`
         : `General contact inquiry from ${displayName}.`,
       recommendedAction:
-        "Send a brief clarification email to understand exact project goals and scope.",
+        "Acknowledge the delayed follow-up and ask for exact project scope + attach How We Work link.",
     },
     tools: ["Discovery"],
     subject: "Re: Your Inquiry to RootedAI Solutions",
-    body: `Hi ${firstName},\n\nThank you for reaching out to RootedAI Solutions.\n\nWe received your note${
-      company ? ` on behalf of ${company}` : ""
-    } and would love to learn a bit more about what you are looking to build or automate so we can connect you with the right engineering approach.\n\nCould you share a brief summary of your goals, timeline, and any technical requirements? We'd be glad to set up a short discovery call.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+    body: `Hi ${firstName},\n\n${timing.openingPhrase(
+      `your note${company ? ` on behalf of ${company}` : ""}`
+    )}\n\n${
+      timing.closingCheck ||
+      "We would love to learn more about what you are looking to build or automate."
+    } You can view how we scope and deliver AI & software projects here: ${relevantUrl}\n\nIf you are still exploring a project, feel free to reply with a brief summary of your goals and timeline.\n\nBest regards,\nGanesh K\nRootedAI Solutions\nhttps://www.rootedai.co.in | rootedaiofficial@gmail.com`,
     recommendedStatus: "drafted",
   };
 }
@@ -503,10 +619,13 @@ function sendGmailSmtp({ to, subject, text, html, replyTo, fromName }) {
     let buf = "";
     let step = 0;
 
-    const sock = tls.connect({
+    const rawSocket = net.connect({
       host: "smtp.gmail.com",
       port: 465,
       family: 4,
+    });
+    const sock = tls.connect({
+      socket: rawSocket,
       servername: "smtp.gmail.com",
     });
     sock.setTimeout(20000);
@@ -571,6 +690,7 @@ function sendGmailSmtp({ to, subject, text, html, replyTo, fromName }) {
 
 async function run() {
   const skipEmail = process.argv.includes("--no-email");
+  const refreshDrafts = process.argv.includes("--refresh-drafts");
   const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: false },
   });
@@ -615,6 +735,7 @@ async function run() {
       email,
       company_name: sub.company || null,
       pain_point: sub.message || "Contact inquiry on rootedai.co.in",
+      created_at: sub.created_at,
     };
 
     const res = deterministicAnalyzeAndDraft(tempRow, sub);
@@ -631,6 +752,7 @@ async function run() {
           status: res.recommendedStatus,
           humanized_subject: res.subject,
           humanized_body: res.body,
+          created_at: sub.created_at,
         },
         { onConflict: "email" }
       )
@@ -652,20 +774,34 @@ async function run() {
     const hasAnalysis =
       dt && typeof dt === "object" && !Array.isArray(dt) && dt.analysis;
 
+    const sub = subByEmail.get(row.email.toLowerCase().trim());
+    const shouldRefresh =
+      refreshDrafts && row.status !== "sent" && row.status !== "replied";
+
     let currentRow = row;
-    if (row.status === "pending" || !hasAnalysis) {
-      const sub = subByEmail.get(row.email.toLowerCase().trim());
-      const res = deterministicAnalyzeAndDraft(row, sub);
+    if (row.status === "pending" || !hasAnalysis || shouldRefresh) {
+      const trueCreatedAt = sub?.created_at || row.created_at;
+      const res = deterministicAnalyzeAndDraft(
+        { ...row, created_at: trueCreatedAt },
+        sub
+      );
       const nextStatus =
-        row.status === "pending" ? res.recommendedStatus : row.status;
+        row.status === "pending" || shouldRefresh
+          ? res.recommendedStatus
+          : row.status;
 
       const { data: updated, error: updErr } = await supabase
         .from("prospects")
         .update({
           detected_tools: { tools: res.tools, analysis: res.analysis },
           status: nextStatus,
-          humanized_subject: row.humanized_subject || res.subject,
-          humanized_body: row.humanized_body || res.body,
+          humanized_subject: shouldRefresh
+            ? res.subject
+            : row.humanized_subject || res.subject,
+          humanized_body: shouldRefresh
+            ? res.body
+            : row.humanized_body || res.body,
+          created_at: trueCreatedAt,
         })
         .eq("id", row.id)
         .select()
@@ -681,10 +817,7 @@ async function run() {
 
     const analysis =
       currentRow.detected_tools?.analysis ||
-      deterministicAnalyzeAndDraft(
-        currentRow,
-        subByEmail.get(currentRow.email.toLowerCase().trim())
-      ).analysis;
+      deterministicAnalyzeAndDraft(currentRow, sub).analysis;
 
     enrichedAll.push({ ...currentRow, analysis });
   }
@@ -719,8 +852,10 @@ async function run() {
           name: cleanName(d.first_name, d.last_name),
           company: d.company_name,
           email: d.email,
+          submitted: d.analysis.ageLabel,
           priority: d.analysis.priority,
           category: d.analysis.category,
+          relevantUrl: d.analysis.relevantUrl,
           requirement: d.analysis.requirementSummary,
           subject: d.humanized_subject,
         })),
@@ -739,7 +874,7 @@ async function run() {
     year: "numeric",
   });
   const dashboardUrl = `${BASE_URL}/lead-pipeline`;
-  const subject = `[RootedAI Lead Pipeline] ${actionableDrafts.length} Drafted Lead Replies Ready for Approval (${dateLabel})`;
+  const subject = `[RootedAI Lead Pipeline] ${actionableDrafts.length} Calibrated Lead Replies Ready for Approval (${dateLabel})`;
 
   const textParts = [
     `ROOTEDAI DAILY LEAD PIPELINE DIGEST (${dateLabel})`,
@@ -793,11 +928,13 @@ async function run() {
 
     textParts.push(
       `LEAD: ${fullName} (${lead.company_name || "N/A"})`,
+      `Enquiry Sent: ${lead.analysis.ageLabel || lead.created_at}`,
       `Email: ${lead.email}${
         lead.analysis.phone ? ` | Phone: ${lead.analysis.phone}` : ""
       }`,
       `Category: ${lead.analysis.category} | Priority: ${lead.analysis.priority.toUpperCase()}`,
       `What They Require: ${lead.analysis.requirementSummary}`,
+      `Attached Link: ${lead.analysis.relevantUrl || "https://www.rootedai.co.in"}`,
       `Recommended Action: ${lead.analysis.recommendedAction}`,
       `--- DRAFT REPLY ---`,
       `Subject: ${lead.humanized_subject || ""}`,
@@ -828,7 +965,9 @@ async function run() {
             lead.analysis.phone
           )}`
         : ""
-    }
+    } &nbsp;|&nbsp; <strong>Enquiry Sent:</strong> ${escapeHtml(
+      lead.analysis.ageLabel || lead.created_at
+    )}
         </p>
 
         <div style="background:#F9EFE9;border-left:4px solid #F6851B;padding:12px 14px;border-radius:8px;margin:12px 0;">
@@ -837,10 +976,17 @@ async function run() {
               lead.analysis.requirementSummary
             )}
           </p>
-          <p style="margin:0;font-size:12px;color:#5C5266;">
+          <p style="margin:0 0 6px;font-size:12px;color:#5C5266;">
             <strong>Recommended Action:</strong> ${escapeHtml(
               lead.analysis.recommendedAction
             )}
+          </p>
+          <p style="margin:0;font-size:12px;color:#240747;">
+            <strong>Attached Link:</strong> <a href="${escapeHtml(
+              lead.analysis.relevantUrl || "https://www.rootedai.co.in"
+            )}" style="color:#240747;font-weight:700;">${escapeHtml(
+      lead.analysis.relevantUrl || "https://www.rootedai.co.in"
+    )}</a>
           </p>
         </div>
 
@@ -905,10 +1051,10 @@ async function run() {
       <div style="max-width:740px;margin:0 auto;">
         <div style="background:#240747;color:#F9EFE9;padding:22px 24px;border-radius:16px;border:2px solid #240747;margin-bottom:20px;">
           <div style="font-size:11px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#F6851B;">
-            RootedAI Lead Pipeline · Daily Analysis &amp; Approval
+            RootedAI Lead Pipeline · Calibrated Analysis &amp; Approval
           </div>
           <h1 style="margin:6px 0 4px;font-size:22px;">
-            ${actionableDrafts.length} Prospect Replies Ready for Your Approval
+            ${actionableDrafts.length} Calibrated Prospect Replies Ready for Approval
           </h1>
           <p style="margin:0;font-size:13px;color:#F0DCC8;">
             Date: ${escapeHtml(dateLabel)} &nbsp;|&nbsp; Sender: ${escapeHtml(

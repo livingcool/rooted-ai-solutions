@@ -832,7 +832,11 @@ export default function LeadPipelineClient() {
                     <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
                       <Clock className="h-4 w-4 text-[#240747]" />
                       <span>
-                        Received: <strong>{formatIstDate(selectedLead.created_at)}</strong>
+                        Received:{" "}
+                        <strong>
+                          {selectedLead.analysis.ageLabel ||
+                            formatIstDate(selectedLead.created_at)}
+                        </strong>
                       </span>
                     </div>
                     <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
@@ -861,6 +865,19 @@ export default function LeadPipelineClient() {
                       <strong>Recommended Next Step:</strong>{" "}
                       {selectedLead.analysis.recommendedAction}
                     </p>
+                    {selectedLead.analysis.relevantUrl && (
+                      <p className="text-xs text-[#240747]">
+                        <strong>Attached Service Link:</strong>{" "}
+                        <a
+                          href={selectedLead.analysis.relevantUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-bold underline hover:text-[#F6851B]"
+                        >
+                          {selectedLead.analysis.relevantUrl}
+                        </a>
+                      </p>
+                    )}
                     {selectedLead.pain_point && (
                       <details className="pt-1">
                         <summary className="cursor-pointer text-xs font-bold text-[#240747] underline">
