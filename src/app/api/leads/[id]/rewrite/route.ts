@@ -153,7 +153,11 @@ export async function POST(
       .update({
         humanized_subject: nextSubject,
         humanized_body: nextBody,
-        detected_tools: packDetectedTools(enriched.tools, nextAnalysis),
+        detected_tools: packDetectedTools(
+          enriched.tools,
+          nextAnalysis,
+          enriched.crm
+        ),
         updated_at: new Date().toISOString(),
       })
       .eq("id", leadId)

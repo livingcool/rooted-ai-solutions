@@ -6,24 +6,42 @@ import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
+  BarChart3,
   CheckCircle2,
   Clock,
   Filter,
+  KanbanSquare,
   Loader2,
   Lock,
   Mail,
   MessageSquare,
   Phone,
+  Plus,
   RefreshCw,
   Save,
   Search,
   Send,
   ShieldAlert,
   Sparkles,
+  Table2,
   Trash2,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
+import { AddLeadDialog } from "@/components/admin/leads/AddLeadDialog";
+import { CrmConvertedTab } from "@/components/admin/leads/CrmConvertedTab";
+import { CrmDossierDrawer } from "@/components/admin/leads/CrmDossierDrawer";
+import { CrmKanbanTab } from "@/components/admin/leads/CrmKanbanTab";
+import { CrmOverviewTab } from "@/components/admin/leads/CrmOverviewTab";
+import { CrmTableTab } from "@/components/admin/leads/CrmTableTab";
+import {
+  computeCrmMetrics,
+  CRM_STAGE_META,
+  CRM_STAGES,
+  type CrmStage,
+  type DealCurrency,
+} from "@/lib/leads/crm";
 import type {
   EnrichedProspect,
   LeadPriority,
@@ -31,43 +49,15 @@ import type {
   ProspectStatus,
 } from "@/lib/leads/pipeline";
 
-function computeCounts(list: EnrichedProspect[]): PipelineCounts {
-  return {
-    total: list.length,
-    pending: list.filter((p) => p.status === "pending").length,
-    drafted: list.filter((p) => p.status === "drafted").length,
-    queued: list.filter((p) => p.status === "queued").length,
-    sent: list.filter((p) => p.status === "sent").length,
-    replied: list.filter((p) => p.status === "replied").length,
-    optOut: list.filter((p) => p.status === "opt_out").length,
-    highPriority: list.filter(
-      (p) =>
-        p.analysis.priority === "high" &&
-        p.analysis.isActionable &&
-        p.status !== "opt_out"
-    ).length,
-  };
-}
-
-interface PipelineCounts {
-  total: number;
-  pending: number;
-  drafted: number;
-  queued: number;
-  sent: number;
-  replied: number;
-  optOut: number;
-  highPriority: number;
-}
-
-type FilterTab =
-  | "actionable"
-  | "drafted"
-  | "sent"
-  | "replied"
-  | "opt_out"
-  | "all"
+type CrmTab =
+  | "overview"
+  | "board"
+  | "table"
+  | "workbench"
+  | "converted"
   | "logs";
+
+type WorkbenchFilter = "actionable" | "drafted" | "sent" | "replied" | "all";
 
 const PRIORITY_STYLES: Record<string, string> = {
   high: "bg-[#F6851B] text-[#1E1926] border-[#240747]",
@@ -118,16 +108,6 @@ export default function LeadPipelineClient() {
 
   const [prospects, setProspects] = useState<EnrichedProspect[]>([]);
   const [logs, setLogs] = useState<OutreachLogRow[]>([]);
-  const [counts, setCounts] = useState<PipelineCounts>({
-    total: 0,
-    pending: 0,
-    drafted: 0,
-    queued: 0,
-    sent: 0,
-    replied: 0,
-    optOut: 0,
-    highPriority: 0,
-  });
 
   const [loading, setLoading] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(false);
@@ -135,9 +115,17 @@ export default function LeadPipelineClient() {
   const [loginPassword, setLoginPassword] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<FilterTab>("actionable");
+  const [activeCrmTab, setActiveCrmTab] = useState<CrmTab>(
+    urlLeadId ? "workbench" : "overview"
+  );
+  const [workbenchFilter, setWorkbenchFilter] =
+    useState<WorkbenchFilter>("actionable");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(urlLeadId);
+
+  const [dossierLeadId, setDossierLeadId] = useState<string | null>(null);
+  const [isDossierOpen, setIsDossierOpen] = useState(false);
+  const [isAddLeadOpen, setIsAddLeadOpen] = useState(false);
 
   const [draftSubject, setDraftSubject] = useState("");
   const [draftBody, setDraftBody] = useState("");
@@ -212,13 +200,11 @@ export default function LeadPipelineClient() {
         const data = (await res.json()) as {
           prospects: EnrichedProspect[];
           logs: OutreachLogRow[];
-          counts: PipelineCounts;
         };
 
         setNeedsAuth(false);
         setProspects(data.prospects);
         setLogs(data.logs);
-        setCounts(computeCounts(data.prospects));
 
         if (!initialSelectedAppliedRef.current) {
           initialSelectedAppliedRef.current = true;
@@ -227,7 +213,7 @@ export default function LeadPipelineClient() {
               data.prospects.find((p) => p.id === urlLeadId) || null;
             if (target) {
               if (target.status === "opt_out") {
-                setActiveTab("all");
+                setWorkbenchFilter("all");
               }
               applySelectedLead(target);
               return;
@@ -245,7 +231,7 @@ export default function LeadPipelineClient() {
           err instanceof Error ? err.message : "Failed to load pipeline";
         console.error("Pipeline fetch error:", message);
         toast({
-          title: "Error Loading Leads",
+          title: "Error Loading CRM",
           description: message,
           variant: "destructive",
         });
@@ -262,20 +248,34 @@ export default function LeadPipelineClient() {
     void fetchPipeline(true);
   }, [fetchPipeline]);
 
+  const metrics = useMemo(
+    () => computeCrmMetrics(prospects, logs),
+    [prospects, logs]
+  );
+
   const selectedLead = useMemo(
     () => prospects.find((p) => p.id === selectedId) || null,
     [prospects, selectedId]
   );
 
-  const filteredProspects = useMemo(() => {
+  const dossierLead = useMemo(
+    () => prospects.find((p) => p.id === dossierLeadId) || null,
+    [prospects, dossierLeadId]
+  );
+
+  const filteredWorkbenchProspects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return prospects.filter((p) => {
-      if (activeTab === "actionable" && !p.analysis.isActionable) return false;
-      if (activeTab === "drafted" && p.status !== "drafted" && p.status !== "pending")
+      if (workbenchFilter === "actionable" && !p.analysis.isActionable)
         return false;
-      if (activeTab === "sent" && p.status !== "sent") return false;
-      if (activeTab === "replied" && p.status !== "replied") return false;
-      if (activeTab === "opt_out" && p.status !== "opt_out") return false;
+      if (
+        workbenchFilter === "drafted" &&
+        p.status !== "drafted" &&
+        p.status !== "pending"
+      )
+        return false;
+      if (workbenchFilter === "sent" && p.status !== "sent") return false;
+      if (workbenchFilter === "replied" && p.status !== "replied") return false;
 
       if (!q) return true;
       const haystack = [
@@ -291,7 +291,15 @@ export default function LeadPipelineClient() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [activeTab, prospects, searchQuery]);
+  }, [prospects, searchQuery, workbenchFilter]);
+
+  const spamLeads = useMemo(
+    () =>
+      prospects.filter(
+        (p) => p.crm.crmStage === "spam" || p.status === "opt_out"
+      ),
+    [prospects]
+  );
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -310,7 +318,7 @@ export default function LeadPipelineClient() {
 
       toast({
         title: "Access Granted",
-        description: "Lead Pipeline unlocked.",
+        description: "RootedAI Lead CRM unlocked.",
       });
       await fetchPipeline(true);
     } catch (err) {
@@ -366,103 +374,127 @@ export default function LeadPipelineClient() {
     }
   };
 
-  const handleSaveCorrections = async (
+  const patchLead = useCallback(
+    async (
+      leadId: string,
+      payload: Record<string, unknown>,
+      successTitle: string
+    ) => {
+      const prevProspects = prospects;
+      setSavingDraft(true);
+      try {
+        const headers = buildAuthHeaders();
+        const res = await fetch(`/api/leads/${leadId}`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify(payload),
+        });
+        const data = (await res.json()) as {
+          error?: string;
+          prospect?: EnrichedProspect;
+        };
+        if (!res.ok || !data.prospect) {
+          throw new Error(data.error || "Failed to update lead");
+        }
+        const saved = data.prospect;
+        setProspects((curr) =>
+          curr.map((p) => (p.id === saved.id ? saved : p))
+        );
+        if (selectedId === saved.id) {
+          setDraftSubject(saved.humanized_subject || "");
+          setDraftBody(saved.humanized_body || "");
+          setCorrectionNotes(saved.analysis.correctionNotes || "");
+        }
+        toast({
+          title: successTitle,
+          description: "Changes saved to Supabase.",
+        });
+      } catch (err) {
+        setProspects(prevProspects);
+        toast({
+          title: "Update Failed",
+          description: err instanceof Error ? err.message : "Could not save",
+          variant: "destructive",
+        });
+      } finally {
+        setSavingDraft(false);
+      }
+    },
+    [buildAuthHeaders, prospects, selectedId, toast]
+  );
+
+  const handleChangeStage = async (leadId: string, nextStage: CrmStage) => {
+    const prev = prospects;
+    setProspects((curr) =>
+      curr.map((p) =>
+        p.id === leadId
+          ? {
+              ...p,
+              analysis: {
+                ...p.analysis,
+                isActionable: nextStage !== "spam",
+              },
+              crm: {
+                ...p.crm,
+                crmStage: nextStage,
+                convertedAt:
+                  nextStage === "converted"
+                    ? p.crm.convertedAt || new Date().toISOString()
+                    : p.crm.convertedAt,
+              },
+            }
+          : p
+      )
+    );
+    try {
+      await patchLead(
+        leadId,
+        { crmStage: nextStage },
+        `Stage: ${CRM_STAGE_META[nextStage].label}`
+      );
+    } catch {
+      setProspects(prev);
+    }
+  };
+
+  const handleChangePriority = async (
+    leadId: string,
+    nextPriority: LeadPriority
+  ) => {
+    setProspects((curr) =>
+      curr.map((p) =>
+        p.id === leadId
+          ? { ...p, analysis: { ...p.analysis, priority: nextPriority } }
+          : p
+      )
+    );
+    await patchLead(
+      leadId,
+      { priority: nextPriority },
+      `Priority: ${nextPriority.toUpperCase()}`
+    );
+  };
+
+  const handleSaveManualWorkbench = async (
     newStatus?: ProspectStatus,
     newPriority?: LeadPriority
   ) => {
     if (!selectedLead) return;
-    const prevProspects = prospects;
-    const targetId = selectedLead.id;
-
-    // Optimistic update so UI responds immediately
-    const optimisticNext = prospects.map((p) => {
-      if (p.id !== targetId) return p;
-      const nextStatus = newStatus ?? p.status;
-      const nextPriority =
-        newPriority ??
-        (newStatus === "opt_out"
-          ? "spam"
-          : p.analysis.priority === "spam" && newStatus
-          ? "medium"
-          : p.analysis.priority);
-      const nextActionable =
-        newStatus === "opt_out"
-          ? false
-          : newStatus
-          ? true
-          : p.analysis.isActionable;
-      return {
-        ...p,
-        status: nextStatus,
+    await patchLead(
+      selectedLead.id,
+      {
+        status: newStatus,
+        priority: newPriority,
         humanized_subject: draftSubject,
         humanized_body: draftBody,
-        analysis: {
-          ...p.analysis,
-          priority: nextPriority,
-          isActionable: nextActionable,
-          correctionNotes,
-        },
-      };
-    });
-    setProspects(optimisticNext);
-    setCounts(computeCounts(optimisticNext));
-
-    setSavingDraft(true);
-    try {
-      const headers = buildAuthHeaders();
-      const res = await fetch(`/api/leads/${targetId}`, {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({
-          status: newStatus,
-          priority: newPriority,
-          humanized_subject: draftSubject,
-          humanized_body: draftBody,
-          correctionNotes,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        prospect?: EnrichedProspect;
-      };
-      if (!res.ok || !data.prospect) {
-        throw new Error(data.error || "Failed to save draft");
-      }
-
-      const saved = data.prospect;
-      setProspects((curr) => {
-        const next = curr.map((p) => (p.id === saved.id ? saved : p));
-        setCounts(computeCounts(next));
-        return next;
-      });
-      if (newStatus === "opt_out" && activeTab === "actionable") {
-        const nextVisible = optimisticNext.find(
-          (p) => p.id !== saved.id && p.analysis.isActionable
-        );
-        if (nextVisible) {
-          applySelectedLead(nextVisible);
-        }
-      }
-
-      toast({
-        title: newPriority
-          ? `Priority Updated: ${newPriority.toUpperCase()}`
-          : newStatus
-          ? `Updated Status: ${newStatus}`
-          : "Draft Saved",
-        description: "Changes persisted to Supabase.",
-      });
-    } catch (err) {
-      setProspects(prevProspects);
-      setCounts(computeCounts(prevProspects));
-      toast({
-        title: "Save Failed",
-        description: err instanceof Error ? err.message : "Could not save",
-        variant: "destructive",
-      });
-    } finally {
-      setSavingDraft(false);
-    }
+        correctionNotes,
+      },
+      newPriority
+        ? `Priority: ${newPriority.toUpperCase()}`
+        : newStatus
+        ? `Updated Status: ${newStatus}`
+        : "Manual Edits Saved"
+    );
   };
 
   const handleRewriteWithCorrections = async () => {
@@ -472,7 +504,7 @@ export default function LeadPipelineClient() {
       toast({
         title: "Add Correction Instructions",
         description:
-          "Describe what you want changed (e.g., tone, pricing, local visit, shorter length), then click Apply Corrections with AI.",
+          "Describe what you want changed, then click Apply Corrections with AI.",
         variant: "destructive",
       });
       return;
@@ -501,15 +533,12 @@ export default function LeadPipelineClient() {
       const updated = data.prospect;
       setDraftSubject(updated.humanized_subject || "");
       setDraftBody(updated.humanized_body || "");
-      setProspects((curr) => {
-        const next = curr.map((p) => (p.id === updated.id ? updated : p));
-        setCounts(computeCounts(next));
-        return next;
-      });
+      setProspects((curr) =>
+        curr.map((p) => (p.id === updated.id ? updated : p))
+      );
       toast({
         title: "Draft Rewritten & Saved",
-        description:
-          "AI updated Subject and Reply Body from your correction instructions. Review and click Approve & Send Now when ready.",
+        description: "Review the updated reply and click Approve & Send Now.",
       });
     } catch (err) {
       toast({
@@ -556,13 +585,9 @@ export default function LeadPipelineClient() {
       }
 
       const updatedProspect = data.prospect;
-      setProspects((prev) => {
-        const next = prev.map((p) =>
-          p.id === updatedProspect.id ? updatedProspect : p
-        );
-        setCounts(computeCounts(next));
-        return next;
-      });
+      setProspects((prev) =>
+        prev.map((p) => (p.id === updatedProspect.id ? updatedProspect : p))
+      );
       setLogs((prev) => [
         {
           id: `local-${Date.now()}`,
@@ -592,21 +617,15 @@ export default function LeadPipelineClient() {
     }
   };
 
-  const handleDeleteLead = async () => {
-    if (!selectedLead) return;
+  const handleDeleteLead = async (targetId: string) => {
     const prevProspects = prospects;
-    const targetId = selectedLead.id;
-
     const remaining = prospects.filter((p) => p.id !== targetId);
     setProspects(remaining);
-    setCounts(computeCounts(remaining));
-    const nextLead =
-      remaining.find((p) =>
-        activeTab === "actionable" ? p.analysis.isActionable : true
-      ) ||
-      remaining[0] ||
-      null;
-    applySelectedLead(nextLead);
+    if (selectedId === targetId) {
+      const nextLead =
+        remaining.find((p) => p.analysis.isActionable) || remaining[0] || null;
+      applySelectedLead(nextLead);
+    }
 
     setSavingDraft(true);
     try {
@@ -625,7 +644,6 @@ export default function LeadPipelineClient() {
       });
     } catch (err) {
       setProspects(prevProspects);
-      setCounts(computeCounts(prevProspects));
       toast({
         title: "Delete Failed",
         description: err instanceof Error ? err.message : "Could not delete",
@@ -636,13 +654,99 @@ export default function LeadPipelineClient() {
     }
   };
 
+  const handleBulkAction = async (
+    leadIds: string[],
+    operation: "mark_spam" | "set_stage" | "delete",
+    crmStage?: CrmStage
+  ) => {
+    try {
+      const headers = buildAuthHeaders();
+      const res = await fetch("/api/leads/bulk", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ leadIds, operation, crmStage }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        affectedCount?: number;
+      };
+      if (!res.ok) throw new Error(data.error || "Bulk action failed");
+
+      toast({
+        title: "Bulk Action Complete",
+        description: `Updated ${data.affectedCount || leadIds.length} lead(s).`,
+      });
+      await fetchPipeline(false);
+    } catch (err) {
+      toast({
+        title: "Bulk Action Failed",
+        description: err instanceof Error ? err.message : "Request failed",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleCreateLead = async (payload: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    companyName: string;
+    phone: string;
+    requirement: string;
+    dealValue: number;
+    currency: DealCurrency;
+    crmStage: CrmStage;
+    priority: LeadPriority;
+    leadSource: string;
+  }) => {
+    const headers = buildAuthHeaders();
+    const res = await fetch("/api/leads", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as {
+      error?: string;
+      prospect?: EnrichedProspect;
+    };
+    if (!res.ok || !data.prospect) {
+      toast({
+        title: "Create Lead Failed",
+        description: data.error || "Could not create lead",
+        variant: "destructive",
+      });
+      throw new Error(data.error || "Failed to create lead");
+    }
+    setProspects((curr) => [
+      data.prospect!,
+      ...curr.filter((p) => p.id !== data.prospect!.id),
+    ]);
+    toast({
+      title: "Lead Created",
+      description: `${data.prospect.first_name} added to CRM.`,
+    });
+  };
+
+  const openDossier = (lead: EnrichedProspect) => {
+    setDossierLeadId(lead.id);
+    setIsDossierOpen(true);
+  };
+
+  const openInWorkbench = (lead: EnrichedProspect) => {
+    applySelectedLead(lead);
+    if (!lead.analysis.isActionable) {
+      setWorkbenchFilter("all");
+    }
+    setActiveCrmTab("workbench");
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#FAF7F4] pt-28 px-4 flex items-center justify-center">
         <div className="flex items-center gap-3 rounded-2xl border-2 border-[#240747] bg-[#F9EFE9] px-6 py-4 shadow-[4px_4px_0_#240747]">
           <Loader2 className="h-5 w-5 animate-spin text-[#F6851B]" />
           <span className="font-display text-sm font-bold uppercase tracking-wider text-[#240747]">
-            Loading Lead Pipeline...
+            Loading RootedAI Lead CRM...
           </span>
         </div>
       </div>
@@ -659,7 +763,7 @@ export default function LeadPipelineClient() {
             </div>
             <div>
               <h1 className="font-display text-xl font-black uppercase text-[#240747]">
-                Lead Pipeline Access
+                Lead CRM Access
               </h1>
               <p className="text-xs font-medium text-[#5C5266]">
                 Sign in with your RootedAI admin credentials
@@ -697,7 +801,7 @@ export default function LeadPipelineClient() {
               disabled={authSubmitting}
               className="w-full rounded-xl border-2 border-[#240747] bg-[#F6851B] px-4 py-3 font-display text-sm font-black uppercase tracking-wider text-[#1E1926] shadow-[3px_3px_0_#240747] transition hover:translate-y-[-1px] disabled:opacity-60"
             >
-              {authSubmitting ? "Verifying..." : "Unlock Lead Pipeline"}
+              {authSubmitting ? "Verifying..." : "Unlock Lead CRM"}
             </button>
           </form>
         </div>
@@ -705,9 +809,43 @@ export default function LeadPipelineClient() {
     );
   }
 
+  const crmTabs: Array<{
+    id: CrmTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }> = [
+    { id: "overview", label: "Overview & Stats", icon: BarChart3 },
+    {
+      id: "board",
+      label: "Pipeline Board",
+      icon: KanbanSquare,
+      badge: metrics.activeLeads,
+    },
+    {
+      id: "table",
+      label: "Leads Table",
+      icon: Table2,
+      badge: metrics.totalStored,
+    },
+    { id: "workbench", label: "Email Workbench", icon: Mail },
+    {
+      id: "converted",
+      label: "Converted & Won",
+      icon: Award,
+      badge: metrics.convertedCount,
+    },
+    {
+      id: "logs",
+      label: "Logs & Spam",
+      icon: ShieldAlert,
+      badge: logs.length + spamLeads.length,
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-[#FAF7F4] pt-24 pb-16 px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-[1400px] space-y-6">
+      <div className="mx-auto max-w-[1440px] space-y-6">
         {/* Top Command Header */}
         <div className="rounded-2xl border-2 border-[#240747] bg-[#240747] p-6 text-[#F9EFE9] shadow-[6px_6px_0_#F6851B]">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -728,14 +866,22 @@ export default function LeadPipelineClient() {
                 </span>
               </div>
               <h1 className="font-display text-2xl sm:text-3xl font-black tracking-tight">
-                RootedAI Lead Pipeline Dashboard
+                RootedAI Lead Pipeline CRM
               </h1>
               <p className="mt-1 text-sm text-[#F0DCC8]/85">
-                Analyze prospect requirements, review or correct AI-prepared reply drafts, and send approved responses via Gmail.
+                Track enquiries, pipeline stages, conversion metrics, follow-ups, and AI-assisted Gmail outreach in one workspace.
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIsAddLeadOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#F9EFE9]/40 bg-[#F9EFE9] px-3.5 py-2.5 text-xs font-black uppercase tracking-wider text-[#240747] hover:bg-[#F0DCC8]"
+              >
+                <Plus className="h-4 w-4" />
+                Add Lead
+              </button>
               <button
                 type="button"
                 onClick={() => void handleSync(false)}
@@ -747,7 +893,7 @@ export default function LeadPipelineClient() {
                 ) : (
                   <RefreshCw className="h-4 w-4" />
                 )}
-                Sync &amp; Analyze Leads
+                Sync &amp; Analyze
               </button>
               <button
                 type="button"
@@ -760,396 +906,502 @@ export default function LeadPipelineClient() {
                 ) : (
                   <Mail className="h-4 w-4" />
                 )}
-                Send Approval Digest to Ganesh
+                Send Digest
               </button>
             </div>
           </div>
         </div>
 
-        {/* KPI Cards */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            { label: "Total Stored", value: counts.total, bg: "bg-[#F9EFE9]" },
-            {
-              label: "High Priority",
-              value: counts.highPriority,
-              bg: "bg-[#F5E6C8]",
-            },
-            {
-              label: "Awaiting Approval",
-              value: counts.drafted + counts.pending + counts.queued,
-              bg: "bg-[#FFFFFF]",
-            },
-            { label: "Sent", value: counts.sent, bg: "bg-emerald-50" },
-            { label: "Replied", value: counts.replied, bg: "bg-purple-50" },
-            {
-              label: "Filtered Spam/Test",
-              value: counts.optOut,
-              bg: "bg-[#F0DCC8]",
-            },
-          ].map((stat) => (
-            <div
-              key={stat.label}
-              className={`rounded-xl border-2 border-[#240747] ${stat.bg} p-4 shadow-[3px_3px_0_#240747]`}
-            >
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#5C5266]">
-                {stat.label}
-              </div>
-              <div className="mt-1 font-display text-2xl font-black text-[#240747]">
-                {stat.value}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Filter & Search Bar */}
-        <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-4 shadow-[4px_4px_0_#240747] md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                { id: "actionable", label: "Actionable Leads" },
-                { id: "drafted", label: "Awaiting Approval" },
-                { id: "sent", label: "Sent" },
-                { id: "replied", label: "Replied" },
-                { id: "opt_out", label: "Spam / Opt-Out" },
-                { id: "all", label: "All Records" },
-                { id: "logs", label: `Outreach Logs (${logs.length})` },
-              ] as Array<{ id: FilterTab; label: string }>
-            ).map((tab) => (
+        {/* CRM Primary Navigation Tabs */}
+        <div className="flex flex-wrap gap-2 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-2.5 shadow-[4px_4px_0_#240747]">
+          {crmTabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeCrmTab === tab.id;
+            return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`rounded-lg border-2 px-3 py-1.5 text-xs font-bold transition ${
-                  activeTab === tab.id
-                    ? "border-[#240747] bg-[#240747] text-[#F9EFE9]"
-                    : "border-[#240747]/20 bg-[#FAF7F4] text-[#240747] hover:border-[#240747]"
+                onClick={() => setActiveCrmTab(tab.id)}
+                className={`inline-flex items-center gap-2 rounded-xl border-2 px-3.5 py-2 text-xs font-black uppercase tracking-wider transition ${
+                  isActive
+                    ? "border-[#240747] bg-[#240747] text-[#F9EFE9] shadow-[2px_2px_0_#F6851B]"
+                    : "border-transparent bg-[#FAF7F4] text-[#240747] hover:border-[#240747]/40 hover:bg-[#F9EFE9]"
                 }`}
               >
-                {tab.label}
+                <Icon className="h-4 w-4" />
+                <span>{tab.label}</span>
+                {tab.badge !== undefined && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                      isActive
+                        ? "bg-[#F6851B] text-[#1E1926]"
+                        : "bg-[#F0DCC8] text-[#240747]"
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
               </button>
-            ))}
-          </div>
-
-          <div className="relative w-full md:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5C5266]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search lead, company, defect..."
-              className="w-full rounded-xl border-2 border-[#240747] bg-[#FAF7F4] py-2 pl-9 pr-3 text-sm font-medium text-[#1E1926] focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
-            />
-          </div>
+            );
+          })}
         </div>
 
-        {/* Outreach Audit Log View */}
-        {activeTab === "logs" ? (
-          <div className="rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-6 shadow-[5px_5px_0_#240747]">
-            <h2 className="font-display text-lg font-black text-[#240747] mb-4">
-              Outreach Audit Log (outreach_logs)
-            </h2>
-            {logs.length === 0 ? (
-              <p className="text-sm text-[#5C5266]">
-                No prospect emails have been sent yet. Approve a draft to send via{" "}
-                <code>rootedaiofficial@gmail.com</code>.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b-2 border-[#240747] text-xs uppercase tracking-wider text-[#5C5266]">
-                      <th className="py-2 pr-4">Timestamp (IST)</th>
-                      <th className="py-2 pr-4">Sender</th>
-                      <th className="py-2 pr-4">Recipient</th>
-                      <th className="py-2 pr-4">Subject</th>
-                      <th className="py-2 pr-4">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#240747]/15">
-                    {logs.map((log) => (
-                      <tr key={log.id}>
-                        <td className="py-3 pr-4 whitespace-nowrap text-xs text-[#5C5266]">
-                          {formatIstDate(log.created_at)}
-                        </td>
-                        <td className="py-3 pr-4 text-xs font-semibold">
-                          {log.sender_email}
-                        </td>
-                        <td className="py-3 pr-4 font-semibold text-[#240747]">
-                          {log.recipient_email}
-                        </td>
-                        <td className="py-3 pr-4">{log.subject || "—"}</td>
-                        <td className="py-3 pr-4">
-                          <span
-                            className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                              log.status === "sent"
-                                ? "border-emerald-500 bg-emerald-100 text-emerald-900"
-                                : "border-red-400 bg-red-100 text-red-800"
-                            }`}
-                          >
-                            {log.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        ) : (
-          /* Master-Detail Pipeline Workspace */
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Lead List */}
-            <div className="lg:col-span-5 space-y-3">
-              {filteredProspects.length === 0 ? (
-                <div className="rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-8 text-center shadow-[4px_4px_0_#240747]">
-                  <Filter className="mx-auto h-8 w-8 text-[#5C5266] mb-2" />
-                  <p className="font-display font-bold text-[#240747]">
-                    No leads match this filter
-                  </p>
-                  <p className="text-xs text-[#5C5266] mt-1">
-                    Try switching tabs or clicking &ldquo;Sync &amp; Analyze Leads&rdquo;.
-                  </p>
-                </div>
-              ) : (
-                filteredProspects.map((lead) => {
-                  const active = lead.id === selectedLead?.id;
-                  return (
-                    <button
-                      key={lead.id}
-                      type="button"
-                      onClick={() => applySelectedLead(lead)}
-                      className={`w-full text-left rounded-2xl border-2 p-4 transition ${
-                        active
-                          ? "border-[#240747] bg-[#F9EFE9] shadow-[5px_5px_0_#F6851B]"
-                          : "border-[#240747]/80 bg-[#FFFFFF] shadow-[3px_3px_0_#240747] hover:bg-[#FAF7F4]"
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                            PRIORITY_STYLES[lead.analysis.priority] ||
-                            PRIORITY_STYLES.low
-                          }`}
-                        >
-                          {lead.analysis.priority} · {lead.analysis.category}
-                        </span>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                            STATUS_STYLES[lead.status]
-                          }`}
-                        >
-                          {lead.status}
-                        </span>
-                      </div>
+        {/* Tab Views */}
+        {activeCrmTab === "overview" && (
+          <CrmOverviewTab
+            metrics={metrics}
+            onSelectLead={openDossier}
+            onJumpToTab={(t) => setActiveCrmTab(t)}
+          />
+        )}
 
-                      <div className="font-display text-base font-black text-[#240747]">
-                        {getDisplayName(lead)}
-                        {lead.company_name ? (
-                          <span className="font-sans text-sm font-semibold text-[#5C5266]">
-                            {" "}
-                            · {lead.company_name}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="text-xs font-medium text-[#5C5266] mt-0.5">
-                        {lead.email} &middot; {formatIstDate(lead.created_at)}
-                      </div>
-                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[#1E1926]/85">
-                        {lead.analysis.requirementSummary}
-                      </p>
-                    </button>
-                  );
-                })
+        {activeCrmTab === "board" && (
+          <CrmKanbanTab
+            prospects={prospects}
+            onSelectLead={openDossier}
+            onChangeStage={handleChangeStage}
+            onOpenWorkbench={openInWorkbench}
+          />
+        )}
+
+        {activeCrmTab === "table" && (
+          <CrmTableTab
+            prospects={prospects}
+            onSelectLead={openDossier}
+            onOpenWorkbench={openInWorkbench}
+            onOpenAddLead={() => setIsAddLeadOpen(true)}
+            onChangeStage={handleChangeStage}
+            onChangePriority={handleChangePriority}
+            onDeleteLead={handleDeleteLead}
+            onBulkAction={handleBulkAction}
+          />
+        )}
+
+        {activeCrmTab === "converted" && (
+          <CrmConvertedTab
+            prospects={prospects}
+            metrics={metrics}
+            onSelectLead={openDossier}
+          />
+        )}
+
+        {activeCrmTab === "logs" && (
+          <div className="space-y-6">
+            {/* Outreach Logs */}
+            <div className="rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-6 shadow-[5px_5px_0_#240747]">
+              <h2 className="font-display text-lg font-black text-[#240747] mb-4">
+                Outreach Email Audit Log ({logs.length})
+              </h2>
+              {logs.length === 0 ? (
+                <p className="text-sm text-[#5C5266]">
+                  No prospect emails have been sent yet. Approve a draft in Email Workbench to send via{" "}
+                  <code>rootedaiofficial@gmail.com</code>.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b-2 border-[#240747] text-xs uppercase tracking-wider text-[#5C5266]">
+                        <th className="py-2 pr-4">Timestamp (IST)</th>
+                        <th className="py-2 pr-4">Sender</th>
+                        <th className="py-2 pr-4">Recipient</th>
+                        <th className="py-2 pr-4">Subject</th>
+                        <th className="py-2 pr-4">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#240747]/15">
+                      {logs.map((log) => (
+                        <tr key={log.id}>
+                          <td className="py-3 pr-4 whitespace-nowrap text-xs text-[#5C5266]">
+                            {formatIstDate(log.created_at)}
+                          </td>
+                          <td className="py-3 pr-4 text-xs font-semibold">
+                            {log.sender_email}
+                          </td>
+                          <td className="py-3 pr-4 font-semibold text-[#240747]">
+                            {log.recipient_email}
+                          </td>
+                          <td className="py-3 pr-4">{log.subject || "—"}</td>
+                          <td className="py-3 pr-4">
+                            <span
+                              className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                                log.status === "sent"
+                                  ? "border-emerald-500 bg-emerald-100 text-emerald-900"
+                                  : "border-red-400 bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {log.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
 
-            {/* Lead Detail & Draft Approval Panel */}
-            <div className="lg:col-span-7">
-              {!selectedLead ? (
-                <div className="rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-10 text-center shadow-[4px_4px_0_#240747]">
-                  <Sparkles className="mx-auto h-8 w-8 text-[#F6851B] mb-2" />
-                  <p className="font-display font-bold text-[#240747]">
-                    Select a lead to view analysis &amp; reply draft
-                  </p>
-                </div>
+            {/* Spam / Opt-Out Quarantine */}
+            <div className="rounded-2xl border-2 border-[#240747] bg-[#F9EFE9] p-6 shadow-[5px_5px_0_#240747]">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="font-display text-lg font-black text-[#240747]">
+                  Spam &amp; Opt-Out Quarantine ({spamLeads.length})
+                </h2>
+                {spamLeads.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleBulkAction(
+                        spamLeads.map((s) => s.id),
+                        "delete"
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-500 bg-red-600 px-3 py-1.5 text-xs font-bold text-white"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete All Spam ({spamLeads.length})
+                  </button>
+                )}
+              </div>
+              {spamLeads.length === 0 ? (
+                <p className="text-sm text-[#5C5266]">
+                  No spam or opt-out records.
+                </p>
               ) : (
-                <div className="sticky top-24 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-6 shadow-[6px_6px_0_#240747] space-y-5">
-                  {/* Lead Header */}
-                  <div className="flex flex-col gap-3 border-b-2 border-[#240747]/15 pb-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                        <select
-                          aria-label="Lead priority"
-                          value={selectedLead.analysis.priority}
-                          onChange={(e) =>
-                            void handleSaveCorrections(
-                              undefined,
-                              e.target.value as LeadPriority
-                            )
+                <div className="space-y-2">
+                  {spamLeads.map((lead) => (
+                    <div
+                      key={lead.id}
+                      className="flex flex-col gap-2 rounded-xl border border-[#240747]/30 bg-[#FFFFFF] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div>
+                        <div className="font-bold text-sm text-[#240747]">
+                          {getDisplayName(lead)} ({lead.email})
+                        </div>
+                        <div className="text-xs text-[#5C5266]">
+                          {lead.analysis.category} &middot;{" "}
+                          {lead.analysis.requirementSummary}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleChangeStage(lead.id, "new_lead")
                           }
+                          className="rounded-lg border border-[#240747] bg-[#F9EFE9] px-3 py-1.5 text-xs font-bold text-[#240747]"
+                        >
+                          Restore Lead
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteLead(lead.id)}
+                          className="rounded-lg border border-red-400 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeCrmTab === "workbench" && (
+          <div className="space-y-4">
+            {/* Workbench Filter & Search */}
+            <div className="flex flex-col gap-3 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-4 shadow-[4px_4px_0_#240747] md:flex-row md:items-center md:justify-between">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "actionable", label: "Actionable Leads" },
+                    { id: "drafted", label: "Awaiting Approval" },
+                    { id: "sent", label: "Sent" },
+                    { id: "replied", label: "Replied" },
+                    { id: "all", label: "All Records" },
+                  ] as Array<{ id: WorkbenchFilter; label: string }>
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setWorkbenchFilter(tab.id)}
+                    className={`rounded-lg border-2 px-3 py-1.5 text-xs font-bold transition ${
+                      workbenchFilter === tab.id
+                        ? "border-[#240747] bg-[#240747] text-[#F9EFE9]"
+                        : "border-[#240747]/20 bg-[#FAF7F4] text-[#240747] hover:border-[#240747]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full md:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5C5266]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search lead, company, defect..."
+                  className="w-full rounded-xl border-2 border-[#240747] bg-[#FAF7F4] py-2 pl-9 pr-3 text-sm font-medium text-[#1E1926] focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
+                />
+              </div>
+            </div>
+
+            {/* Master-Detail Email Workbench */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {/* Lead List */}
+              <div className="lg:col-span-5 space-y-3">
+                {filteredWorkbenchProspects.length === 0 ? (
+                  <div className="rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-8 text-center shadow-[4px_4px_0_#240747]">
+                    <Filter className="mx-auto h-8 w-8 text-[#5C5266] mb-2" />
+                    <p className="font-display font-bold text-[#240747]">
+                      No leads match this filter
+                    </p>
+                  </div>
+                ) : (
+                  filteredWorkbenchProspects.map((lead) => {
+                    const active = lead.id === selectedLead?.id;
+                    const stageMeta = CRM_STAGE_META[lead.crm.crmStage];
+                    return (
+                      <button
+                        key={lead.id}
+                        type="button"
+                        onClick={() => applySelectedLead(lead)}
+                        className={`w-full text-left rounded-2xl border-2 p-4 transition ${
+                          active
+                            ? "border-[#240747] bg-[#F9EFE9] shadow-[5px_5px_0_#F6851B]"
+                            : "border-[#240747]/80 bg-[#FFFFFF] shadow-[3px_3px_0_#240747] hover:bg-[#FAF7F4]"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                              PRIORITY_STYLES[lead.analysis.priority] ||
+                              PRIORITY_STYLES.low
+                            }`}
+                          >
+                            {lead.analysis.priority} · {lead.analysis.category}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${stageMeta.badgeClass}`}
+                          >
+                            {stageMeta.shortLabel}
+                          </span>
+                        </div>
+
+                        <div className="font-display text-base font-black text-[#240747]">
+                          {getDisplayName(lead)}
+                          {lead.company_name ? (
+                            <span className="font-sans text-sm font-semibold text-[#5C5266]">
+                              {" "}
+                              · {lead.company_name}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-xs font-medium text-[#5C5266] mt-0.5">
+                          {lead.email} &middot;{" "}
+                          {lead.analysis.ageLabel ||
+                            formatIstDate(lead.created_at)}
+                        </div>
+                        <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[#1E1926]/85">
+                          {lead.analysis.requirementSummary}
+                        </p>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Draft Approval & CRM Actions */}
+              <div className="lg:col-span-7">
+                {!selectedLead ? (
+                  <div className="rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-10 text-center shadow-[4px_4px_0_#240747]">
+                    <Sparkles className="mx-auto h-8 w-8 text-[#F6851B] mb-2" />
+                    <p className="font-display font-bold text-[#240747]">
+                      Select a lead to view analysis &amp; reply draft
+                    </p>
+                  </div>
+                ) : (
+                  <div className="sticky top-24 rounded-2xl border-2 border-[#240747] bg-[#FFFFFF] p-6 shadow-[6px_6px_0_#240747] space-y-5">
+                    <div className="flex flex-col gap-3 border-b-2 border-[#240747]/15 pb-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                          <select
+                            aria-label="Lead priority"
+                            value={selectedLead.analysis.priority}
+                            onChange={(e) =>
+                              void handleSaveManualWorkbench(
+                                undefined,
+                                e.target.value as LeadPriority
+                              )
+                            }
+                            disabled={savingDraft}
+                            className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-black uppercase ${
+                              PRIORITY_STYLES[selectedLead.analysis.priority]
+                            }`}
+                          >
+                            <option value="high">HIGH PRIORITY</option>
+                            <option value="medium">MEDIUM PRIORITY</option>
+                            <option value="low">LOW PRIORITY</option>
+                            <option value="spam">SPAM</option>
+                          </select>
+
+                          <select
+                            aria-label="CRM stage"
+                            value={selectedLead.crm.crmStage}
+                            onChange={(e) =>
+                              void handleChangeStage(
+                                selectedLead.id,
+                                e.target.value as CrmStage
+                              )
+                            }
+                            disabled={savingDraft}
+                            className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                              CRM_STAGE_META[selectedLead.crm.crmStage]
+                                .badgeClass
+                            }`}
+                          >
+                            {CRM_STAGES.map((st) => (
+                              <option key={st} value={st}>
+                                {CRM_STAGE_META[st].label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              STATUS_STYLES[selectedLead.status]
+                            }`}
+                          >
+                            {selectedLead.status}
+                          </span>
+                        </div>
+                        <h2 className="font-display text-2xl font-black text-[#240747]">
+                          {getDisplayName(selectedLead)}
+                        </h2>
+                        <p className="text-sm font-semibold text-[#5C5266]">
+                          {selectedLead.company_name ||
+                            "Independent / No Company"}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openDossier(selectedLead)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#240747] bg-[#F9EFE9] px-3 py-1.5 text-xs font-bold text-[#240747] hover:bg-[#F0DCC8]"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-[#F6851B]" />
+                          CRM Dossier
+                        </button>
+                        {selectedLead.status !== "replied" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleSaveManualWorkbench("replied")
+                            }
+                            disabled={savingDraft}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#240747] bg-purple-50 px-3 py-1.5 text-xs font-bold text-purple-900 hover:bg-purple-100"
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            Mark Replied
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteLead(selectedLead.id)}
                           disabled={savingDraft}
-                          className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-black uppercase focus:outline-none ${
-                            PRIORITY_STYLES[selectedLead.analysis.priority]
-                          }`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-400 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100"
                         >
-                          <option value="high">HIGH PRIORITY</option>
-                          <option value="medium">MEDIUM PRIORITY</option>
-                          <option value="low">LOW PRIORITY</option>
-                          <option value="spam">SPAM</option>
-                        </select>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                            STATUS_STYLES[selectedLead.status]
-                          }`}
-                        >
-                          {selectedLead.status}
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Contact Metadata */}
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
+                      <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
+                        <Mail className="h-4 w-4 text-[#F6851B]" />
+                        <span className="font-semibold text-[#1E1926] break-all">
+                          {selectedLead.email}
                         </span>
                       </div>
-                      <h2 className="font-display text-2xl font-black text-[#240747]">
-                        {getDisplayName(selectedLead)}
-                      </h2>
-                      <p className="text-sm font-semibold text-[#5C5266]">
-                        {selectedLead.company_name || "Independent / No Company"}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {selectedLead.status !== "replied" && (
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveCorrections("replied")}
-                          disabled={savingDraft}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#240747] bg-purple-50 px-3 py-1.5 text-xs font-bold text-purple-900 hover:bg-purple-100"
-                        >
-                          <MessageSquare className="h-3.5 w-3.5" />
-                          Mark Replied
-                        </button>
-                      )}
-                      {selectedLead.status !== "opt_out" ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveCorrections("opt_out")}
-                          disabled={savingDraft}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#240747]/40 bg-stone-100 px-3 py-1.5 text-xs font-bold text-stone-700 hover:bg-stone-200"
-                        >
-                          <ShieldAlert className="h-3.5 w-3.5" />
-                          Mark Spam / Skip
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveCorrections("drafted")}
-                          disabled={savingDraft}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#240747] bg-[#F9EFE9] px-3 py-1.5 text-xs font-bold text-[#240747]"
-                        >
-                          Restore to Drafts
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteLead()}
-                        disabled={savingDraft}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-400 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Contact Metadata */}
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
-                    <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
-                      <Mail className="h-4 w-4 text-[#F6851B]" />
-                      <span className="font-semibold text-[#1E1926] break-all">
-                        {selectedLead.email}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
-                      <Phone className="h-4 w-4 text-[#F6851B]" />
-                      <span className="font-semibold text-[#1E1926]">
-                        {selectedLead.analysis.phone || "No phone provided"}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
-                      <Clock className="h-4 w-4 text-[#240747]" />
-                      <span>
-                        Received:{" "}
-                        <strong>
-                          {selectedLead.analysis.ageLabel ||
-                            formatIstDate(selectedLead.created_at)}
-                        </strong>
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-                      <span>
-                        Sent:{" "}
-                        <strong>
-                          {selectedLead.sent_at
-                            ? formatIstDate(selectedLead.sent_at)
-                            : "Not sent yet"}
-                        </strong>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Requirement Analysis */}
-                  <div className="rounded-xl border-2 border-[#240747] bg-[#F9EFE9] p-4 space-y-2">
-                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#240747]">
-                      <Sparkles className="h-4 w-4 text-[#F6851B]" />
-                      AI Prospect &amp; Requirement Analysis
-                    </div>
-                    <p className="text-sm font-semibold text-[#1E1926]">
-                      {selectedLead.analysis.requirementSummary}
-                    </p>
-                    <p className="text-xs text-[#5C5266]">
-                      <strong>Recommended Next Step:</strong>{" "}
-                      {selectedLead.analysis.recommendedAction}
-                    </p>
-                    {selectedLead.analysis.relevantUrl && (
-                      <p className="text-xs text-[#240747]">
-                        <strong>Attached Service Link:</strong>{" "}
-                        <a
-                          href={selectedLead.analysis.relevantUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-bold underline hover:text-[#F6851B]"
-                        >
-                          {selectedLead.analysis.relevantUrl}
-                        </a>
-                      </p>
-                    )}
-                    {selectedLead.pain_point && (
-                      <details className="pt-1">
-                        <summary className="cursor-pointer text-xs font-bold text-[#240747] underline">
-                          View Raw Inquiry / Submission Text
-                        </summary>
-                        <pre className="mt-2 whitespace-pre-wrap rounded-lg border border-[#240747]/20 bg-[#FFFFFF] p-3 font-sans text-xs text-[#1E1926]">
-                          {selectedLead.pain_point}
-                        </pre>
-                      </details>
-                    )}
-                  </div>
-
-                  {/* Draft & Corrections Editor */}
-                  {!selectedLead.analysis.isActionable &&
-                  selectedLead.status === "opt_out" ? (
-                    <div className="flex items-start gap-3 rounded-xl border border-amber-400 bg-amber-50 p-4 text-xs text-amber-950">
-                      <ShieldAlert className="h-5 w-5 shrink-0 text-amber-700" />
-                      <div>
-                        <strong>Filtered Entry:</strong> Classified as{" "}
-                        {selectedLead.analysis.category}. Click &ldquo;Restore to
-                        Drafts&rdquo; above if you want to compose a manual reply.
+                      <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
+                        <Phone className="h-4 w-4 text-[#F6851B]" />
+                        <span className="font-semibold text-[#1E1926]">
+                          {selectedLead.analysis.phone || "No phone provided"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
+                        <Clock className="h-4 w-4 text-[#240747]" />
+                        <span>
+                          Received:{" "}
+                          <strong>
+                            {selectedLead.analysis.ageLabel ||
+                              formatIstDate(selectedLead.created_at)}
+                          </strong>
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                        <span>
+                          Sent:{" "}
+                          <strong>
+                            {selectedLead.sent_at
+                              ? formatIstDate(selectedLead.sent_at)
+                              : "Not sent yet"}
+                          </strong>
+                        </span>
                       </div>
                     </div>
-                  ) : (
+
+                    {/* Requirement Analysis */}
+                    <div className="rounded-xl border-2 border-[#240747] bg-[#F9EFE9] p-4 space-y-2">
+                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#240747]">
+                        <Sparkles className="h-4 w-4 text-[#F6851B]" />
+                        AI Prospect &amp; Requirement Analysis
+                      </div>
+                      <p className="text-sm font-semibold text-[#1E1926]">
+                        {selectedLead.analysis.requirementSummary}
+                      </p>
+                      <p className="text-xs text-[#5C5266]">
+                        <strong>Recommended Next Step:</strong>{" "}
+                        {selectedLead.analysis.recommendedAction}
+                      </p>
+                      {selectedLead.analysis.relevantUrl && (
+                        <p className="text-xs text-[#240747]">
+                          <strong>Attached Service Link:</strong>{" "}
+                          <a
+                            href={selectedLead.analysis.relevantUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-bold underline hover:text-[#F6851B]"
+                          >
+                            {selectedLead.analysis.relevantUrl}
+                          </a>
+                        </p>
+                      )}
+                      {selectedLead.pain_point && (
+                        <details className="pt-1">
+                          <summary className="cursor-pointer text-xs font-bold text-[#240747] underline">
+                            View Raw Inquiry / Submission Text
+                          </summary>
+                          <pre className="mt-2 whitespace-pre-wrap rounded-lg border border-[#240747]/20 bg-[#FFFFFF] p-3 font-sans text-xs text-[#1E1926]">
+                            {selectedLead.pain_point}
+                          </pre>
+                        </details>
+                      )}
+                    </div>
+
+                    {/* Draft & AI Corrections Editor */}
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <label className="text-xs font-black uppercase tracking-wider text-[#240747]">
-                          Reply Draft (From rootedaiofficial@gmail.com)
+                          Reply Draft (From rootedaiofficial@gmail.com + Calendly CTA)
                         </label>
                         {selectedLead.status === "sent" && (
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
@@ -1177,7 +1429,7 @@ export default function LeadPipelineClient() {
                           Reply Body (Edit / Correct directly before sending)
                         </label>
                         <textarea
-                          rows={11}
+                          rows={10}
                           value={draftBody}
                           onChange={(e) => setDraftBody(e.target.value)}
                           placeholder="Write or refine the reply to this prospect..."
@@ -1196,9 +1448,6 @@ export default function LeadPipelineClient() {
                           placeholder="e.g., Make it shorter, mention Coimbatore visit, ask for sample gear images..."
                           className="w-full rounded-xl border border-[#240747]/40 bg-[#FFFFFF] px-3 py-2 text-xs text-[#1E1926] focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
                         />
-                        <p className="mt-1 text-[11px] text-[#5C5266]">
-                          Edit Subject/Body directly and click <strong>Save Manual Edits</strong>, or type instructions above and click <strong>Apply Corrections with AI</strong>.
-                        </p>
                       </div>
 
                       {selectedLead.status === "failed" && (
@@ -1212,7 +1461,9 @@ export default function LeadPipelineClient() {
                         <button
                           type="button"
                           onClick={() => void handleRewriteWithCorrections()}
-                          disabled={rewritingDraft || savingDraft || sendingEmail}
+                          disabled={
+                            rewritingDraft || savingDraft || sendingEmail
+                          }
                           className="inline-flex items-center gap-2 rounded-xl border-2 border-[#240747] bg-[#F9EFE9] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-[#240747] shadow-[3px_3px_0_#240747] transition hover:bg-[#F0DCC8] disabled:opacity-60"
                         >
                           {rewritingDraft ? (
@@ -1225,8 +1476,10 @@ export default function LeadPipelineClient() {
 
                         <button
                           type="button"
-                          onClick={() => void handleSaveCorrections()}
-                          disabled={savingDraft || rewritingDraft || sendingEmail}
+                          onClick={() => void handleSaveManualWorkbench()}
+                          disabled={
+                            savingDraft || rewritingDraft || sendingEmail
+                          }
                           className="inline-flex items-center gap-2 rounded-xl border-2 border-[#240747] bg-[#FFFFFF] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#240747] shadow-[3px_3px_0_#240747] transition hover:bg-[#F9EFE9] disabled:opacity-60"
                         >
                           {savingDraft ? (
@@ -1240,7 +1493,9 @@ export default function LeadPipelineClient() {
                         <button
                           type="button"
                           onClick={() => void handleApproveAndSend()}
-                          disabled={sendingEmail || savingDraft || rewritingDraft}
+                          disabled={
+                            sendingEmail || savingDraft || rewritingDraft
+                          }
                           className="inline-flex items-center gap-2 rounded-xl border-2 border-[#240747] bg-[#F6851B] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-[#1E1926] shadow-[3px_3px_0_#240747] transition hover:translate-y-[-1px] disabled:opacity-60"
                         >
                           {sendingEmail ? (
@@ -1254,13 +1509,31 @@ export default function LeadPipelineClient() {
                         </button>
                       </div>
                     </div>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
       </div>
+
+      {/* Shared CRM Dossier Modal & Add Lead Modal */}
+      <CrmDossierDrawer
+        lead={dossierLead}
+        open={isDossierOpen}
+        onOpenChange={setIsDossierOpen}
+        onSaveCrm={async (leadId, payload) => {
+          await patchLead(leadId, payload, "CRM Details Saved");
+        }}
+        onOpenWorkbench={openInWorkbench}
+        onDeleteLead={handleDeleteLead}
+      />
+
+      <AddLeadDialog
+        open={isAddLeadOpen}
+        onOpenChange={setIsAddLeadOpen}
+        onCreateLead={handleCreateLead}
+      />
     </div>
   );
 }

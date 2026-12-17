@@ -2,6 +2,10 @@ import crypto from "node:crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { sendGmail } from "@/lib/email/gmail";
+import {
+  deriveDefaultCrmData,
+  type LeadCrmData,
+} from "@/lib/leads/crm";
 
 export const PROSPECT_STATUSES = [
   "pending",
@@ -65,6 +69,7 @@ export interface ProspectRow {
 export interface EnrichedProspect extends ProspectRow {
   analysis: LeadAnalysis;
   tools: string[];
+  crm: LeadCrmData;
 }
 
 export interface OutreachLogRow {
@@ -212,10 +217,10 @@ export function verifyLeadActionToken(
 export function extractToolsAndAnalysis(
   raw: unknown,
   fallbackAnalyzedAt: string
-): { tools: string[]; analysis: LeadAnalysis | null } {
+): { tools: string[]; analysis: LeadAnalysis | null; crm: LeadCrmData | null } {
   if (Array.isArray(raw)) {
     const tools = raw.filter((item): item is string => typeof item === "string");
-    return { tools, analysis: null };
+    return { tools, analysis: null, crm: null };
   }
 
   if (raw && typeof raw === "object") {
@@ -230,19 +235,31 @@ export function extractToolsAndAnalysis(
     if (analysis && !analysis.analyzedAt) {
       analysis.analyzedAt = fallbackAnalyzedAt;
     }
-    return { tools, analysis };
+    const crm =
+      obj.crm && typeof obj.crm === "object"
+        ? ({
+            ...deriveDefaultCrmData("drafted", true, analysis?.source),
+            ...(obj.crm as Partial<LeadCrmData>),
+            activities: Array.isArray((obj.crm as Partial<LeadCrmData>).activities)
+              ? (obj.crm as Partial<LeadCrmData>).activities!
+              : [],
+          } as LeadCrmData)
+        : null;
+    return { tools, analysis, crm };
   }
 
-  return { tools: [], analysis: null };
+  return { tools: [], analysis: null, crm: null };
 }
 
 export function packDetectedTools(
   tools: string[],
-  analysis: LeadAnalysis
+  analysis: LeadAnalysis,
+  crm?: LeadCrmData | null
 ): Record<string, unknown> {
   return {
     tools,
     analysis,
+    ...(crm ? { crm } : {}),
   };
 }
 
@@ -971,18 +988,32 @@ export async function analyzeAndDraftWithOptionalLLM(
 }
 
 export function enrichProspect(row: ProspectRow): EnrichedProspect {
-  const { tools, analysis } = extractToolsAndAnalysis(
+  const { tools, analysis, crm } = extractToolsAndAnalysis(
     row.detected_tools,
     row.updated_at || row.created_at
   );
   if (analysis) {
-    return { ...row, tools, analysis };
+    return {
+      ...row,
+      tools,
+      analysis,
+      crm:
+        crm ||
+        deriveDefaultCrmData(row.status, analysis.isActionable, analysis.source),
+    };
   }
   const fallback = deterministicAnalyzeAndDraft(row);
   return {
     ...row,
     tools: tools.length > 0 ? tools : fallback.tools,
     analysis: fallback.analysis,
+    crm:
+      crm ||
+      deriveDefaultCrmData(
+        row.status,
+        fallback.analysis.isActionable,
+        fallback.analysis.source
+      ),
   };
 }
 
@@ -1105,10 +1136,18 @@ export async function syncAndAnalyzeLeads(
     const nextStatus: ProspectStatus =
       row.status === "pending" ? result.recommendedStatus : row.status;
 
+    const { tools: prevTools, crm: existingCrm } = extractToolsAndAnalysis(
+      row.detected_tools,
+      row.updated_at || row.created_at
+    );
     const { data: updated, error: updErr } = await supabase
       .from("prospects")
       .update({
-        detected_tools: packDetectedTools(result.tools, result.analysis),
+        detected_tools: packDetectedTools(
+          result.tools.length ? result.tools : prevTools,
+          result.analysis,
+          existingCrm
+        ),
         status: nextStatus,
         humanized_subject: row.humanized_subject || result.subject,
         humanized_body: row.humanized_body || result.body,
@@ -1198,11 +1237,29 @@ export async function approveAndSendLeadEmail(
       fromName: "Ganesh K | RootedAI Solutions",
     });
 
+    const nowSentIso = new Date().toISOString();
     const updatedAnalysis: LeadAnalysis = {
       ...prospect.analysis,
-      approvedAt: new Date().toISOString(),
+      approvedAt: nowSentIso,
       correctionNotes:
         overrides?.correctionNotes ?? prospect.analysis.correctionNotes ?? null,
+    };
+    const nextStage =
+      prospect.crm.crmStage === "new_lead" || prospect.crm.crmStage === "spam"
+        ? "contacted"
+        : prospect.crm.crmStage;
+    const updatedCrm: LeadCrmData = {
+      ...prospect.crm,
+      crmStage: nextStage,
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          timestamp: nowSentIso,
+          type: "email_sent" as const,
+          summary: `Sent reply "${subject}" to ${prospect.email}`,
+        },
+        ...prospect.crm.activities,
+      ].slice(0, 50),
     };
 
     const { data: updatedRow, error: updErr } = await supabase
@@ -1211,8 +1268,12 @@ export async function approveAndSendLeadEmail(
         status: "sent",
         humanized_subject: subject,
         humanized_body: body,
-        sent_at: new Date().toISOString(),
-        detected_tools: packDetectedTools(prospect.tools, updatedAnalysis),
+        sent_at: nowSentIso,
+        detected_tools: packDetectedTools(
+          prospect.tools,
+          updatedAnalysis,
+          updatedCrm
+        ),
       })
       .eq("id", leadId)
       .select()
@@ -1528,10 +1589,14 @@ export async function sendApprovalDigestEmail(
     await supabase
       .from("prospects")
       .update({
-        detected_tools: packDetectedTools(lead.tools, {
-          ...lead.analysis,
-          digestSentAt: digestNow,
-        }),
+        detected_tools: packDetectedTools(
+          lead.tools,
+          {
+            ...lead.analysis,
+            digestSentAt: digestNow,
+          },
+          lead.crm
+        ),
       })
       .eq("id", lead.id);
   }

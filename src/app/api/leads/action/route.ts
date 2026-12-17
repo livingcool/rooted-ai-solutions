@@ -89,10 +89,17 @@ export async function GET(request: NextRequest) {
           .from("prospects")
           .update({
             status: "opt_out",
-            detected_tools: packDetectedTools(enriched.tools, {
-              ...enriched.analysis,
-              isActionable: false,
-            }),
+            detected_tools: packDetectedTools(
+              enriched.tools,
+              {
+                ...enriched.analysis,
+                isActionable: false,
+              },
+              {
+                ...enriched.crm,
+                crmStage: "spam",
+              }
+            ),
           })
           .eq("id", leadId);
       } else {

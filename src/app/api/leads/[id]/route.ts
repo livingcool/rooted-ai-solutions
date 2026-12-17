@@ -2,11 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorizeLeadRequest } from "@/lib/leads/auth";
 import {
+  CRM_STAGE_META,
+  CRM_STAGES,
+  type CrmStage,
+  type LeadCrmData,
+} from "@/lib/leads/crm";
+import {
   enrichProspect,
   getSupabaseAdmin,
   packDetectedTools,
   PROSPECT_STATUSES,
   ProspectRow,
+  ProspectStatus,
 } from "@/lib/leads/pipeline";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +27,33 @@ const UpdateLeadSchema = z.object({
   humanized_body: z.string().max(15000).optional(),
   correctionNotes: z.string().max(1000).optional(),
   requirementSummary: z.string().max(2000).optional(),
+  crmStage: z.enum(CRM_STAGES).optional(),
+  dealValue: z.number().min(0).max(1000000000).optional(),
+  currency: z.enum(["INR", "USD"]).optional(),
+  owner: z.string().max(120).optional(),
+  leadSource: z.string().max(80).optional(),
+  nextFollowUpAt: z.string().nullable().optional(),
+  activityNote: z.string().max(1000).optional(),
+  activityType: z.enum(["note", "call", "stage_change"]).optional(),
 });
+
+function syncStatusFromCrmStage(
+  stage: CrmStage,
+  currentStatus: ProspectStatus
+): ProspectStatus {
+  if (stage === "spam" || stage === "lost") return "opt_out";
+  if (
+    stage === "replied" ||
+    stage === "meeting_booked" ||
+    stage === "proposal_sent" ||
+    stage === "converted"
+  ) {
+    return "replied";
+  }
+  if (stage === "contacted") return "sent";
+  if (stage === "new_lead" && currentStatus === "opt_out") return "drafted";
+  return currentStatus;
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -58,6 +91,8 @@ export async function PATCH(
     }
 
     const enriched = enrichProspect(existing as ProspectRow);
+    const nowIso = new Date().toISOString();
+
     const nextAnalysis = {
       ...enriched.analysis,
       ...(parsed.data.correctionNotes !== undefined
@@ -71,30 +106,103 @@ export async function PATCH(
         : {}),
     };
 
-    if (parsed.data.status === "opt_out") {
-      nextAnalysis.isActionable = false;
-      if (parsed.data.priority === undefined) {
-        nextAnalysis.priority = "spam";
+    const nextCrm: LeadCrmData = {
+      ...enriched.crm,
+      ...(parsed.data.dealValue !== undefined
+        ? { dealValue: parsed.data.dealValue }
+        : {}),
+      ...(parsed.data.currency !== undefined
+        ? { currency: parsed.data.currency }
+        : {}),
+      ...(parsed.data.owner !== undefined ? { owner: parsed.data.owner } : {}),
+      ...(parsed.data.leadSource !== undefined
+        ? { leadSource: parsed.data.leadSource }
+        : {}),
+      ...(parsed.data.nextFollowUpAt !== undefined
+        ? { nextFollowUpAt: parsed.data.nextFollowUpAt }
+        : {}),
+      activities: [...enriched.crm.activities],
+    };
+
+    let nextStatus: ProspectStatus | undefined = parsed.data.status;
+
+    if (parsed.data.crmStage !== undefined) {
+      const prevStage = enriched.crm.crmStage;
+      const newStage = parsed.data.crmStage;
+      nextCrm.crmStage = newStage;
+      if (newStage === "converted" && !nextCrm.convertedAt) {
+        nextCrm.convertedAt = nowIso;
+      } else if (newStage !== "converted" && prevStage === "converted") {
+        nextCrm.convertedAt = null;
       }
-    } else if (
-      parsed.data.status === "drafted" ||
-      parsed.data.status === "pending" ||
-      parsed.data.status === "queued" ||
-      parsed.data.status === "sent" ||
-      parsed.data.status === "replied"
-    ) {
-      nextAnalysis.isActionable = true;
-      if (nextAnalysis.priority === "spam" && parsed.data.priority === undefined) {
-        nextAnalysis.priority = "medium";
+      if (prevStage !== newStage) {
+        nextCrm.activities = [
+          {
+            id: `act-${Date.now()}`,
+            timestamp: nowIso,
+            type: "stage_change" as const,
+            summary: `Stage changed: ${CRM_STAGE_META[prevStage].label} → ${CRM_STAGE_META[newStage].label}`,
+          },
+          ...nextCrm.activities,
+        ].slice(0, 50);
+      }
+      if (nextStatus === undefined) {
+        nextStatus = syncStatusFromCrmStage(newStage, enriched.status);
+      }
+      if (newStage === "spam") {
+        nextAnalysis.isActionable = false;
+        if (parsed.data.priority === undefined) nextAnalysis.priority = "spam";
+      } else {
+        nextAnalysis.isActionable = true;
+        if (
+          nextAnalysis.priority === "spam" &&
+          parsed.data.priority === undefined
+        ) {
+          nextAnalysis.priority = "medium";
+        }
+      }
+    } else if (parsed.data.status !== undefined) {
+      if (parsed.data.status === "opt_out") {
+        nextAnalysis.isActionable = false;
+        nextCrm.crmStage = "spam";
+        if (parsed.data.priority === undefined) nextAnalysis.priority = "spam";
+      } else {
+        nextAnalysis.isActionable = true;
+        if (nextCrm.crmStage === "spam") {
+          nextCrm.crmStage =
+            parsed.data.status === "replied"
+              ? "replied"
+              : parsed.data.status === "sent"
+              ? "contacted"
+              : "new_lead";
+        }
+        if (
+          nextAnalysis.priority === "spam" &&
+          parsed.data.priority === undefined
+        ) {
+          nextAnalysis.priority = "medium";
+        }
       }
     }
 
+    if (parsed.data.activityNote && parsed.data.activityNote.trim()) {
+      nextCrm.activities = [
+        {
+          id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: nowIso,
+          type: parsed.data.activityType || "note",
+          summary: parsed.data.activityNote.trim(),
+        },
+        ...nextCrm.activities,
+      ].slice(0, 50);
+    }
+
     const updatePayload: Record<string, unknown> = {
-      detected_tools: packDetectedTools(enriched.tools, nextAnalysis),
-      updated_at: new Date().toISOString(),
+      detected_tools: packDetectedTools(enriched.tools, nextAnalysis, nextCrm),
+      updated_at: nowIso,
     };
-    if (parsed.data.status !== undefined) {
-      updatePayload.status = parsed.data.status;
+    if (nextStatus !== undefined) {
+      updatePayload.status = nextStatus;
     }
     if (parsed.data.humanized_subject !== undefined) {
       updatePayload.humanized_subject = parsed.data.humanized_subject;
