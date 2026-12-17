@@ -9,6 +9,10 @@ import {
   ProspectRow,
 } from "@/lib/leads/pipeline";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
 const UpdateLeadSchema = z.object({
   status: z.enum(PROSPECT_STATUSES).optional(),
   priority: z.enum(["high", "medium", "low", "spam"]).optional(),
@@ -118,6 +122,40 @@ export async function PATCH(
     const message =
       err instanceof Error ? err.message : "Failed to update lead";
     console.error("PATCH /api/leads/[id] error:", message);
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: { id: string } }
+) {
+  try {
+    const leadId = context.params.id;
+    if (!z.string().uuid().safeParse(leadId).success) {
+      return NextResponse.json({ error: "Invalid lead ID" }, { status: 400 });
+    }
+
+    const auth = await authorizeLeadRequest(request, leadId);
+    if (!auth.authorized) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { error: delErr } = await supabase
+      .from("prospects")
+      .delete()
+      .eq("id", leadId);
+
+    if (delErr) {
+      throw new Error(`Failed to delete lead: ${delErr.message}`);
+    }
+
+    return NextResponse.json({ success: true, deletedId: leadId });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to delete lead";
+    console.error("DELETE /api/leads/[id] error:", message);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -7,6 +7,10 @@ import {
 } from "@/lib/leads/auth";
 import { getSupabaseAdmin } from "@/lib/leads/pipeline";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
 const AuthRequestSchema = z.object({
   email: z.string().email().optional(),
   password: z.string().min(1).optional(),

@@ -190,7 +190,7 @@ export default function LeadPipelineClient() {
       }
       try {
         const headers = buildAuthHeaders();
-        const res = await fetch("/api/leads", {
+        const res = await fetch(`/api/leads?t=${Date.now()}`, {
           method: "GET",
           headers,
           cache: "no-store",
@@ -531,6 +531,50 @@ export default function LeadPipelineClient() {
       });
     } finally {
       setSendingEmail(false);
+    }
+  };
+
+  const handleDeleteLead = async () => {
+    if (!selectedLead) return;
+    const prevProspects = prospects;
+    const targetId = selectedLead.id;
+
+    const remaining = prospects.filter((p) => p.id !== targetId);
+    setProspects(remaining);
+    setCounts(computeCounts(remaining));
+    const nextLead =
+      remaining.find((p) =>
+        activeTab === "actionable" ? p.analysis.isActionable : true
+      ) ||
+      remaining[0] ||
+      null;
+    applySelectedLead(nextLead);
+
+    setSavingDraft(true);
+    try {
+      const headers = buildAuthHeaders();
+      const res = await fetch(`/api/leads/${targetId}`, {
+        method: "DELETE",
+        headers,
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete lead");
+      }
+      toast({
+        title: "Lead Deleted",
+        description: "Removed permanently from Supabase.",
+      });
+    } catch (err) {
+      setProspects(prevProspects);
+      setCounts(computeCounts(prevProspects));
+      toast({
+        title: "Delete Failed",
+        description: err instanceof Error ? err.message : "Could not delete",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -932,7 +976,7 @@ export default function LeadPipelineClient() {
                           disabled={savingDraft}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-[#240747]/40 bg-stone-100 px-3 py-1.5 text-xs font-bold text-stone-700 hover:bg-stone-200"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <ShieldAlert className="h-3.5 w-3.5" />
                           Mark Spam / Skip
                         </button>
                       ) : (
@@ -945,6 +989,15 @@ export default function LeadPipelineClient() {
                           Restore to Drafts
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteLead()}
+                        disabled={savingDraft}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-400 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </button>
                     </div>
                   </div>
 

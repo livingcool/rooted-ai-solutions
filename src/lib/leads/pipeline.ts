@@ -136,7 +136,13 @@ export function getSupabaseAdmin(): SupabaseClient {
     throw new Error("Missing Supabase configuration environment variables.");
   }
 
-  return createClient(url, key, { auth: { persistSession: false } });
+  return createClient(url, key, {
+    auth: { persistSession: false },
+    global: {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+        fetch(input, { ...init, cache: "no-store" }),
+    },
+  });
 }
 
 function getSigningSecret(): string {

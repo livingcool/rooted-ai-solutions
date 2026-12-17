@@ -11,6 +11,10 @@ const SyncLeadsSchema = z.object({
   sendDigest: z.boolean().optional().default(false),
 });
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
 export async function POST(request: NextRequest) {
   try {
     const auth = await authorizeLeadRequest(request);
