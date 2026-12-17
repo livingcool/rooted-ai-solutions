@@ -3,6 +3,7 @@ import {
   approveAndSendLeadEmail,
   enrichProspect,
   getSupabaseAdmin,
+  packDetectedTools,
   ProspectRow,
   SENDER_EMAIL,
   verifyLeadActionToken,
@@ -80,10 +81,24 @@ export async function GET(request: NextRequest) {
         .eq("id", leadId)
         .single();
 
-      await supabase
-        .from("prospects")
-        .update({ status: "opt_out" })
-        .eq("id", leadId);
+      if (row) {
+        const enriched = enrichProspect(row as ProspectRow);
+        await supabase
+          .from("prospects")
+          .update({
+            status: "opt_out",
+            detected_tools: packDetectedTools(enriched.tools, {
+              ...enriched.analysis,
+              isActionable: false,
+            }),
+          })
+          .eq("id", leadId);
+      } else {
+        await supabase
+          .from("prospects")
+          .update({ status: "opt_out" })
+          .eq("id", leadId);
+      }
 
       const label = row ? `${row.first_name} (${row.email})` : leadId;
       return renderHtmlPage(

@@ -17,29 +17,34 @@ export async function GET(request: NextRequest) {
     }
 
     const supabase = getSupabaseAdmin();
-    const { data: prospectsData, error: pErr } = await supabase
-      .from("prospects")
-      .select("*")
-      .order("created_at", { ascending: false });
+    const [prospectsRes, logsRes] = await Promise.all([
+      supabase
+        .from("prospects")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("outreach_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
 
-    if (pErr) {
-      throw new Error(`Failed to fetch prospects: ${pErr.message}`);
+    if (prospectsRes.error) {
+      throw new Error(
+        `Failed to fetch prospects: ${prospectsRes.error.message}`
+      );
     }
 
-    const { data: logsData, error: lErr } = await supabase
-      .from("outreach_logs")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(100);
-
-    if (lErr) {
-      throw new Error(`Failed to fetch outreach logs: ${lErr.message}`);
+    if (logsRes.error) {
+      throw new Error(
+        `Failed to fetch outreach logs: ${logsRes.error.message}`
+      );
     }
 
-    const prospects = ((prospectsData || []) as ProspectRow[]).map(
+    const prospects = ((prospectsRes.data || []) as ProspectRow[]).map(
       enrichProspect
     );
-    const logs = (logsData || []) as OutreachLogRow[];
+    const logs = (logsRes.data || []) as OutreachLogRow[];
 
     const counts = {
       total: prospects.length,
@@ -50,11 +55,21 @@ export async function GET(request: NextRequest) {
       replied: prospects.filter((p) => p.status === "replied").length,
       optOut: prospects.filter((p) => p.status === "opt_out").length,
       highPriority: prospects.filter(
-        (p) => p.analysis.priority === "high" && p.status !== "opt_out"
+        (p) =>
+          p.analysis.priority === "high" &&
+          p.analysis.isActionable &&
+          p.status !== "opt_out"
       ).length,
     };
 
-    return NextResponse.json({ prospects, logs, counts });
+    return NextResponse.json(
+      { prospects, logs, counts },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    );
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to load lead pipeline";

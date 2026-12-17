@@ -17,6 +17,7 @@ export function Providers({ children }: { children: ReactNode }) {
   const isPortfolioRoute = pathname?.startsWith('/ganesh-k');
   const isLightRoute =
     pathname?.startsWith('/admin') ||
+    pathname?.startsWith('/lead-pipeline') ||
     pathname?.startsWith('/blog-creation-page') ||
     pathname?.startsWith('/blog-admin') ||
     pathname?.startsWith('/login') ||

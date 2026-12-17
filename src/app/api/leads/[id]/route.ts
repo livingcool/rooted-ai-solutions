@@ -11,6 +11,7 @@ import {
 
 const UpdateLeadSchema = z.object({
   status: z.enum(PROSPECT_STATUSES).optional(),
+  priority: z.enum(["high", "medium", "low", "spam"]).optional(),
   humanized_subject: z.string().max(300).optional(),
   humanized_body: z.string().max(15000).optional(),
   correctionNotes: z.string().max(1000).optional(),
@@ -61,10 +62,32 @@ export async function PATCH(
       ...(parsed.data.requirementSummary !== undefined
         ? { requirementSummary: parsed.data.requirementSummary }
         : {}),
+      ...(parsed.data.priority !== undefined
+        ? { priority: parsed.data.priority }
+        : {}),
     };
+
+    if (parsed.data.status === "opt_out") {
+      nextAnalysis.isActionable = false;
+      if (parsed.data.priority === undefined) {
+        nextAnalysis.priority = "spam";
+      }
+    } else if (
+      parsed.data.status === "drafted" ||
+      parsed.data.status === "pending" ||
+      parsed.data.status === "queued" ||
+      parsed.data.status === "sent" ||
+      parsed.data.status === "replied"
+    ) {
+      nextAnalysis.isActionable = true;
+      if (nextAnalysis.priority === "spam" && parsed.data.priority === undefined) {
+        nextAnalysis.priority = "medium";
+      }
+    }
 
     const updatePayload: Record<string, unknown> = {
       detected_tools: packDetectedTools(enriched.tools, nextAnalysis),
+      updated_at: new Date().toISOString(),
     };
     if (parsed.data.status !== undefined) {
       updatePayload.status = parsed.data.status;

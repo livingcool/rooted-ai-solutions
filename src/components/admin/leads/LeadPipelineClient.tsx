@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -26,9 +26,28 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import type {
   EnrichedProspect,
+  LeadPriority,
   OutreachLogRow,
   ProspectStatus,
 } from "@/lib/leads/pipeline";
+
+function computeCounts(list: EnrichedProspect[]): PipelineCounts {
+  return {
+    total: list.length,
+    pending: list.filter((p) => p.status === "pending").length,
+    drafted: list.filter((p) => p.status === "drafted").length,
+    queued: list.filter((p) => p.status === "queued").length,
+    sent: list.filter((p) => p.status === "sent").length,
+    replied: list.filter((p) => p.status === "replied").length,
+    optOut: list.filter((p) => p.status === "opt_out").length,
+    highPriority: list.filter(
+      (p) =>
+        p.analysis.priority === "high" &&
+        p.analysis.isActionable &&
+        p.status !== "opt_out"
+    ).length,
+  };
+}
 
 interface PipelineCounts {
   total: number;
@@ -129,100 +148,123 @@ export default function LeadPipelineClient() {
   const [savingDraft, setSavingDraft] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
 
-  const buildAuthHeaders = useCallback(async (): Promise<
-    Record<string, string>
-  > => {
+  const accessTokenRef = useRef<string | null>(null);
+  const initialSelectedAppliedRef = useRef(false);
+
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data: { session } }) => {
+      accessTokenRef.current = session?.access_token || null;
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      accessTokenRef.current = session?.access_token || null;
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const buildAuthHeaders = useCallback((): Record<string, string> => {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
     if (urlToken) {
       headers["x-lead-token"] = urlToken;
     }
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (session?.access_token) {
-      headers.Authorization = `Bearer ${session.access_token}`;
+    if (accessTokenRef.current) {
+      headers.Authorization = `Bearer ${accessTokenRef.current}`;
     }
     return headers;
   }, [urlToken]);
 
-  const fetchPipeline = useCallback(async () => {
-    setLoading(true);
-    try {
-      const headers = await buildAuthHeaders();
-      const res = await fetch("/api/leads", {
-        method: "GET",
-        headers,
-        cache: "no-store",
-      });
+  const applySelectedLead = useCallback((lead: EnrichedProspect | null) => {
+    setSelectedId(lead ? lead.id : null);
+    setDraftSubject(lead?.humanized_subject || "");
+    setDraftBody(lead?.humanized_body || "");
+    setCorrectionNotes(lead?.analysis.correctionNotes || "");
+  }, []);
 
-      if (res.status === 401) {
-        setNeedsAuth(true);
-        setLoading(false);
-        return;
+  const fetchPipeline = useCallback(
+    async (showInitialSpinner = false) => {
+      if (showInitialSpinner) {
+        setLoading(true);
       }
+      try {
+        const headers = buildAuthHeaders();
+        const res = await fetch("/api/leads", {
+          method: "GET",
+          headers,
+          cache: "no-store",
+        });
 
-      if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(errBody.error || "Failed to load leads");
-      }
-
-      const data = (await res.json()) as {
-        prospects: EnrichedProspect[];
-        logs: OutreachLogRow[];
-        counts: PipelineCounts;
-      };
-
-      setNeedsAuth(false);
-      setProspects(data.prospects);
-      setLogs(data.logs);
-      setCounts(data.counts);
-
-      if (urlLeadId) {
-        setSelectedId(urlLeadId);
-        const target = data.prospects.find((p) => p.id === urlLeadId);
-        if (target && target.status === "opt_out") {
-          setActiveTab("all");
+        if (res.status === 401) {
+          setNeedsAuth(true);
+          return;
         }
-      } else if (!selectedId && data.prospects.length > 0) {
-        const firstActionable =
-          data.prospects.find((p) => p.analysis.isActionable) ||
-          data.prospects[0];
-        setSelectedId(firstActionable.id);
+
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(errBody.error || "Failed to load leads");
+        }
+
+        const data = (await res.json()) as {
+          prospects: EnrichedProspect[];
+          logs: OutreachLogRow[];
+          counts: PipelineCounts;
+        };
+
+        setNeedsAuth(false);
+        setProspects(data.prospects);
+        setLogs(data.logs);
+        setCounts(computeCounts(data.prospects));
+
+        if (!initialSelectedAppliedRef.current) {
+          initialSelectedAppliedRef.current = true;
+          if (urlLeadId) {
+            const target =
+              data.prospects.find((p) => p.id === urlLeadId) || null;
+            if (target) {
+              if (target.status === "opt_out") {
+                setActiveTab("all");
+              }
+              applySelectedLead(target);
+              return;
+            }
+          }
+          if (data.prospects.length > 0) {
+            const firstActionable =
+              data.prospects.find((p) => p.analysis.isActionable) ||
+              data.prospects[0];
+            applySelectedLead(firstActionable);
+          }
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Failed to load pipeline";
+        console.error("Pipeline fetch error:", message);
+        toast({
+          title: "Error Loading Leads",
+          description: message,
+          variant: "destructive",
+        });
+      } finally {
+        if (showInitialSpinner) {
+          setLoading(false);
+        }
       }
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Failed to load pipeline";
-      console.error("Pipeline fetch error:", message);
-      toast({
-        title: "Error Loading Leads",
-        description: message,
-        variant: "destructive",
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [buildAuthHeaders, selectedId, toast, urlLeadId]);
+    },
+    [applySelectedLead, buildAuthHeaders, toast, urlLeadId]
+  );
 
   useEffect(() => {
-    void fetchPipeline();
+    void fetchPipeline(true);
   }, [fetchPipeline]);
 
   const selectedLead = useMemo(
     () => prospects.find((p) => p.id === selectedId) || null,
     [prospects, selectedId]
   );
-
-  useEffect(() => {
-    if (selectedLead) {
-      setDraftSubject(selectedLead.humanized_subject || "");
-      setDraftBody(selectedLead.humanized_body || "");
-      setCorrectionNotes(selectedLead.analysis.correctionNotes || "");
-    }
-  }, [selectedLead]);
 
   const filteredProspects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -269,7 +311,7 @@ export default function LeadPipelineClient() {
         title: "Access Granted",
         description: "Lead Pipeline unlocked.",
       });
-      await fetchPipeline();
+      await fetchPipeline(true);
     } catch (err) {
       toast({
         title: "Authentication Failed",
@@ -286,7 +328,7 @@ export default function LeadPipelineClient() {
     else setSyncing(true);
 
     try {
-      const headers = await buildAuthHeaders();
+      const headers = buildAuthHeaders();
       const res = await fetch("/api/leads/sync", {
         method: "POST",
         headers,
@@ -310,7 +352,7 @@ export default function LeadPipelineClient() {
               data.analyzedCount || 0
             } leads.`,
       });
-      await fetchPipeline();
+      await fetchPipeline(false);
     } catch (err) {
       toast({
         title: "Action Failed",
@@ -323,16 +365,56 @@ export default function LeadPipelineClient() {
     }
   };
 
-  const handleSaveCorrections = async (newStatus?: ProspectStatus) => {
+  const handleSaveCorrections = async (
+    newStatus?: ProspectStatus,
+    newPriority?: LeadPriority
+  ) => {
     if (!selectedLead) return;
+    const prevProspects = prospects;
+    const targetId = selectedLead.id;
+
+    // Optimistic update so UI responds immediately
+    const optimisticNext = prospects.map((p) => {
+      if (p.id !== targetId) return p;
+      const nextStatus = newStatus ?? p.status;
+      const nextPriority =
+        newPriority ??
+        (newStatus === "opt_out"
+          ? "spam"
+          : p.analysis.priority === "spam" && newStatus
+          ? "medium"
+          : p.analysis.priority);
+      const nextActionable =
+        newStatus === "opt_out"
+          ? false
+          : newStatus
+          ? true
+          : p.analysis.isActionable;
+      return {
+        ...p,
+        status: nextStatus,
+        humanized_subject: draftSubject,
+        humanized_body: draftBody,
+        analysis: {
+          ...p.analysis,
+          priority: nextPriority,
+          isActionable: nextActionable,
+          correctionNotes,
+        },
+      };
+    });
+    setProspects(optimisticNext);
+    setCounts(computeCounts(optimisticNext));
+
     setSavingDraft(true);
     try {
-      const headers = await buildAuthHeaders();
-      const res = await fetch(`/api/leads/${selectedLead.id}`, {
+      const headers = buildAuthHeaders();
+      const res = await fetch(`/api/leads/${targetId}`, {
         method: "PATCH",
         headers,
         body: JSON.stringify({
           status: newStatus,
+          priority: newPriority,
           humanized_subject: draftSubject,
           humanized_body: draftBody,
           correctionNotes,
@@ -346,14 +428,32 @@ export default function LeadPipelineClient() {
         throw new Error(data.error || "Failed to save draft");
       }
 
-      setProspects((prev) =>
-        prev.map((p) => (p.id === data.prospect!.id ? data.prospect! : p))
-      );
+      const saved = data.prospect;
+      setProspects((curr) => {
+        const next = curr.map((p) => (p.id === saved.id ? saved : p));
+        setCounts(computeCounts(next));
+        return next;
+      });
+      if (newStatus === "opt_out" && activeTab === "actionable") {
+        const nextVisible = optimisticNext.find(
+          (p) => p.id !== saved.id && p.analysis.isActionable
+        );
+        if (nextVisible) {
+          applySelectedLead(nextVisible);
+        }
+      }
+
       toast({
-        title: newStatus ? `Updated Status: ${newStatus}` : "Draft Saved",
+        title: newPriority
+          ? `Priority Updated: ${newPriority.toUpperCase()}`
+          : newStatus
+          ? `Updated Status: ${newStatus}`
+          : "Draft Saved",
         description: "Changes persisted to Supabase.",
       });
     } catch (err) {
+      setProspects(prevProspects);
+      setCounts(computeCounts(prevProspects));
       toast({
         title: "Save Failed",
         description: err instanceof Error ? err.message : "Could not save",
@@ -377,7 +477,7 @@ export default function LeadPipelineClient() {
 
     setSendingEmail(true);
     try {
-      const headers = await buildAuthHeaders();
+      const headers = buildAuthHeaders();
       const res = await fetch("/api/leads/send", {
         method: "POST",
         headers,
@@ -397,11 +497,32 @@ export default function LeadPipelineClient() {
         throw new Error(data.error || "Failed to send email");
       }
 
+      const updatedProspect = data.prospect;
+      setProspects((prev) => {
+        const next = prev.map((p) =>
+          p.id === updatedProspect.id ? updatedProspect : p
+        );
+        setCounts(computeCounts(next));
+        return next;
+      });
+      setLogs((prev) => [
+        {
+          id: `local-${Date.now()}`,
+          prospect_id: updatedProspect.id,
+          sender_email: "rootedaiofficial@gmail.com",
+          recipient_email: data.recipient || updatedProspect.email,
+          subject: draftSubject,
+          status: "sent",
+          error_message: null,
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+
       toast({
         title: "Approved & Email Sent",
         description: `Sent from rootedaiofficial@gmail.com to ${data.recipient}`,
       });
-      await fetchPipeline();
     } catch (err) {
       toast({
         title: "Send Failed",
@@ -696,7 +817,7 @@ export default function LeadPipelineClient() {
                     <button
                       key={lead.id}
                       type="button"
-                      onClick={() => setSelectedId(lead.id)}
+                      onClick={() => applySelectedLead(lead)}
                       className={`w-full text-left rounded-2xl border-2 p-4 transition ${
                         active
                           ? "border-[#240747] bg-[#F9EFE9] shadow-[5px_5px_0_#F6851B]"
@@ -757,13 +878,25 @@ export default function LeadPipelineClient() {
                   <div className="flex flex-col gap-3 border-b-2 border-[#240747]/15 pb-4 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-black uppercase ${
+                        <select
+                          aria-label="Lead priority"
+                          value={selectedLead.analysis.priority}
+                          onChange={(e) =>
+                            void handleSaveCorrections(
+                              undefined,
+                              e.target.value as LeadPriority
+                            )
+                          }
+                          disabled={savingDraft}
+                          className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-black uppercase focus:outline-none ${
                             PRIORITY_STYLES[selectedLead.analysis.priority]
                           }`}
                         >
-                          {selectedLead.analysis.priority} priority
-                        </span>
+                          <option value="high">HIGH PRIORITY</option>
+                          <option value="medium">MEDIUM PRIORITY</option>
+                          <option value="low">LOW PRIORITY</option>
+                          <option value="spam">SPAM</option>
+                        </select>
                         <span
                           className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
                             STATUS_STYLES[selectedLead.status]
