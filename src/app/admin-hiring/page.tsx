@@ -302,7 +302,7 @@ export default function AdminHiringDashboardPage() {
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-8 nb-tile-inverted p-8 border-4 border-[#240747] shadow-[8px_8px_0_#F6851B] rounded-3xl">
                     <div className="space-y-2">
                         <div className="flex items-center gap-3">
-                            <h1 className="text-4xl font-black tracking-tight">Hiring Dashboard</h1>
+                            <h1 className="text-4xl font-black tracking-tight text-[#F9EFE9]">Hiring Dashboard</h1>
                             <span className="nb-tag-orange text-[0.6rem]">v3.0 Secure</span>
                         </div>
                         <p className="text-[#F9EFE9]/60 font-medium italic">Manage tactical roles, intelligence applications, and AI mission reports.</p>
@@ -318,7 +318,7 @@ export default function AdminHiringDashboardPage() {
                         <button 
                             onClick={handleGenerateReport} 
                             disabled={isGeneratingReport}
-                            className="nb-btn nb-btn-ghost border-[#F9EFE9]/20 text-[#F9EFE9] hover:bg-[#F9EFE9]/10"
+                            className="nb-btn nb-btn-ghost"
                         >
                             {isGeneratingReport ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileText className="w-4 h-4 mr-2" />}
                             AI Mission Report
@@ -335,7 +335,7 @@ export default function AdminHiringDashboardPage() {
                         </button>
                         <button 
                             onClick={handleLogout} 
-                            className="nb-btn nb-btn-ghost border-red-500/20 text-red-400 hover:bg-red-500/10"
+                            className="nb-btn nb-btn-ghost border-red-600/30 text-red-600 hover:bg-red-50"
                         >
                             <LogOut className="w-4 h-4 mr-2" />
                             Sign Out

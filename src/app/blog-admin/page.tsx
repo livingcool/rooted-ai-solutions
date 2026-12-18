@@ -240,10 +240,10 @@ export default function BlogAdminPage() {
             <div className="container mx-auto px-4 pt-32 pb-20 max-w-6xl">
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-12 nb-tile-inverted p-8 border-4 border-[#240747] shadow-[8px_8px_0_#F6851B] rounded-3xl">
                     <div className="space-y-1">
-                        <h1 className="text-4xl font-black tracking-tight">Intel Terminal</h1>
-                        <p className="text-[#F9EFE9]/40 text-xs font-bold uppercase tracking-widest">Broadcast Control v4.2</p>
+                        <h1 className="text-4xl font-black tracking-tight text-[#F9EFE9]">Intel Terminal</h1>
+                        <p className="text-[#F9EFE9]/70 text-xs font-bold uppercase tracking-widest">Broadcast Control v4.2</p>
                     </div>
-                    <button onClick={seedInitialData} disabled={loading} className="nb-btn nb-btn-ghost border-[#F9EFE9]/20 text-[#F9EFE9] hover:bg-[#F9EFE9]/10">
+                    <button onClick={seedInitialData} disabled={loading} className="nb-btn nb-btn-ghost">
                         Seed Initial Data
                     </button>
                 </div>

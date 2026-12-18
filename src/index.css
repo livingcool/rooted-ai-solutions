@@ -255,6 +255,15 @@
     box-shadow: 5px 5px 0 #F6851B;
   }
 
+  .nb-tile-inverted h1,
+  .nb-tile-inverted h2,
+  .nb-tile-inverted h3,
+  .nb-tile-inverted h4,
+  .nb-tile-inverted h5,
+  .nb-tile-inverted h6 {
+    color: #F9EFE9;
+  }
+
   .nb-tag {
     display: inline-block;
     font-family: var(--font-mono);

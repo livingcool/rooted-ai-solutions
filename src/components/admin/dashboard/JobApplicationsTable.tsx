@@ -67,7 +67,7 @@ export const JobApplicationsTable = ({
                                             </span>
                                         </div>
                                     ) : (
-                                        <span className="text-[#240747]/20 font-mono text-xs">NO_DATA</span>
+                                        <span className="text-[#240747]/50 font-mono text-xs">NO_DATA</span>
                                     )}
                                 </TableCell>
                                 <TableCell className="text-[#240747]/50 font-bold text-xs">
