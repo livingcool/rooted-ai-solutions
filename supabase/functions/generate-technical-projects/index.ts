@@ -82,11 +82,14 @@ serve(async (req) => {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: 'qwen/qwen3-32b',
+                model: 'openai/gpt-oss-120b',
                 messages: [
                     { role: 'system', content: 'You are a helpful assistant that outputs JSON.' },
                     { role: 'user', content: prompt }
                 ],
+                reasoning_effort: 'low',
+                include_reasoning: false,
+                max_completion_tokens: 3500,
                 response_format: { type: 'json_object' }
             })
         });
@@ -106,7 +109,7 @@ serve(async (req) => {
             );
             await supabaseAdmin.from('ai_usage_logs').insert({
                 provider: 'groq',
-                model: 'qwen/qwen3-32b',
+                model: 'openai/gpt-oss-120b',
                 input_tokens: aiData.usage.prompt_tokens || 0,
                 output_tokens: aiData.usage.completion_tokens || 0,
                 total_tokens: aiData.usage.total_tokens || 0,

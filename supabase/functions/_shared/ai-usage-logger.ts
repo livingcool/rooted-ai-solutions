@@ -85,22 +85,28 @@ export function estimateAudioDuration(audioBlob: Blob): number {
 export function calculateTextCost(
     provider: string,
     inputTokens: number,
-    outputTokens: number
+    outputTokens: number,
+    model?: string
 ): number {
+    const MODEL_PRICING: Record<string, { input: number; output: number }> = {
+        'openai/gpt-oss-20b': { input: 0.17 / 1000000, output: 0.36 / 1000000 },
+        'openai/gpt-oss-120b': { input: 0.33 / 1000000, output: 0.71 / 1000000 },
+        'qwen/qwen3.8-27b': { input: 0.80 / 1000000, output: 4.00 / 1000000 },
+    };
     const PRICING: Record<string, { input: number; output: number }> = {
-        'groq': { input: 0.59 / 1000000, output: 0.79 / 1000000 },
+        'groq': { input: 0.17 / 1000000, output: 0.36 / 1000000 },
         'google': { input: 0.075 / 1000000, output: 0.30 / 1000000 }
     };
 
-    const rates = PRICING[provider] || { input: 0, output: 0 };
+    const rates = (model && MODEL_PRICING[model]) || PRICING[provider] || { input: 0, output: 0 };
     return (inputTokens * rates.input) + (outputTokens * rates.output);
 }
 
 /**
  * Calculate cost for Whisper transcription
- * Groq Whisper: $0.111 per hour = $0.00185 per minute = $0.00003083 per second
+ * Groq Whisper Large V3 Turbo: $0.04 per hour = $0.00001111 per second
  */
 export function calculateWhisperCost(durationSeconds: number): number {
-    const COST_PER_SECOND = 0.00003083;
+    const COST_PER_SECOND = 0.00001111;
     return durationSeconds * COST_PER_SECOND;
 }

@@ -22,7 +22,7 @@ const nextConfig = {
       "img-src 'self' data: blob: https:",
       "font-src 'self' data: https://fonts.gstatic.com",
       "connect-src 'self' https://*.supabase.co https://www.google-analytics.com https://analytics.google.com https://www.googletagmanager.com https://vitals.vercel-insights.com https://static.cloudflareinsights.com https://calendly.com https://www.google.com",
-      "frame-src 'self' https://www.google.com https://calendly.com https://www.googletagmanager.com",
+      "frame-src 'self' https://*.supabase.co https://www.google.com https://calendly.com https://www.googletagmanager.com",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",

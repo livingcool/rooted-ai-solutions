@@ -156,7 +156,7 @@ serve(async (req) => {
                 // transcribe using Groq Whisper
                 const form = new FormData();
                 form.append("file", blob as Blob, "video.mp4");
-                form.append("model", "whisper-large-v3");
+                form.append("model", "whisper-large-v3-turbo");
                 // trimmed: rely on quick transcription (video 1min)
                 const transRes = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
                     method: "POST",
@@ -178,7 +178,7 @@ serve(async (req) => {
                     try {
                         const form = new FormData();
                         form.append("file", data as Blob, "video.mp4");
-                        form.append("model", "whisper-large-v3");
+                        form.append("model", "whisper-large-v3-turbo");
                         const transRes2 = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
                             method: "POST",
                             headers: { Authorization: `Bearer ${apiKey}` },
@@ -237,21 +237,32 @@ serve(async (req) => {
             });
         }
 
-        // --- Call Groq chat (Vision Model) ---
+        const hasImages = userContent.length > 1;
+        const analysisModel = hasImages ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b";
+
+        // --- Call Groq chat (Multimodal Vision if frames attached, else GPT-OSS 120B) ---
         const aiFetch = async () => {
+            const payload: Record<string, unknown> = {
+                model: analysisModel,
+                messages: [
+                    { role: "system", content: systemMessage },
+                    { role: "user", content: hasImages ? userContent : `SubmissionSummary:\n${submissionText}` }
+                ],
+                temperature: 0.1,
+                max_completion_tokens: 1024,
+                response_format: { type: "json_object" },
+            };
+            if (hasImages) {
+                payload.reasoning_format = "hidden";
+            } else {
+                payload.reasoning_effort = "low";
+                payload.include_reasoning = false;
+            }
+
             const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
                 method: "POST",
                 headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    model: "llama-3.2-90b-vision-preview",
-                    messages: [
-                        { role: "system", content: systemMessage },
-                        { role: "user", content: userContent }
-                    ],
-                    temperature: 0.1,
-                    max_tokens: 1024,
-                    response_format: { type: "json_object" },
-                }),
+                body: JSON.stringify(payload),
             });
             if (!res.ok) {
                 const txt = await res.text().catch(() => "");
@@ -268,7 +279,7 @@ serve(async (req) => {
                 const u = aiData.usage;
                 await supabaseAdmin.from("ai_usage_logs").insert({
                     provider: "groq",
-                    model: "qwen/qwen3-32b",
+                    model: analysisModel,
                     input_tokens: u.prompt_tokens ?? 0,
                     output_tokens: u.completion_tokens ?? 0,
                     total_tokens: u.total_tokens ?? 0,

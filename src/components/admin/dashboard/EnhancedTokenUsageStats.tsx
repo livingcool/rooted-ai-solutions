@@ -25,8 +25,18 @@ export const EnhancedTokenUsageStats = () => {
     const [whisperStats, setWhisperStats] = useState({ totalSeconds: 0, totalTranscriptions: 0 });
 
     const PRICING = {
-        'groq': { input: 0.59 / 1000000, output: 0.79 / 1000000 },
-        'whisper': 0.00003083
+        'openai/gpt-oss-20b': { input: 0.17 / 1000000, output: 0.36 / 1000000 },
+        'openai/gpt-oss-120b': { input: 0.33 / 1000000, output: 0.71 / 1000000 },
+        'qwen/qwen3.8-27b': { input: 0.80 / 1000000, output: 4.00 / 1000000 },
+        'groq': { input: 0.17 / 1000000, output: 0.36 / 1000000 },
+        'whisper': 0.00001111
+    };
+
+    const getRatesForModel = (model: string) => {
+        if (model.includes('gpt-oss-120b')) return PRICING['openai/gpt-oss-120b'];
+        if (model.includes('qwen3.8-27b')) return PRICING['qwen/qwen3.8-27b'];
+        if (model.includes('gpt-oss-20b')) return PRICING['openai/gpt-oss-20b'];
+        return PRICING.groq;
     };
 
     const calculateCost = (data: UsageLog[]) => {
@@ -35,7 +45,7 @@ export const EnhancedTokenUsageStats = () => {
             if (log.model.includes('whisper')) {
                 sum += log.input_tokens * PRICING.whisper;
             } else {
-                const rates = PRICING.groq;
+                const rates = getRatesForModel(log.model);
                 sum += (log.input_tokens * rates.input) + (log.output_tokens * rates.output);
             }
         });
@@ -167,9 +177,10 @@ export const EnhancedTokenUsageStats = () => {
                                 </thead>
                                 <tbody className="divide-y-2 divide-[#240747]/10">
                                     {logs.map((log) => {
+                                        const rates = getRatesForModel(log.model);
                                         const cost = log.model.includes('whisper')
                                             ? log.input_tokens * PRICING.whisper
-                                            : (log.input_tokens * PRICING.groq.input) + (log.output_tokens * PRICING.groq.output);
+                                            : (log.input_tokens * rates.input) + (log.output_tokens * rates.output);
 
                                         return (
                                             <tr key={log.id} className="hover:bg-[#F6851B]/5 transition-colors">

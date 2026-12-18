@@ -102,11 +102,14 @@ OUTPUT FORMAT (JSON ONLY):
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: 'llama-3.1-70b-versatile',
+                model: 'openai/gpt-oss-120b',
                 messages: [
                     { role: "system", content: systemPrompt },
                     { role: "user", content: "Generate Evaluation now." }
                 ],
+                reasoning_effort: "low",
+                include_reasoning: false,
+                max_completion_tokens: 1500,
                 response_format: { type: "json_object" }
             })
         });
@@ -145,7 +148,7 @@ OUTPUT FORMAT (JSON ONLY):
             const { prompt_tokens, completion_tokens, total_tokens } = apiResponse.usage;
             await supabase.from('ai_usage_logs').insert({
                 provider: 'groq',
-                model: 'llama-3.1-70b-versatile',
+                model: 'openai/gpt-oss-120b',
                 input_tokens: prompt_tokens || 0,
                 output_tokens: completion_tokens || 0,
                 total_tokens: total_tokens || 0,

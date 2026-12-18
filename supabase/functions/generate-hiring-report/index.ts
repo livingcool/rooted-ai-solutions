@@ -77,7 +77,7 @@ serve(async (req) => {
         ...
         `;
 
-        // 3. Generate Report with Llama 3.3
+        // 3. Generate Report with OpenAI GPT-OSS 120B
         console.log("Generating report...");
         const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
             method: 'POST',
@@ -86,7 +86,10 @@ serve(async (req) => {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: 'llama-3.3-70b-versatile',
+                model: 'openai/gpt-oss-120b',
+                reasoning_effort: 'low',
+                include_reasoning: false,
+                max_completion_tokens: 2500,
                 messages: [
                     { role: "system", content: systemPrompt },
                     { role: "user", content: JSON.stringify(candidatesData) }
@@ -105,7 +108,7 @@ serve(async (req) => {
         if (json.usage) {
             await supabase.from('ai_usage_logs').insert({
                 provider: 'groq',
-                model: 'llama-3.3-70b-versatile',
+                model: 'openai/gpt-oss-120b',
                 input_tokens: json.usage.prompt_tokens || 0,
                 output_tokens: json.usage.completion_tokens || 0,
                 total_tokens: json.usage.total_tokens || 0,

@@ -53,7 +53,7 @@ serve(async (req) => {
 
         const formData = new FormData();
         formData.append('file', fileData, 'audio.webm'); // Assuming webm
-        formData.append('model', 'distil-whisper-large-v3-en');
+        formData.append('model', 'whisper-large-v3-turbo');
         formData.append('response_format', 'json');
 
         const transcriptionResponse = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
@@ -93,11 +93,14 @@ serve(async (req) => {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: 'llama3-8b-8192',
+                model: 'openai/gpt-oss-20b',
                 messages: [
                     { role: 'system', content: 'You are a helpful assistant that outputs JSON.' },
                     { role: 'user', content: prompt }
                 ],
+                reasoning_effort: 'low',
+                include_reasoning: false,
+                max_completion_tokens: 500,
                 response_format: { type: 'json_object' }
             })
         });
@@ -114,7 +117,7 @@ serve(async (req) => {
         if (analysisData.usage) {
             await supabaseAdmin.from('ai_usage_logs').insert({
                 provider: 'groq',
-                model: 'llama3-8b-8192',
+                model: 'openai/gpt-oss-20b',
                 input_tokens: analysisData.usage.prompt_tokens || 0,
                 output_tokens: analysisData.usage.completion_tokens || 0,
                 total_tokens: analysisData.usage.total_tokens || 0,

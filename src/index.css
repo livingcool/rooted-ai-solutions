@@ -245,6 +245,16 @@
     box-shadow: 5px 5px 0 #240747;
   }
 
+  .nb-tile-inverted {
+    background-color: #240747;
+    color: #F9EFE9;
+    position: relative;
+    overflow: hidden;
+    border-radius: 20px;
+    border: 2px solid #240747;
+    box-shadow: 5px 5px 0 #F6851B;
+  }
+
   .nb-tag {
     display: inline-block;
     font-family: var(--font-mono);
@@ -262,6 +272,12 @@
   .nb-tag-orange {
     background-color: #F6851B;
     color: #240747;
+  }
+
+  .nb-tag-inverted {
+    background-color: #240747;
+    color: #F9EFE9;
+    border-color: #240747;
   }
 
   .soft-dot-grid {

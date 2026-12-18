@@ -437,17 +437,17 @@ export const CandidateDetailDialog = ({
     return (
         <>
             <Dialog open={open} onOpenChange={onOpenChange}>
-                <DialogContent className="bg-[#F9EFE9] border-4 border-[#240747] p-0 overflow-hidden max-w-5xl max-h-[90vh] flex flex-col shadow-[16px_16px_0_#240747] rounded-3xl">
-                    <div className="nb-tile-inverted p-8 border-b-4 border-[#240747] rounded-none">
+                <DialogContent className="bg-[#F9EFE9] border-4 border-[#240747] p-0 overflow-hidden max-w-5xl max-h-[90vh] flex flex-col shadow-[16px_16px_0_#240747] rounded-3xl [&>button]:text-[#F9EFE9] [&>button]:opacity-90 [&>button:hover]:opacity-100">
+                    <div className="nb-tile-inverted p-8 border-b-4 border-[#240747] rounded-none shadow-none">
                         <DialogHeader>
                             <DialogTitle className="text-3xl font-black text-[#F9EFE9] uppercase tracking-tight">Candidate Profile: {selectedApp.full_name}</DialogTitle>
-                            <DialogDescription className="text-[#F9EFE9]/40 text-xs font-bold uppercase tracking-widest mt-1">
+                            <DialogDescription className="text-[#F9EFE9]/75 text-xs font-bold uppercase tracking-widest mt-1">
                                 Tactical performance analysis and operational assessment.
                             </DialogDescription>
                         </DialogHeader>
                     </div>
-                    <div className="flex-1 overflow-y-auto pr-4 min-h-0">
-                        <div className="space-y-8 p-1">
+                    <div className="flex-1 overflow-y-auto p-6 md:p-8 min-h-0">
+                        <div className="space-y-8">
                             {/* Header Section */}
                             <div className="flex justify-between items-start">
                                 <div>
@@ -468,38 +468,38 @@ export const CandidateDetailDialog = ({
                                     {/* Admin Super Powers Dropdown */}
                                     <DropdownMenu>
                                         <DropdownMenuTrigger asChild>
-                                            <Button variant="outline" className="border-white/20 bg-white/5 hover:bg-white/10 gap-2">
+                                            <Button variant="outline" className="border-2 border-[#240747] bg-white text-[#240747] hover:bg-[#F0DCC8] shadow-[3px_3px_0_#240747] font-bold gap-2">
                                                 Manage Application <MoreVertical className="w-4 h-4" />
                                             </Button>
                                         </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="end" className="bg-black border-white/20 text-white min-w-[220px]">
+                                        <DropdownMenuContent align="end" className="bg-white border-2 border-[#240747] text-[#240747] min-w-[220px] shadow-[4px_4px_0_#240747]">
                                             <DropdownMenuLabel>Move Candidate To...</DropdownMenuLabel>
-                                            <DropdownMenuSeparator className="bg-white/10" />
+                                            <DropdownMenuSeparator className="bg-[#240747]/15" />
 
-                                            <DropdownMenuItem onClick={() => setIsInviteOpen(true)} className="cursor-pointer hover:bg-white/10 focus:bg-white/10 gap-2">
-                                                <MoveRight className="w-4 h-4 text-blue-400" />
+                                            <DropdownMenuItem onClick={() => setIsInviteOpen(true)} className="cursor-pointer hover:bg-[#F9EFE9] focus:bg-[#F9EFE9] gap-2">
+                                                <MoveRight className="w-4 h-4 text-blue-600" />
                                                 <span>Communication Round</span>
                                             </DropdownMenuItem>
 
-                                            <DropdownMenuItem onClick={() => setIsTechnicalInviteOpen(true)} className="cursor-pointer hover:bg-white/10 focus:bg-white/10 gap-2">
-                                                <MoveRight className="w-4 h-4 text-purple-400" />
+                                            <DropdownMenuItem onClick={() => setIsTechnicalInviteOpen(true)} className="cursor-pointer hover:bg-[#F9EFE9] focus:bg-[#F9EFE9] gap-2">
+                                                <MoveRight className="w-4 h-4 text-purple-600" />
                                                 <span>Technical Round</span>
                                             </DropdownMenuItem>
 
-                                            <DropdownMenuItem onClick={() => setIsFinalInviteOpen(true)} className="cursor-pointer hover:bg-white/10 focus:bg-white/10 gap-2">
-                                                <MoveRight className="w-4 h-4 text-green-400" />
+                                            <DropdownMenuItem onClick={() => setIsFinalInviteOpen(true)} className="cursor-pointer hover:bg-[#F9EFE9] focus:bg-[#F9EFE9] gap-2">
+                                                <MoveRight className="w-4 h-4 text-emerald-600" />
                                                 <span>Final Interview</span>
                                             </DropdownMenuItem>
 
-                                            <DropdownMenuSeparator className="bg-white/10" />
+                                            <DropdownMenuSeparator className="bg-[#240747]/15" />
                                             <DropdownMenuLabel>Actions</DropdownMenuLabel>
 
-                                            <DropdownMenuItem onClick={handleMakeOffer} className="cursor-pointer hover:bg-white/10 focus:bg-white/10 gap-2">
-                                                <Check className="w-4 h-4 text-green-500" />
+                                            <DropdownMenuItem onClick={handleMakeOffer} className="cursor-pointer hover:bg-[#F9EFE9] focus:bg-[#F9EFE9] gap-2">
+                                                <Check className="w-4 h-4 text-emerald-600" />
                                                 <span>Make Job Offer</span>
                                             </DropdownMenuItem>
 
-                                            <DropdownMenuItem onClick={() => setIsRejectOpen(true)} className="cursor-pointer hover:bg-white/10 focus:bg-white/10 gap-2 text-red-400">
+                                            <DropdownMenuItem onClick={() => setIsRejectOpen(true)} className="cursor-pointer hover:bg-red-50 focus:bg-red-50 gap-2 text-red-600">
                                                 <X className="w-4 h-4" />
                                                 <span>Reject Candidate</span>
                                             </DropdownMenuItem>
@@ -514,7 +514,7 @@ export const CandidateDetailDialog = ({
                                                             fetchData();
                                                         }
                                                     }}
-                                                    className="cursor-pointer hover:bg-white/10 focus:bg-white/10 gap-2"
+                                                    className="cursor-pointer hover:bg-[#F9EFE9] focus:bg-[#F9EFE9] gap-2"
                                                 >
                                                     <RefreshCcw className="w-4 h-4" />
                                                     <span>Restore to Applied</span>
@@ -610,51 +610,64 @@ export const CandidateDetailDialog = ({
 
                             {/* Stepper */}
                             <div className="flex justify-between items-center relative mb-8 px-4">
-                                <div className="absolute left-0 right-0 top-1/2 h-0.5 bg-white/10 -z-10" />
+                                <div className="absolute left-4 right-4 top-4 h-0.5 bg-[#240747]/20 -z-0" />
                                 {[
                                     { id: 'resume', label: 'Resume Screening', status: 'Completed' },
                                     { id: 'communication', label: 'Communication', status: getStepStatus('communication') },
                                     { id: 'technical', label: 'Technical Round', status: getStepStatus('technical') },
                                     { id: 'final', label: 'Final Interview', status: getStepStatus('final') }
                                 ].map((step, idx) => (
-                                    <div key={step.id} className={`flex flex-col items-center gap-2 cursor-pointer group`} onClick={() => setActiveTab(step.id)}>
-                                        <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 transition-all duration-300 ${step.status === 'Completed' ? 'bg-green-500 border-green-500 text-black' : step.status === 'In Progress' ? 'bg-yellow-500 border-yellow-500 text-black animate-pulse' : 'bg-black border-white/20 text-white/40 group-hover:border-white/60'}`}>
+                                    <div key={step.id} className="relative z-10 flex flex-col items-center gap-2 cursor-pointer group" onClick={() => setActiveTab(step.id)}>
+                                        <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 font-bold transition-all duration-300 ${step.status === 'Completed' ? 'bg-emerald-600 border-emerald-700 text-white' : step.status === 'In Progress' ? 'bg-[#F6851B] border-[#240747] text-[#240747] animate-pulse' : 'bg-white border-[#240747]/40 text-[#240747] group-hover:border-[#240747]'}`}>
                                             {step.status === 'Completed' ? '✓' : idx + 1}
                                         </div>
-                                        <span className={`text-xs font-medium ${step.status === 'Completed' ? 'text-green-400' : step.status === 'In Progress' ? 'text-yellow-400' : 'text-white/40'}`}>{step.label}</span>
+                                        <span className={`text-xs font-bold ${step.status === 'Completed' ? 'text-emerald-700' : step.status === 'In Progress' ? 'text-[#9E4000]' : 'text-[#240747]/75 group-hover:text-[#240747]'}`}>{step.label}</span>
                                     </div>
                                 ))}
                             </div>
 
                             {/* Tabs */}
                             <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-                                <TabsList className="bg-white/5 border border-white/10 w-full justify-start rounded-lg p-1">
-                                    <TabsTrigger value="resume" className="data-[state=active]:bg-white/10">Resume & Profile</TabsTrigger>
-                                    <TabsTrigger value="communication" className="data-[state=active]:bg-white/10">Communication Round</TabsTrigger>
-                                    <TabsTrigger value="technical" className="data-[state=active]:bg-white/10">Technical Assessment</TabsTrigger>
-                                    <TabsTrigger value="final" className="data-[state=active]:bg-white/10">Final Interview</TabsTrigger>
+                                <TabsList className="bg-white border-2 border-[#240747] w-full justify-start rounded-xl p-1 h-auto flex-wrap gap-1">
+                                    <TabsTrigger value="resume" className="text-[#240747]/75 font-bold data-[state=active]:bg-[#240747] data-[state=active]:text-[#F9EFE9] rounded-lg">Resume & Profile</TabsTrigger>
+                                    <TabsTrigger value="communication" className="text-[#240747]/75 font-bold data-[state=active]:bg-[#240747] data-[state=active]:text-[#F9EFE9] rounded-lg">Communication Round</TabsTrigger>
+                                    <TabsTrigger value="technical" className="text-[#240747]/75 font-bold data-[state=active]:bg-[#240747] data-[state=active]:text-[#F9EFE9] rounded-lg">Technical Assessment</TabsTrigger>
+                                    <TabsTrigger value="final" className="text-[#240747]/75 font-bold data-[state=active]:bg-[#240747] data-[state=active]:text-[#F9EFE9] rounded-lg">Final Interview</TabsTrigger>
                                 </TabsList>
 
                                 <TabsContent value="resume" className="mt-4">
                                     <div className="flex flex-col gap-4">
-                                        <div className="bg-white/5 p-4 rounded-lg border border-white/10 h-[500px]">
+                                        <div className="bg-white p-4 rounded-2xl border-2 border-[#240747] shadow-[4px_4px_0_#240747] h-[500px] flex flex-col gap-2">
                                             {resumeUrl ? (
-                                                <iframe src={resumeUrl} className="w-full h-full rounded" />
+                                                <>
+                                                    <div className="flex justify-between items-center text-xs font-bold text-[#240747]/70">
+                                                        <span>Resume Preview</span>
+                                                        <a
+                                                            href={resumeUrl}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="text-[#9E4000] hover:underline"
+                                                        >
+                                                            Open in New Tab ↗
+                                                        </a>
+                                                    </div>
+                                                    <iframe src={resumeUrl} title="Candidate Resume" className="w-full flex-1 rounded-lg border border-[#240747]/15" />
+                                                </>
                                             ) : (
-                                                <div className="flex items-center justify-center h-full text-white/40 flex-col gap-2">
+                                                <div className="flex items-center justify-center h-full text-[#240747]/60 font-medium flex-col gap-2">
                                                     <FileText className="w-8 h-8" />
                                                     <span>No Resume Uploaded</span>
                                                 </div>
                                             )}
                                         </div>
 
-                                        <div className="bg-white/5 p-4 rounded-lg border border-white/10 space-y-2">
+                                        <div className="bg-white p-5 rounded-2xl border-2 border-[#240747] shadow-[4px_4px_0_#240747] space-y-3">
                                             <div className="flex justify-between items-center">
-                                                <h4 className="font-semibold text-white">AI Resume Analysis</h4>
+                                                <h4 className="font-black text-[#240747]">AI Resume Analysis</h4>
                                                 <Button
                                                     size="sm"
                                                     variant="outline"
-                                                    className="h-6 text-xs border-white/10 text-white/60 hover:text-white bg-transparent"
+                                                    className="h-7 text-xs border-2 border-[#240747] text-[#240747] hover:bg-[#F0DCC8] bg-white font-bold"
                                                     disabled={loading}
                                                     onClick={async () => {
                                                         if (!confirm("Re-run the entire AI analysis process for this candidate?")) return;
@@ -679,16 +692,16 @@ export const CandidateDetailDialog = ({
                                             </div>
                                             {selectedApp.ai_score && (
                                                 <div className="flex items-center gap-2 mb-2">
-                                                    <div className="text-sm text-white/60">Match Score:</div>
-                                                    <div className={`font-bold ${selectedApp.ai_score >= 80 ? 'text-green-400' : 'text-yellow-400'}`}>{selectedApp.ai_score}/100</div>
+                                                    <div className="text-sm font-bold text-[#240747]/70">Match Score:</div>
+                                                    <div className={`font-black ${selectedApp.ai_score >= 80 ? 'text-emerald-700' : 'text-[#9E4000]'}`}>{selectedApp.ai_score}/100</div>
                                                 </div>
                                             )}
                                             {selectedApp.ai_feedback ? (
-                                                <div className="bg-black/20 p-4 rounded text-sm text-white/80 whitespace-pre-wrap">
+                                                <div className="bg-[#F9EFE9] border border-[#240747]/20 p-4 rounded-xl text-sm text-[#240747] whitespace-pre-wrap">
                                                     {selectedApp.ai_feedback}
                                                 </div>
                                             ) : (
-                                                <div className="text-white/40 italic">No feedback text generated.</div>
+                                                <div className="text-[#240747]/60 italic text-sm">No feedback text generated.</div>
                                             )}
                                         </div>
 
@@ -698,15 +711,15 @@ export const CandidateDetailDialog = ({
                                 <TabsContent value="communication" className="mt-4 space-y-4">
                                     {/* Average Score Display */}
                                     {(selectedApp as any).communication_average_score && (
-                                        <Card className="bg-gradient-to-r from-purple-500/10 to-blue-500/10 border-purple-500/20">
+                                        <Card className="bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747]">
                                             <CardContent className="p-6">
                                                 <div className="flex items-center justify-between">
                                                     <div>
-                                                        <div className="text-sm text-white/60 mb-1">Average Communication Score</div>
-                                                        <div className="text-3xl font-bold text-white">
+                                                        <div className="text-sm font-bold text-[#240747]/70 mb-1">Average Communication Score</div>
+                                                        <div className="text-3xl font-black text-[#240747]">
                                                             {(selectedApp as any).communication_average_score}/100
                                                         </div>
-                                                        <div className="text-xs text-white/40 mt-1">
+                                                        <div className="text-xs font-medium text-[#240747]/60 mt-1">
                                                             Calculated across {((selectedApp as any).interviews || []).length} interview responses
                                                         </div>
                                                     </div>
@@ -716,7 +729,7 @@ export const CandidateDetailDialog = ({
                                                                 size="sm"
                                                                 onClick={handleApproveTechnicalRound}
                                                                 disabled={loading}
-                                                                className="bg-green-600 hover:bg-green-700"
+                                                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
                                                             >
                                                                 {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-2" />}
                                                                 Approve for Technical
@@ -739,28 +752,28 @@ export const CandidateDetailDialog = ({
 
                                     {/* Interview Responses */}
                                     {((selectedApp as any).interviews || []).length === 0 && (
-                                        <div className="text-center py-12 text-white/40 bg-white/5 rounded-lg border border-white/10">
-                                            <Mic className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                                        <div className="text-center py-12 text-[#240747]/60 font-medium bg-white rounded-2xl border-2 border-[#240747]">
+                                            <Mic className="w-8 h-8 mx-auto mb-2 opacity-60" />
                                             Candidate has not started the communication round yet.
                                         </div>
                                     )}
                                     {((selectedApp as any).interviews || []).map((int: any, i: number) => (
-                                        <Card key={i} className="bg-white/5 border-white/10">
+                                        <Card key={i} className="bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747] text-[#240747]">
                                             <CardHeader className="flex flex-row items-center justify-between">
                                                 <div>
-                                                    <CardTitle>Question {i + 1}</CardTitle>
-                                                    <div className="text-sm text-white/60 mt-1">{int.question}</div>
+                                                    <CardTitle className="text-[#240747]">Question {i + 1}</CardTitle>
+                                                    <div className="text-sm text-[#240747]/75 mt-1">{int.question}</div>
                                                 </div>
                                                 <div className="flex items-center gap-2">
                                                     {int.communication_score && (
-                                                        <Badge variant="outline" className={int.communication_score >= 80 ? 'border-green-500 text-green-400' : int.communication_score >= 60 ? 'border-yellow-500 text-yellow-400' : 'border-red-500 text-red-400'}>
+                                                        <Badge variant="outline" className={int.communication_score >= 80 ? 'border-emerald-600 text-emerald-700' : int.communication_score >= 60 ? 'border-amber-600 text-amber-700' : 'border-red-600 text-red-700'}>
                                                             {int.communication_score}/100
                                                         </Badge>
                                                     )}
                                                     <Button
                                                         size="sm"
                                                         variant="outline"
-                                                        className="h-6 text-xs border-white/10 text-white/60 hover:text-white bg-transparent"
+                                                        className="h-7 text-xs border-2 border-[#240747] text-[#240747] hover:bg-[#F0DCC8] bg-white font-bold"
                                                         disabled={loading}
                                                         onClick={async () => {
                                                             if (!confirm("Re-run AI Analysis for this Interview?")) return;
@@ -790,7 +803,7 @@ export const CandidateDetailDialog = ({
                                             </CardHeader>
                                             <CardContent>
                                                 {int.audio_url && <audio controls src={int.audio_url} className="w-full mb-4" />}
-                                                <div className="bg-black/20 p-4 rounded text-sm text-white/80 whitespace-pre-wrap font-mono">
+                                                <div className="bg-[#F9EFE9] border border-[#240747]/20 p-4 rounded-xl text-sm text-[#240747] whitespace-pre-wrap font-mono">
                                                     {int.ai_feedback || "No feedback generated."}
                                                 </div>
                                             </CardContent>
@@ -801,15 +814,15 @@ export const CandidateDetailDialog = ({
                                 <TabsContent value="technical" className="mt-4 space-y-4">
                                     {/* Admin Controls for Technical Round */}
                                     {selectedApp.status === 'Technical Round' && ((selectedApp as any).technical_assessments || []).length > 0 && (
-                                        <Card className="bg-gradient-to-r from-blue-500/10 to-purple-500/10 border-blue-500/20">
+                                        <Card className="bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747]">
                                             <CardContent className="p-4">
                                                 <div className="flex items-center justify-between">
                                                     <div>
-                                                        <div className="text-sm font-medium text-white mb-1">Technical Round Complete</div>
-                                                        <div className="text-xs text-white/60">Review the submission and decide next action</div>
+                                                        <div className="text-sm font-bold text-[#240747] mb-1">Technical Round Complete</div>
+                                                        <div className="text-xs text-[#240747]/70">Review the submission and decide next action</div>
                                                     </div>
                                                     <div className="flex gap-2">
-                                                        <Button size="sm" onClick={handleApproveFinalInterview} disabled={loading} className="bg-green-600 hover:bg-green-700">
+                                                        <Button size="sm" onClick={handleApproveFinalInterview} disabled={loading} className="bg-emerald-600 hover:bg-emerald-700 text-white">
                                                             {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-2" />}
                                                             Approve for Final Interview
                                                         </Button>
@@ -823,20 +836,20 @@ export const CandidateDetailDialog = ({
                                         </Card>
                                     )}
                                     {((selectedApp as any).technical_assessments || []).length === 0 && (
-                                        <div className="text-center py-12 text-white/40 bg-white/5 rounded-lg border border-white/10">
-                                            <Code className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                                        <div className="text-center py-12 text-[#240747]/60 font-medium bg-white rounded-2xl border-2 border-[#240747]">
+                                            <Code className="w-8 h-8 mx-auto mb-2 opacity-60" />
                                             No technical submissions yet.
                                         </div>
                                     )}
                                     {((selectedApp as any).technical_assessments || []).map((tech: any, i: number) => (
-                                        <Card key={i} className="bg-white/5 border-white/10">
+                                        <Card key={i} className="bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747] text-[#240747]">
                                             <CardHeader className="flex flex-row items-center justify-between">
-                                                <CardTitle>Submission {i + 1}</CardTitle>
+                                                <CardTitle className="text-[#240747]">Submission {i + 1}</CardTitle>
                                                 <div className="flex items-center gap-2">
                                                     <Button
                                                         size="sm"
                                                         variant="outline"
-                                                        className="h-6 text-xs border-white/10 text-white/60 hover:text-white bg-transparent"
+                                                        className="h-7 text-xs border-2 border-[#240747] text-[#240747] hover:bg-[#F0DCC8] bg-white font-bold"
                                                         disabled={loading}
                                                         onClick={async () => {
                                                             if (!confirm("Re-run AI Analysis for this Technical Submission?")) return;
@@ -861,13 +874,13 @@ export const CandidateDetailDialog = ({
                                                     >
                                                         {loading ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Sparkles className="w-3 h-3 mr-1" />} Retry AI
                                                     </Button>
-                                                    <div className="text-sm text-white/40">{new Date(tech.created_at || tech.updated_at).toLocaleString()}</div>
+                                                    <div className="text-sm font-medium text-[#240747]/60">{new Date(tech.created_at || tech.updated_at).toLocaleString()}</div>
                                                 </div>
                                             </CardHeader>
                                             <CardContent>
                                                 <div className="flex flex-wrap gap-4 mb-4">
-                                                    {tech.github_url && <a href={tech.github_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-blue-400 hover:text-blue-300 transition-colors bg-blue-500/10 px-3 py-1.5 rounded-md"><Github className="w-4 h-4" /> GitHub Repo</a>}
-                                                    {tech.deployed_url && <a href={tech.deployed_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-green-400 hover:text-green-300 transition-colors bg-green-500/10 px-3 py-1.5 rounded-md"><Globe className="w-4 h-4" /> Live Demo</a>}
+                                                    {tech.github_url && <a href={tech.github_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-blue-700 hover:text-blue-900 font-semibold transition-colors bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-md"><Github className="w-4 h-4" /> GitHub Repo</a>}
+                                                    {tech.deployed_url && <a href={tech.deployed_url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-emerald-700 hover:text-emerald-900 font-semibold transition-colors bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-md"><Globe className="w-4 h-4" /> Live Demo</a>}
                                                     {tech.video_url && (
                                                         <button
                                                             onClick={async () => {
@@ -885,7 +898,7 @@ export const CandidateDetailDialog = ({
                                                                     toast({ title: "Error", description: "Failed to load video: " + err.message, variant: "destructive" });
                                                                 }
                                                             }}
-                                                            className="flex items-center gap-2 text-purple-400 hover:text-purple-300 transition-colors bg-purple-500/10 px-3 py-1.5 rounded-md"
+                                                            className="flex items-center gap-2 text-purple-700 hover:text-purple-900 font-semibold transition-colors bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-md"
                                                         >
                                                             <Video className="w-4 h-4" /> Watch Video
                                                         </button>
@@ -903,7 +916,7 @@ export const CandidateDetailDialog = ({
                                                                     toast({ title: "Error", description: "Failed to load documentation", variant: "destructive" });
                                                                 }
                                                             }}
-                                                            className="flex items-center gap-2 text-orange-400 hover:text-orange-300 transition-colors bg-orange-500/10 px-3 py-1.5 rounded-md"
+                                                            className="flex items-center gap-2 text-[#9E4000] hover:text-[#7A3100] font-semibold transition-colors bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-md"
                                                         >
                                                             <FileText className="w-4 h-4" /> Documentation
                                                         </button>
@@ -912,35 +925,35 @@ export const CandidateDetailDialog = ({
                                                 <div className="space-y-4">
                                                     {tech.ai_score ? (
                                                         <>
-                                                            <div className="bg-white/5 p-4 rounded border border-white/10">
+                                                            <div className="bg-[#F9EFE9] p-4 rounded-xl border border-[#240747]/20">
                                                                 <div className="flex justify-between items-center mb-2">
-                                                                    <div className="font-semibold text-white">AI Analysis Score</div>
-                                                                    <div className={`text-xl font-bold ${tech.ai_score >= 80 ? 'text-green-400' : tech.ai_score >= 60 ? 'text-yellow-400' : 'text-red-400'}`}>{tech.ai_score}/100</div>
+                                                                    <div className="font-bold text-[#240747]">AI Analysis Score</div>
+                                                                    <div className={`text-xl font-black ${tech.ai_score >= 80 ? 'text-emerald-700' : tech.ai_score >= 60 ? 'text-[#9E4000]' : 'text-red-600'}`}>{tech.ai_score}/100</div>
                                                                 </div>
-                                                                <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
-                                                                    <div className={`h-full ${tech.ai_score >= 80 ? 'bg-green-500' : tech.ai_score >= 60 ? 'bg-yellow-500' : 'bg-red-500'}`} style={{ width: `${tech.ai_score}%` }}></div>
+                                                                <div className="w-full h-2.5 bg-[#240747]/10 rounded-full overflow-hidden">
+                                                                    <div className={`h-full ${tech.ai_score >= 80 ? 'bg-emerald-600' : tech.ai_score >= 60 ? 'bg-[#F6851B]' : 'bg-red-600'}`} style={{ width: `${tech.ai_score}%` }}></div>
                                                                 </div>
                                                             </div>
 
                                                             <div>
-                                                                <h4 className="text-sm font-medium text-white/60 mb-2">Feedback</h4>
-                                                                <div className="bg-black/20 p-4 rounded text-sm text-white/80 whitespace-pre-wrap">
+                                                                <h4 className="text-sm font-bold text-[#240747]/70 mb-2">Feedback</h4>
+                                                                <div className="bg-[#F9EFE9] border border-[#240747]/20 p-4 rounded-xl text-sm text-[#240747] whitespace-pre-wrap">
                                                                     {tech.ai_feedback}
                                                                 </div>
                                                             </div>
 
                                                             {tech.improvement_suggestions && (
                                                                 <div>
-                                                                    <h4 className="text-sm font-medium text-white/60 mb-2">Improvement Suggestions</h4>
-                                                                    <div className="bg-black/20 p-4 rounded text-sm text-white/80 whitespace-pre-wrap">
+                                                                    <h4 className="text-sm font-bold text-[#240747]/70 mb-2">Improvement Suggestions</h4>
+                                                                    <div className="bg-[#F9EFE9] border border-[#240747]/20 p-4 rounded-xl text-sm text-[#240747] whitespace-pre-wrap">
                                                                         {tech.improvement_suggestions}
                                                                     </div>
                                                                 </div>
                                                             )}
                                                         </>
                                                     ) : (
-                                                        <div className="text-center py-6 text-white/40 bg-white/5 rounded border border-white/10">
-                                                            <Brain className="w-6 h-6 mx-auto mb-2 opacity-50" />
+                                                        <div className="text-center py-6 text-[#240747]/60 font-medium bg-[#F9EFE9] rounded-xl border border-[#240747]/20">
+                                                            <Brain className="w-6 h-6 mx-auto mb-2 opacity-60" />
                                                             AI Analysis Pending...
                                                         </div>
                                                     )}
@@ -953,15 +966,15 @@ export const CandidateDetailDialog = ({
                                 <TabsContent value="final" className="mt-4 space-y-4">
                                     {/* Admin Controls for Final Interview */}
                                     {selectedApp.status === 'Final Interview' && ((selectedApp as any).final_interviews || []).some((int: any) => int.status === 'Analyzed') && (
-                                        <Card className="bg-gradient-to-r from-green-500/10 to-emerald-500/10 border-green-500/20">
+                                        <Card className="bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747]">
                                             <CardContent className="p-4">
                                                 <div className="flex items-center justify-between">
                                                     <div>
-                                                        <div className="text-sm font-medium text-white mb-1">Final Interview Complete</div>
-                                                        <div className="text-xs text-white/60">Make hiring decision</div>
+                                                        <div className="text-sm font-bold text-[#240747] mb-1">Final Interview Complete</div>
+                                                        <div className="text-xs text-[#240747]/70">Make hiring decision</div>
                                                     </div>
                                                     <div className="flex gap-2">
-                                                        <Button size="sm" onClick={handleMakeOffer} disabled={loading} className="bg-green-600 hover:bg-green-700">
+                                                        <Button size="sm" onClick={handleMakeOffer} disabled={loading} className="bg-emerald-600 hover:bg-emerald-700 text-white">
                                                             {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-2" />}
                                                             Make Job Offer
                                                         </Button>
@@ -975,20 +988,20 @@ export const CandidateDetailDialog = ({
                                         </Card>
                                     )}
                                     {((selectedApp as any).final_interviews || []).length === 0 ? (
-                                        <div className="text-center py-12 text-white/40 bg-white/5 rounded-lg border border-white/10">
-                                            <Brain className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                                        <div className="text-center py-12 text-[#240747]/60 font-medium bg-white rounded-2xl border-2 border-[#240747]">
+                                            <Brain className="w-8 h-8 mx-auto mb-2 opacity-60" />
                                             No final interview scheduled yet.
                                         </div>
                                     ) : (
                                         ((selectedApp as any).final_interviews || []).map((interview: any, i: number) => (
-                                            <Card key={i} className="bg-white/5 border-white/10">
+                                            <Card key={i} className="bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747] text-[#240747]">
                                                 <CardHeader className="flex flex-row items-center justify-between">
-                                                    <CardTitle>Interview Session</CardTitle>
+                                                    <CardTitle className="text-[#240747]">Interview Session</CardTitle>
                                                     <div className="flex gap-2 items-center">
                                                         <Button
                                                             size="sm"
                                                             variant="outline"
-                                                            className="text-white/60 hover:text-white border-white/10 bg-transparent text-xs h-7"
+                                                            className="text-[#240747] hover:bg-[#F0DCC8] border-2 border-[#240747] bg-white font-bold text-xs h-7"
                                                             disabled={loading}
                                                             onClick={async (e) => {
                                                                 e.stopPropagation();
@@ -1019,13 +1032,13 @@ export const CandidateDetailDialog = ({
                                                         <>
                                                             {/* Scores Grid */}
                                                             <div className="grid grid-cols-2 gap-4">
-                                                                <div className="bg-black/20 p-4 rounded border border-white/5 text-center">
-                                                                    <div className="text-sm text-white/60 mb-1">Confidence Score</div>
-                                                                    <div className="text-3xl font-bold text-blue-400">{((interview.ai_confidence_score || 0) * 100).toFixed(0)}%</div>
+                                                                <div className="bg-[#F9EFE9] p-4 rounded-xl border border-[#240747]/20 text-center">
+                                                                    <div className="text-sm font-bold text-[#240747]/70 mb-1">Confidence Score</div>
+                                                                    <div className="text-3xl font-black text-blue-700">{((interview.ai_confidence_score || 0) * 100).toFixed(0)}%</div>
                                                                 </div>
-                                                                <div className="bg-black/20 p-4 rounded border border-white/5 text-center">
-                                                                    <div className="text-sm text-white/60 mb-1">Role Fit</div>
-                                                                    <div className="text-3xl font-bold text-purple-400">{(interview.ai_role_fit_score || 0).toFixed(1)}/10</div>
+                                                                <div className="bg-[#F9EFE9] p-4 rounded-xl border border-[#240747]/20 text-center">
+                                                                    <div className="text-sm font-bold text-[#240747]/70 mb-1">Role Fit</div>
+                                                                    <div className="text-3xl font-black text-purple-700">{(interview.ai_role_fit_score || 0).toFixed(1)}/10</div>
                                                                 </div>
                                                             </div>
 
@@ -1034,7 +1047,7 @@ export const CandidateDetailDialog = ({
                                                                 <Button
                                                                     size="sm"
                                                                     variant="outline"
-                                                                    className="border-white/10 text-white/80 hover:bg-white/10 hover:text-white"
+                                                                    className="border-2 border-[#240747] text-[#240747] hover:bg-[#F0DCC8] bg-white font-bold"
                                                                     onClick={() => {
                                                                         const reportContent = [
                                                                             `ROOTED AI - CANDIDATE HIRING REPORT`,
@@ -1069,17 +1082,17 @@ export const CandidateDetailDialog = ({
                                                             </div>
 
                                                             {/* Recommendation */}
-                                                            <div className="flex items-center justify-between bg-white/5 p-4 rounded border border-white/10">
-                                                                <span className="font-semibold">AI Recommendation</span>
-                                                                <Badge className={`${interview.ai_recommendation === 'Strong Hire' || interview.ai_recommendation === 'Hire' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'} border-0 text-lg py-1 px-4`}>
+                                                            <div className="flex items-center justify-between bg-[#F9EFE9] p-4 rounded-xl border border-[#240747]/20">
+                                                                <span className="font-bold text-[#240747]">AI Recommendation</span>
+                                                                <Badge className={`${interview.ai_recommendation === 'Strong Hire' || interview.ai_recommendation === 'Hire' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'} border-0 text-lg py-1 px-4`}>
                                                                     {interview.ai_recommendation || 'N/A'}
                                                                 </Badge>
                                                             </div>
 
                                                             {/* Feedback */}
                                                             <div className="space-y-2">
-                                                                <h4 className="text-sm font-medium text-white/60">AI Feedback</h4>
-                                                                <div className="bg-black/20 p-4 rounded text-sm text-white/80 whitespace-pre-wrap">
+                                                                <h4 className="text-sm font-bold text-[#240747]/70">AI Feedback</h4>
+                                                                <div className="bg-[#F9EFE9] border border-[#240747]/20 p-4 rounded-xl text-sm text-[#240747] whitespace-pre-wrap">
                                                                     {interview.ai_feedback}
                                                                 </div>
                                                             </div>
@@ -1087,16 +1100,16 @@ export const CandidateDetailDialog = ({
                                                             {/* Transcript */}
                                                             {interview.transcript && (
                                                                 <div className="space-y-2">
-                                                                    <h4 className="text-sm font-medium text-white/60">Transcript</h4>
-                                                                    <div className="bg-black/20 p-4 rounded text-xs text-white/60 font-mono h-[200px] overflow-y-auto whitespace-pre-wrap">
+                                                                    <h4 className="text-sm font-bold text-[#240747]/70">Transcript</h4>
+                                                                    <div className="bg-[#F9EFE9] border border-[#240747]/20 p-4 rounded-xl text-xs text-[#240747]/80 font-mono h-[200px] overflow-y-auto whitespace-pre-wrap">
                                                                         {interview.transcript}
                                                                     </div>
                                                                 </div>
                                                             )}
                                                         </>
                                                     ) : (
-                                                        <div className="text-center py-8 text-white/40">
-                                                            <Loader2 className="w-6 h-6 mx-auto mb-2 animate-spin text-blue-400" />
+                                                        <div className="text-center py-8 text-[#240747]/60 font-medium">
+                                                            <Loader2 className="w-6 h-6 mx-auto mb-2 animate-spin text-[#F6851B]" />
                                                             Interview is {interview.status}... Waiting for completion and analysis.
                                                         </div>
                                                     )}

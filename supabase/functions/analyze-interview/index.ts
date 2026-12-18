@@ -144,7 +144,7 @@ serve(async (req) => {
         const transcription = await retry(async () => {
             const form = new FormData();
             form.append("file", audioBlob as Blob, "audio.webm");
-            form.append("model", "whisper-large-v3");
+            form.append("model", "whisper-large-v3-turbo");
 
             const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
                 method: "POST",
@@ -184,13 +184,15 @@ serve(async (req) => {
                 method: "POST",
                 headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    model: "qwen/qwen3-32b",
+                    model: "openai/gpt-oss-20b",
                     messages: [
                         { role: "system", content: "You are a concise assistant that MUST output JSON only." },
                         { role: "user", content: prompt },
                     ],
                     temperature: 0.1,
-                    max_tokens: 500,
+                    reasoning_effort: "low",
+                    include_reasoning: false,
+                    max_completion_tokens: 600,
                     response_format: { type: "json_object" },
                 }),
             });
@@ -207,7 +209,7 @@ serve(async (req) => {
                 const u = aiData.usage;
                 await supabaseAdmin.from("ai_usage_logs").insert({
                     provider: "groq",
-                    model: "qwen/qwen3-32b",
+                    model: "openai/gpt-oss-20b",
                     input_tokens: u.prompt_tokens ?? 0,
                     output_tokens: u.completion_tokens ?? 0,
                     total_tokens: u.total_tokens ?? 0,

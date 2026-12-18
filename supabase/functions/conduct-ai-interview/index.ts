@@ -64,7 +64,7 @@ serve(async (req) => {
         if (audioFile) {
             const transData = new FormData();
             transData.append('file', audioFile);
-            transData.append('model', 'whisper-large-v3');
+            transData.append('model', 'whisper-large-v3-turbo');
             transData.append('language', 'en'); // Improve accuracy for English
 
             // Context Prompting: Helps Whisper understand domain-specific terms
@@ -96,7 +96,9 @@ serve(async (req) => {
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
-                    model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+                    model: 'qwen/qwen3.8-27b',
+                    reasoning_format: 'hidden',
+                    max_completion_tokens: 100,
                     messages: [{
                         role: "user",
                         content: [
@@ -112,7 +114,7 @@ serve(async (req) => {
             if (visionJson.usage) {
                 await supabase.from('ai_usage_logs').insert({
                     provider: 'groq',
-                    model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+                    model: 'qwen/qwen3.8-27b',
                     input_tokens: visionJson.usage.prompt_tokens || 0,
                     output_tokens: visionJson.usage.completion_tokens || 0,
                     total_tokens: visionJson.usage.total_tokens || 0,
@@ -191,11 +193,14 @@ Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Submit / End Intervi
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: 'llama-3.3-70b-versatile',
+                model: 'openai/gpt-oss-20b',
                 messages: [
                     { role: "system", content: systemPrompt },
                     { role: "user", content: `(Candidate just said): "${userText || "..."}" \n(Vision analysis): ${visionContext}` }
                 ],
+                reasoning_effort: "low",
+                include_reasoning: false,
+                max_completion_tokens: 1200,
                 response_format: { type: "json_object" }
             })
         });
@@ -206,7 +211,7 @@ Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Submit / End Intervi
         if (chatJson.usage) {
             await supabase.from('ai_usage_logs').insert({
                 provider: 'groq',
-                model: 'qwen/qwen3-32b',
+                model: 'openai/gpt-oss-20b',
                 input_tokens: chatJson.usage.prompt_tokens || 0,
                 output_tokens: chatJson.usage.completion_tokens || 0,
                 total_tokens: chatJson.usage.total_tokens || 0,

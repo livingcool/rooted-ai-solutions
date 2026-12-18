@@ -94,8 +94,8 @@ serve(async (req) => {
             .update({ resume_text: resumeText })
             .eq('id', applicationId);
 
-        // 5. AI Analysis with Groq (Llama 3.3)
-        console.log("Analyzing with Groq (Llama 3.3 70B)...");
+        // 5. AI Analysis with Groq (OpenAI GPT-OSS 120B)
+        console.log("Analyzing with Groq (openai/gpt-oss-120b)...");
 
         const groqKey = Deno.env.get('GROQ_API_KEY');
         if (!groqKey) {
@@ -146,7 +146,7 @@ Provide your analysis in JSON format with these fields:
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
-                model: "llama-3.3-70b-versatile",
+                model: "openai/gpt-oss-120b",
                 messages: [
                     {
                         role: "system",
@@ -158,6 +158,8 @@ Provide your analysis in JSON format with these fields:
                     }
                 ],
                 temperature: 0.2,
+                reasoning_effort: "low",
+                include_reasoning: false,
                 max_completion_tokens: 1800,
                 response_format: { type: "json_object" }
             })
@@ -199,7 +201,7 @@ Provide your analysis in JSON format with these fields:
         if (chatJson.usage) {
             await supabaseAdmin.from('ai_usage_logs').insert({
                 provider: 'groq',
-                model: 'llama-3.3-70b-versatile',
+                model: 'openai/gpt-oss-120b',
                 input_tokens: chatJson.usage.prompt_tokens,
                 output_tokens: chatJson.usage.completion_tokens,
                 total_tokens: chatJson.usage.total_tokens,
@@ -250,7 +252,7 @@ Provide your analysis in JSON format with these fields:
 
             await supabaseAdmin.from('ai_usage_logs').insert({
                 provider: 'groq',
-                model: 'llama-3.3-70b-versatile',
+                model: 'openai/gpt-oss-120b',
                 input_tokens: 0,
                 output_tokens: 0,
                 total_tokens: 0,

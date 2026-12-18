@@ -20,13 +20,18 @@ interface UsageLog {
 }
 
 const GROQ_LIMITS = {
-    'qwen/qwen3-32b': {
-        limit: 500000,
-        label: 'Qwen 3 32B (Tokens/Day)',
+    'openai/gpt-oss-20b': {
+        limit: 200000,
+        label: 'GPT-OSS 20B (Tokens/Day)',
+        unit: 'tokens'
+    },
+    'openai/gpt-oss-120b': {
+        limit: 200000,
+        label: 'GPT-OSS 120B (Tokens/Day)',
         unit: 'tokens'
     },
     'whisper-large-v3-turbo': {
-        limit: 28800,
+        limit: 7200,
         label: 'Whisper V3 Turbo (Seconds/Day)',
         unit: 'seconds'
     }
@@ -41,7 +46,7 @@ export const TokenUsageStats = () => {
 
     // Pricing for estimation (per million tokens)
     const PRICING = {
-        'groq': { input: 0.59 / 1000000, output: 0.79 / 1000000 },
+        'groq': { input: 0.17 / 1000000, output: 0.36 / 1000000 },
         'google': { input: 0.075 / 1000000, output: 0.30 / 1000000 }
     };
 
@@ -172,7 +177,7 @@ export const TokenUsageStats = () => {
                         <Activity className="h-4 w-4 text-muted-foreground" />
                     </CardHeader>
                     <CardContent>
-                        <div className="text-xl font-bold">Llama 3.3 & Gemini</div>
+                        <div className="text-xl font-bold">GPT-OSS & Qwen</div>
                         <p className="text-xs text-muted-foreground">
                             Primary AI engines
                         </p>
@@ -181,7 +186,7 @@ export const TokenUsageStats = () => {
             </div>
 
             {/* Groq Limits Section */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {Object.entries(GROQ_LIMITS).map(([model, limitData]) => {
                     const today = new Date().toDateString();
                     // Filter logs for this model and today
@@ -240,7 +245,7 @@ export const TokenUsageStats = () => {
                     </SelectTrigger>
                     <SelectContent>
                         <SelectItem value="all">All Providers</SelectItem>
-                        <SelectItem value="groq">Groq (Llama)</SelectItem>
+                        <SelectItem value="groq">Groq (GPT-OSS / Qwen)</SelectItem>
                         <SelectItem value="google">Google (Gemini)</SelectItem>
                     </SelectContent>
                 </Select>
