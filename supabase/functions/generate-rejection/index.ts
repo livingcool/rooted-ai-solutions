@@ -12,7 +12,8 @@ serve(async (req) => {
     }
 
     try {
-        const { candidateName, jobTitle, reason } = await req.json()
+        const { candidateName, jobTitle, reason, stage } = await req.json()
+        const resolvedRole = jobTitle || "the position";
 
         const apiKey = Deno.env.get('GROQ_API_KEY');
         if (!apiKey) {
@@ -23,8 +24,9 @@ serve(async (req) => {
         const prompt = `
         You are an expert HR Specialist at "RootedAI". Write a polite, professional, and empathetic rejection email for a candidate.
         
-        Candidate Name: ${candidateName}
-        Job Title: ${jobTitle}
+        Candidate Name: ${candidateName || "Candidate"}
+        Job Title: ${resolvedRole}
+        Application Stage: ${stage || "Application Review"}
         Specific Reason (if any): ${reason || "General competitive pool"}
         
         The tone should be respectful and encouraging. Keep it concise (under 150 words). Explicitly mention "RootedAI" as the company name.

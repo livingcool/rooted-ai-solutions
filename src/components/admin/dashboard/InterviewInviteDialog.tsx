@@ -21,25 +21,25 @@ export const InterviewInviteDialog = ({
 }: InterviewInviteDialogProps) => {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="bg-black border-white/10 text-white max-w-sm">
+            <DialogContent className="bg-[#F9EFE9] border-4 border-[#240747] text-[#240747] max-w-sm shadow-[10px_10px_0_#240747] rounded-2xl">
                 <DialogHeader>
-                    <DialogTitle>Invite to Interview</DialogTitle>
-                    <DialogDescription className="text-white/60">
+                    <DialogTitle className="text-xl font-black text-[#240747]">Invite to Interview</DialogTitle>
+                    <DialogDescription className="text-[#240747]/70 font-medium">
                         Set a deadline for the communication assessment.
                     </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 py-4">
                     <div className="space-y-2">
-                        <label className="text-sm font-medium">Deadline</label>
+                        <label className="text-sm font-bold text-[#240747]">Deadline</label>
                         <input
                             type="datetime-local"
-                            className="flex h-10 w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-white/20 [color-scheme:dark]"
+                            className="flex h-10 w-full rounded-xl border-2 border-[#240747] bg-white px-3 py-2 text-sm text-[#240747] font-medium placeholder:text-[#240747]/40 focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
                             value={deadline}
                             onChange={(e) => setDeadline(e.target.value)}
                         />
                     </div>
                     <Button
-                        className="w-full bg-white text-black hover:bg-white/90"
+                        className="w-full bg-[#240747] text-[#F9EFE9] hover:bg-[#240747]/90 font-bold"
                         onClick={handleInvite}
                         disabled={loading}
                     >

@@ -197,18 +197,21 @@ export const CandidateDetailDialog = ({
         if (!selectedApp) return;
         setGeneratingRejection(true);
         try {
-            const { data, error } = await supabase.functions.invoke('generate-rejection-email', {
+            const jobTitle = (selectedApp as any).jobs?.title || "the role";
+            const { data, error } = await supabase.functions.invoke('generate-rejection', {
                 body: {
                     candidateName: selectedApp.full_name,
+                    jobTitle,
                     reason: rejectionReason,
                     stage: selectedApp.status
                 }
             });
             if (error) throw error;
+            if (data?.error) throw new Error(data.error);
             setRejectionEmail({ subject: data.subject, body: data.body });
         } catch (error: any) {
             console.error("Error generating rejection:", error);
-            toast({ title: "Error", description: "Failed to generate email.", variant: "destructive" });
+            toast({ title: "Error", description: error.message || "Failed to generate email.", variant: "destructive" });
         } finally {
             setGeneratingRejection(false);
         }
@@ -218,14 +221,15 @@ export const CandidateDetailDialog = ({
         if (!selectedApp) return;
         setLoading(true);
         try {
-            const { error } = await supabase.functions.invoke('send-rejection-email', {
+            const { data, error } = await supabase.functions.invoke('send-rejection-email', {
                 body: {
                     email: selectedApp.email,
                     subject: rejectionEmail.subject || "Application Update",
-                    body: rejectionEmail.body || "Thank you for applyin..."
+                    body: rejectionEmail.body || "Thank you for applying to RootedAI. After careful review, we have decided to move forward with other candidates at this time."
                 }
             });
             if (error) throw error;
+            if (data?.error) throw new Error(data.error);
 
             await supabase
                 .from('applications' as any)
@@ -238,7 +242,7 @@ export const CandidateDetailDialog = ({
             setSelectedApp(null);
         } catch (error: any) {
             console.error("Error rejecting:", error);
-            toast({ title: "Error", description: "Failed to reject candidate.", variant: "destructive" });
+            toast({ title: "Error", description: error.message || "Failed to reject candidate.", variant: "destructive" });
         } finally {
             setLoading(false);
         }
@@ -525,19 +529,19 @@ export const CandidateDetailDialog = ({
 
                                     {/* Final Invite Dialog (Custom) */}
                                     <Dialog open={isFinalInviteOpen} onOpenChange={setIsFinalInviteOpen}>
-                                        <DialogContent className="bg-black border-white/10 text-white">
+                                        <DialogContent className="bg-[#F9EFE9] border-4 border-[#240747] text-[#240747] shadow-[10px_10px_0_#240747] rounded-2xl">
                                             <DialogHeader>
-                                                <DialogTitle>Schedule Final Interview</DialogTitle>
-                                                <DialogDescription>
+                                                <DialogTitle className="text-xl font-black text-[#240747]">Schedule Final Interview</DialogTitle>
+                                                <DialogDescription className="text-[#240747]/70 font-medium">
                                                     Select a strict time slot. The system will check for conflicts.
                                                 </DialogDescription>
                                             </DialogHeader>
                                             <div className="py-4 space-y-4">
                                                 <div className="space-y-2">
-                                                    <label className="text-sm">Interview Date & Time</label>
+                                                    <label className="text-sm font-bold text-[#240747]">Interview Date & Time</label>
                                                     <input
                                                         type="datetime-local"
-                                                        className="w-full bg-white/5 border border-white/10 rounded px-3 py-2 text-white [color-scheme:dark]"
+                                                        className="w-full bg-white border-2 border-[#240747] rounded-xl px-3 py-2 text-[#240747] font-medium focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
                                                         value={finalScheduledAt}
                                                         onChange={(e) => setFinalScheduledAt(e.target.value)}
                                                     />
@@ -545,7 +549,7 @@ export const CandidateDetailDialog = ({
                                                 <Button
                                                     onClick={handleFinalInvite}
                                                     disabled={loading}
-                                                    className="w-full bg-green-600 hover:bg-green-500"
+                                                    className="w-full bg-[#240747] hover:bg-[#240747]/90 text-[#F9EFE9] font-bold"
                                                 >
                                                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Send Invitation"}
                                                 </Button>
@@ -1153,18 +1157,18 @@ export const CandidateDetailDialog = ({
             />
 
             <Dialog open={isRejectOpen} onOpenChange={setIsRejectOpen}>
-                <DialogContent className="bg-black border-white/10 text-white max-w-lg">
+                <DialogContent className="bg-[#F9EFE9] border-4 border-[#240747] text-[#240747] max-w-lg shadow-[10px_10px_0_#240747] rounded-2xl">
                     <DialogHeader>
-                        <DialogTitle>Reject Candidate</DialogTitle>
-                        <DialogDescription className="text-white/60">
+                        <DialogTitle className="text-2xl font-black text-[#240747]">Reject Candidate</DialogTitle>
+                        <DialogDescription className="text-[#240747]/70 font-medium">
                             Generate a polite rejection email and update status.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
                         <div className="space-y-2">
-                            <label className="text-sm font-medium">Reason (Optional)</label>
+                            <label className="text-sm font-bold text-[#240747]">Reason (Optional)</label>
                             <Textarea
-                                className="flex min-h-[80px] w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-white/20"
+                                className="flex min-h-[80px] w-full rounded-xl border-2 border-[#240747] bg-white px-3 py-2 text-sm text-[#240747] placeholder:text-[#240747]/40 focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
                                 placeholder="e.g. Not enough experience with React..."
                                 value={rejectionReason}
                                 onChange={(e) => setRejectionReason(e.target.value)}
@@ -1174,25 +1178,25 @@ export const CandidateDetailDialog = ({
                         <Button
                             type="button"
                             variant="outline"
-                            className="w-full border-white/10 hover:bg-white/10 text-white"
+                            className="w-full border-2 border-[#240747] bg-white hover:bg-[#F0DCC8] text-[#240747] font-bold shadow-[3px_3px_0_#240747]"
                             onClick={handleGenerateRejection}
                             disabled={generatingRejection}
                         >
-                            {generatingRejection ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2 text-yellow-400" />}
+                            {generatingRejection ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2 text-[#F6851B]" />}
                             Generate Rejection Email with AI
                         </Button>
 
                         {rejectionEmail.body && (
-                            <div className="space-y-2 bg-white/5 p-4 rounded-md border border-white/10">
-                                <div className="text-sm font-bold text-white/80">Subject: {rejectionEmail.subject}</div>
-                                <div className="text-sm text-white/60 whitespace-pre-wrap">{rejectionEmail.body}</div>
+                            <div className="space-y-2 bg-white p-4 rounded-xl border-2 border-[#240747]">
+                                <div className="text-sm font-bold text-[#240747]">Subject: {rejectionEmail.subject}</div>
+                                <div className="text-sm text-[#240747]/80 whitespace-pre-wrap">{rejectionEmail.body}</div>
                             </div>
                         )}
 
                         <div className="flex gap-3 pt-2">
-                            <Button variant="ghost" className="flex-1 hover:bg-white/10" onClick={() => setIsRejectOpen(false)}>Cancel</Button>
+                            <Button variant="ghost" className="flex-1 border-2 border-[#240747] bg-white text-[#240747] hover:bg-[#F0DCC8] font-bold" onClick={() => setIsRejectOpen(false)}>Cancel</Button>
                             <Button
-                                className="flex-1 bg-red-600 hover:bg-red-700 text-white"
+                                className="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold border-2 border-[#240747]"
                                 onClick={handleConfirmRejection}
                                 disabled={loading}
                             >
