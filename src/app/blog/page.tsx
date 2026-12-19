@@ -10,7 +10,14 @@ export default function BlogListing() {
   const { openLeadModal } = useModal();
   const [activeCategory, setActiveCategory] = useState<string>("All");
 
-  const categories = ["All", "Visual Inspection", "Feasibility Guide", "Applications"];
+  const categories = [
+    "All",
+    "Software & ML",
+    "AI Agents",
+    "Visual Inspection",
+    "Feasibility Guide",
+    "Applications",
+  ];
   const filteredPosts =
     activeCategory === "All"
       ? blogPosts
@@ -23,11 +30,11 @@ export default function BlogListing() {
           <div className="max-w-3xl space-y-4">
             <span className="rooted-eyebrow">Insights &amp; Guides</span>
             <h1 className="font-display text-4xl font-extrabold tracking-tight text-[#240747] sm:text-5xl">
-              Practical Guides on Visual Quality Inspection
+              Guides on Applied ML, Software &amp; Visual AI
             </h1>
             <p className="text-base leading-relaxed text-[#433A4D] sm:text-lg">
-              Plain-English articles for factory owners, plant heads, and
-              quality managers exploring camera-based AI inspection.
+              Practical engineering articles for founders, CTOs, plant heads, and
+              quality managers building production ML, AI agents, and camera inspection systems.
             </p>
           </div>
         </div>

@@ -70,13 +70,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const canonicalSlug = CANONICAL_SLUG_MAP[serviceSlug.toLowerCase()] || serviceSlug;
 
   return {
-    title: detail.tag,
-    robots: {
-      index: false,
-      follow: false,
-    },
+    title: `${detail.tag} — ${detail.headline}`,
+    description: `${detail.subline} ${detail.body}`.slice(0, 158),
+    keywords: [
+      detail.tag,
+      `${detail.tag} India`,
+      ...detail.useCases.slice(0, 4),
+      "RootedAI",
+    ],
     alternates: {
-      canonical: `https://www.rootedai.co.in/computer-vision-development`,
+      canonical: `https://www.rootedai.co.in/services/${canonicalSlug}`,
+    },
+    openGraph: {
+      title: `${detail.tag} | RootedAI`,
+      description: detail.subline,
+      url: `https://www.rootedai.co.in/services/${canonicalSlug}`,
+      type: "website",
     },
   };
 }
@@ -112,5 +121,28 @@ export default function ServicePage({ params }: Props) {
     return notFound();
   }
 
-  return <ServicePageClient serviceSlug={serviceSlug} />;
+  const serviceJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Service",
+    name: `${detail.tag} — ${detail.headline}`,
+    description: detail.body,
+    provider: {
+      "@type": "Organization",
+      name: "RootedAI",
+      url: "https://www.rootedai.co.in",
+    },
+    areaServed: ["IN", "Global"],
+    url: `https://www.rootedai.co.in/services/${canonicalSlug || serviceSlug}`,
+    serviceType: detail.tag,
+  };
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(serviceJsonLd) }}
+      />
+      <ServicePageClient serviceSlug={serviceSlug} />
+    </>
+  );
 }

@@ -1,27 +1,53 @@
 # RootedAI
 
-> RootedAI builds AI-powered visual quality inspection systems and custom computer vision solutions for manufacturing factories in Hosur, Tamil Nadu and remotely across India.
+> RootedAI is an applied AI, machine learning, custom software, and industrial computer vision engineering company based in Hosur, Tamil Nadu and serving clients across India and globally.
 
-RootedAI helps manufacturing companies use cameras and AI to spot visible product defects automatically — including surface scratches, dents, cracks, missing components, and assembly errors.
+RootedAI helps organizations solve two core engineering problem sets:
+1. **Software, Applied Machine Learning & AI Agents**: Custom ML model development, real-time FinTech fraud detection & risk scoring, autonomous AI chatbots connected directly to CRM/ERP systems, private enterprise RAG & document intelligence, predictive analytics, and AI-native full-stack MVPs.
+2. **Industrial Computer Vision (Rooted Inspect)**: Automated optical quality inspection for manufacturing lines—detecting gear grinding defects, CNC surface scratches/dents, molded rubber/plastic flash, missing assembly parts, and vision-guided coating/painting.
 
-## Core Solutions
+## Problem-Led Solution Blueprints
+- [Solutions Hub](https://www.rootedai.co.in/solutions): All Software, ML, and Industrial Vision problem blueprints.
+- [AI Fraud Detection & Risk Scoring](https://www.rootedai.co.in/solutions/ai-fraud-detection-risk-scoring): Real-time behavioral ML and rule engines for FinTech platforms.
+- [AI Chatbots & CRM/ERP Integration](https://www.rootedai.co.in/solutions/ai-chatbot-crm-erp-integration): Two-way tool-calling AI agents synced with Zoho, HubSpot, Odoo, SAP, and WhatsApp.
+- [Custom AI-Native MVP Engineering](https://www.rootedai.co.in/solutions/custom-ai-native-mvp-development): Turning product roadmaps into production Next.js, PostgreSQL, and AI platforms.
+- [Enterprise RAG & Document Intelligence](https://www.rootedai.co.in/solutions/enterprise-rag-document-intelligence): Contract NLP, PDF extraction, and citation-backed private knowledge Q&A.
+- [Predictive Maintenance & Demand Forecasting](https://www.rootedai.co.in/solutions/predictive-maintenance-demand-forecasting): Forecasting equipment downtime, yield defects, and demand.
+- [Custom ML Model Development & MLOps](https://www.rootedai.co.in/solutions/custom-ml-model-development-deployment): End-to-end model training, edge quantization, and drift monitoring.
+- [Gear Grinding Defect Inspection](https://www.rootedai.co.in/solutions/gear-grinding-defect-inspection): Multi-angle optical AI detection for grinding burns, chatter, and micro-cracks.
+- [CNC Scratch & Burr Inspection](https://www.rootedai.co.in/solutions/cnc-surface-scratch-dent-inspection): Automated camera quality screening for machined aluminum and steel parts.
+- [Molded Gasket & Plastic Flash Detection](https://www.rootedai.co.in/solutions/molded-gasket-plastic-defect-detection): High-contrast backlit optical inspection for molded rubber and plastics.
+- [Vision-Guided Paint & Coating Automation](https://www.rootedai.co.in/solutions/vision-guided-paint-coating-automation): Real-time surface boundary perception and spray-controller integration.
 
-- [Rooted Inspect](https://www.rootedai.co.in/rooted-inspect): Our configurable AI visual inspection software designed to help factories spot defects and review product quality.
-- [AI Visual Inspection](https://www.rootedai.co.in/ai-quality-inspection): Camera-based inspection systems built for production lines and quality-control stations.
-- [Custom Computer Vision](https://www.rootedai.co.in/computer-vision-development): Custom defect detection, classification, segmentation, and anomaly detection tailored to specific parts.
-- [Machine Learning Solutions](https://www.rootedai.co.in/machine-learning-solutions): Dataset preparation, training, evaluation, and optimization on real manufacturing samples.
-- [Inspection Automation & Integration](https://www.rootedai.co.in/ai-integration-deployment): Connecting cameras, operator review screens, and quality logs into factory workflows.
+## Software, ML & Vision Services
+- [All Services](https://www.rootedai.co.in/services)
+- [Custom ML Development (MLaaS)](https://www.rootedai.co.in/services/mlaas)
+- [AI Agents](https://www.rootedai.co.in/services/ai-agents)
+- [Process Automation](https://www.rootedai.co.in/services/process-automation)
+- [Custom Software & Web Solutions](https://www.rootedai.co.in/services/web-solutions)
+- [NLP Systems](https://www.rootedai.co.in/services/nlp-systems)
+- [Predictive Analytics](https://www.rootedai.co.in/services/predictive-analytics)
+- [Enterprise Security AI](https://www.rootedai.co.in/services/enterprise-security)
+- [AI Safety & Guardrails](https://www.rootedai.co.in/services/ai-safety)
+- [Rooted Inspect](https://www.rootedai.co.in/rooted-inspect)
+- [AI Visual Inspection](https://www.rootedai.co.in/ai-quality-inspection)
+- [Custom Computer Vision](https://www.rootedai.co.in/computer-vision-development)
+- [Machine Learning Solutions](https://www.rootedai.co.in/machine-learning-solutions)
+- [Inspection Automation & Integration](https://www.rootedai.co.in/ai-integration-deployment)
 
-## Industries & Operations
+## Hubs & Locations
+- [All Locations](https://www.rootedai.co.in/locations)
+- [Hosur](https://www.rootedai.co.in/locations/hosur)
+- [Coimbatore](https://www.rootedai.co.in/locations/coimbatore)
+- [Chennai](https://www.rootedai.co.in/locations/chennai)
+- [Bengaluru](https://www.rootedai.co.in/locations/bengaluru)
+- [Pune](https://www.rootedai.co.in/locations/pune)
+- [Hyderabad](https://www.rootedai.co.in/locations/hyderabad)
+- [Ahmedabad](https://www.rootedai.co.in/locations/ahmedabad)
 
-- [Manufacturing Industries](https://www.rootedai.co.in/industries/manufacturing): Visual inspection applications across automotive components, CNC machining, plastic moulding, metal fabrication, and industrial components.
-- [Inspection Demonstrations](https://www.rootedai.co.in/demonstrations): Working demonstrations and prototypes showing defect highlighting and human review.
-- [How We Work](https://www.rootedai.co.in/how-we-work): Discovery, sample feasibility check, pilot testing, and deployment process.
-- [Hosur & Remote Operations](https://www.rootedai.co.in/locations/hosur): On-site support in Hosur, Tamil Nadu and remote pilot delivery across India.
-
-## Company & Contact
-
-- [About RootedAI](https://www.rootedai.co.in/about): Company focus, engineering philosophy, and practical manufacturing approach.
-- [FAQ](https://www.rootedai.co.in/faq): Answers on feasibility, human-in-the-loop review, and getting started.
-- [Careers](https://www.rootedai.co.in/careers): Open roles in Computer Vision Engineering and Industrial Business Development.
-- [Contact RootedAI](https://www.rootedai.co.in/contact): Enquiry form and direct contact (`info@rootedai.co.in`, `+91-7904168521`, [WhatsApp](https://wa.me/917904168521)).
+## Company, Guides & Contact
+- [Engineering Blog & Guides](https://www.rootedai.co.in/blog)
+- [Inspection Demonstrations](https://www.rootedai.co.in/demonstrations)
+- [How We Work](https://www.rootedai.co.in/how-we-work)
+- [About RootedAI](https://www.rootedai.co.in/about)
+- [Contact RootedAI](https://www.rootedai.co.in/contact): `info@rootedai.co.in`, `+91-7904168521`, [WhatsApp](https://wa.me/917904168521), [Calendly](https://calendly.com/rootedaiofficial).

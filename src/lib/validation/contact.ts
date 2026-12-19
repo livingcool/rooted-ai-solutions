@@ -8,6 +8,12 @@ export const INDUSTRY_OPTIONS = [
   "Industrial Equipment Manufacturing",
   "Precision Engineering",
   "Other Manufacturing",
+  "FinTech & Financial Services",
+  "SaaS & Technology",
+  "Real Estate & PropTech",
+  "Healthcare & EdTech",
+  "E-Commerce & Retail",
+  "Other Business / Startup",
 ] as const;
 
 export const CURRENT_INSPECTION_METHODS = [
@@ -15,6 +21,8 @@ export const CURRENT_INSPECTION_METHODS = [
   "Sampling / Gauge Checks",
   "Existing Vision / Camera System",
   "No Formal Visual Inspection Process",
+  "Manual Workflows / Spreadsheets",
+  "New Software / ML Build",
   "Other",
 ] as const;
 
@@ -22,6 +30,9 @@ export const PROJECT_REQUIREMENTS = [
   "AI Inspection Assessment (Feasibility)",
   "AI Pilot Project",
   "Production Implementation",
+  "Custom ML Model / Predictive Analytics",
+  "AI Agents & CRM/ERP Automation",
+  "Custom AI-Native Software / MVP",
   "Managed AI Support",
   "Exploring Options",
 ] as const;
@@ -45,15 +56,15 @@ export const inspectionEnquirySchema = z.object({
   componentManufactured: z
     .string()
     .trim()
-    .min(2, "Please specify the product or component manufactured"),
+    .min(2, "Please specify the product, component, or system"),
   currentInspectionMethod: z
     .string()
     .trim()
-    .min(2, "Please select your current inspection method"),
+    .min(2, "Please select your current process or method"),
   inspectionChallenge: z
     .string()
     .trim()
-    .min(10, "Please describe the inspection challenge (at least 10 characters)"),
+    .min(10, "Please describe your challenge or requirement (at least 10 characters)"),
   expectedRequirement: z
     .string()
     .trim()

@@ -2,6 +2,7 @@ User-agent: *
 Allow: /
 Disallow: /admin-hiring
 Disallow: /admin-pass-set
+Disallow: /lead-pipeline
 Disallow: /ai-interview
 Disallow: /assessment
 Disallow: /interview

@@ -27,6 +27,26 @@ const NAV_ITEMS: NavItem[] = [
     name: "Solutions",
     items: [
       {
+        name: "Solutions Hub (All Problems)",
+        href: "/solutions",
+        desc: "Browse Software, ML & Vision problem blueprints",
+      },
+      {
+        name: "Applied ML & Software Services",
+        href: "/services",
+        desc: "Custom ML models, AI agents & scalable software",
+      },
+      {
+        name: "AI Agents & CRM/ERP",
+        href: "/services/ai-agents",
+        desc: "Autonomous workflows, support & RAG pipelines",
+      },
+      {
+        name: "Custom Software & MVPs",
+        href: "/services/web-solutions",
+        desc: "Full-stack AI-native SaaS, portals & platforms",
+      },
+      {
         name: "AI Visual Inspection",
         href: "/ai-quality-inspection",
         desc: "Camera-based quality checks for factory lines",

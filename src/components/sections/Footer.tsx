@@ -7,11 +7,16 @@ import { useModal } from "@/context/ModalContext";
 import RootedLogo from "../ui/RootedLogo";
 
 const SOLUTIONS_LINKS = [
+  { name: "Solutions Hub", href: "/solutions" },
+  { name: "Applied ML & Software", href: "/services" },
+  { name: "AI Agents & CRM/ERP", href: "/services/ai-agents" },
+  { name: "Custom Software & MVPs", href: "/services/web-solutions" },
+  { name: "Predictive Analytics & ML", href: "/services/predictive-analytics" },
   { name: "Rooted Inspect", href: "/rooted-inspect" },
   { name: "AI Visual Inspection", href: "/ai-quality-inspection" },
   { name: "Custom Computer Vision", href: "/computer-vision-development" },
   { name: "Machine Learning Solutions", href: "/machine-learning-solutions" },
-  { name: "Inspection Automation & Integration", href: "/ai-integration-deployment" },
+  { name: "Inspection Integration", href: "/ai-integration-deployment" },
 ];
 
 const INDUSTRIES_LINKS = [
@@ -20,11 +25,13 @@ const INDUSTRIES_LINKS = [
   { name: "Plastic Manufacturing", href: "/industries/manufacturing#plastic" },
   { name: "Metal Fabrication", href: "/industries/manufacturing#metal" },
   { name: "Industrial Components", href: "/industries/manufacturing#electronics" },
+  { name: "Service Locations", href: "/locations" },
 ];
 
 const COMPANY_LINKS = [
   { name: "About Us", href: "/about" },
   { name: "How We Work", href: "/how-we-work" },
+  { name: "Technical Blog", href: "/blog" },
   { name: "Inspection Demos", href: "/demonstrations" },
   { name: "Careers", href: "/careers" },
   { name: "DM Lab", href: "/decision-making" },
@@ -176,7 +183,7 @@ export default function Footer() {
 
             <div className="rounded-2xl border-2 border-[#240747] bg-[#F9EFE9] p-4 shadow-[4px_4px_0_#240747]">
               <p className="mb-3 text-xs font-medium leading-relaxed text-[#240747]/80">
-                Have a part or surface defect you want to inspect automatically?
+                Building applied ML software, AI agents, or automated visual inspection?
               </p>
               <button
                 type="button"

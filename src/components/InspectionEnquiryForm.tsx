@@ -35,6 +35,9 @@ export default function InspectionEnquiryForm({
   const recaptchaSiteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY || "";
   const recaptchaRef = useRef<ReCAPTCHA>(null);
 
+  const [enquiryTrack, setEnquiryTrack] = useState<"vision" | "software">(
+    "vision"
+  );
   const [formState, setFormState] = useState({
     fullName: "",
     companyName: "",
@@ -194,8 +197,51 @@ export default function InspectionEnquiryForm({
   const labelClass =
     "block font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-[#240747]/75 mb-1.5";
 
+  const switchTrack = (track: "vision" | "software") => {
+    setEnquiryTrack(track);
+    if (track === "software") {
+      setFormState((prev) => ({
+        ...prev,
+        industry: "SaaS & Technology",
+        currentInspectionMethod: "New Software / ML Build",
+        expectedRequirement: "Custom AI-Native Software / MVP",
+      }));
+    } else {
+      setFormState((prev) => ({
+        ...prev,
+        industry: defaultIndustry,
+        currentInspectionMethod: "Manual Visual Inspection",
+        expectedRequirement: defaultRequirement,
+      }));
+    }
+  };
+
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <div className="flex flex-wrap gap-2 rounded-xl border border-[#240747]/20 bg-[#FAF7F4] p-1.5">
+        <button
+          type="button"
+          onClick={() => switchTrack("vision")}
+          className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold transition ${
+            enquiryTrack === "vision"
+              ? "bg-[#240747] text-[#F9EFE9]"
+              : "text-[#240747] hover:bg-[#F0DCC8]"
+          }`}
+        >
+          AI Visual Inspection
+        </button>
+        <button
+          type="button"
+          onClick={() => switchTrack("software")}
+          className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold transition ${
+            enquiryTrack === "software"
+              ? "bg-[#F6851B] text-[#1E1926]"
+              : "text-[#240747] hover:bg-[#F0DCC8]"
+          }`}
+        >
+          Software, ML &amp; AI Agents
+        </button>
+      </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="fullName" className={labelClass}>
@@ -298,7 +344,9 @@ export default function InspectionEnquiryForm({
 
         <div>
           <label htmlFor="componentManufactured" className={labelClass}>
-            What Do You Manufacture? *
+            {enquiryTrack === "software"
+              ? "Platform / System You Are Building *"
+              : "What Do You Manufacture? *"}
           </label>
           <input
             id="componentManufactured"
@@ -307,7 +355,11 @@ export default function InspectionEnquiryForm({
             required
             value={formState.componentManufactured}
             onChange={handleChange}
-            placeholder="e.g., Machined shafts, molded plastic caps"
+            placeholder={
+              enquiryTrack === "software"
+                ? "e.g., Fraud ML engine, CRM AI chatbot, SaaS MVP"
+                : "e.g., Machined shafts, molded plastic caps"
+            }
             className={inputClass}
           />
           {errors.componentManufactured && (
@@ -362,7 +414,9 @@ export default function InspectionEnquiryForm({
 
       <div>
         <label htmlFor="inspectionChallenge" className={labelClass}>
-          Your Inspection Challenge *
+          {enquiryTrack === "software"
+            ? "Project Requirements & Goals *"
+            : "Your Inspection Challenge *"}
         </label>
         <textarea
           id="inspectionChallenge"
@@ -371,7 +425,11 @@ export default function InspectionEnquiryForm({
           rows={compact ? 3 : 4}
           value={formState.inspectionChallenge}
           onChange={handleChange}
-          placeholder="Tell us what defects you want to catch (such as scratches, dents, missing parts, or assembly errors)."
+          placeholder={
+            enquiryTrack === "software"
+              ? "Describe the ML model, AI agent, or custom software workflow you want to build and your target timeline."
+              : "Tell us what defects you want to catch (such as scratches, dents, missing parts, or assembly errors)."
+          }
           className={`${inputClass} resize-y`}
         />
         {errors.inspectionChallenge && (
