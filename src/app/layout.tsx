@@ -121,7 +121,6 @@ const jsonLd = {
       },
       "sameAs": [
         "https://www.linkedin.com/company/rootdai",
-        "https://github.com/rootedai",
         "https://x.com/rootedai2025",
       ],
       "contactPoint": {

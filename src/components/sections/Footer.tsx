@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Github, Linkedin, Mail, MapPin, Phone, Twitter } from "lucide-react";
+import { ArrowRight, Linkedin, Mail, MapPin, Phone, Twitter } from "lucide-react";
 import { useModal } from "@/context/ModalContext";
 import RootedLogo from "../ui/RootedLogo";
 
@@ -88,11 +88,6 @@ export default function Footer() {
                   icon: Linkedin,
                   href: "https://www.linkedin.com/company/rootdai",
                   label: "LinkedIn",
-                },
-                {
-                  icon: Github,
-                  href: "https://github.com/rootedai",
-                  label: "GitHub",
                 },
                 {
                   icon: Twitter,
