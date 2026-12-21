@@ -391,6 +391,8 @@ export default function AdminHiringDashboardPage() {
                                     applications={applications}
                                     setSelectedApp={setSelectedApp}
                                     handleDeleteApplication={handleDeleteApplication}
+                                    jobs={jobs}
+                                    onRefresh={fetchData}
                                 />
                             </div>
                         </div>
