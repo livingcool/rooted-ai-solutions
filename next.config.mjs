@@ -13,6 +13,7 @@ const nextConfig = {
   },
   experimental: {
     optimizePackageImports: ['lucide-react', 'recharts', 'framer-motion'],
+    serverComponentsExternalPackages: ['pdf-parse', 'pdfjs-dist'],
   },
   async headers() {
     const cspHeader = [

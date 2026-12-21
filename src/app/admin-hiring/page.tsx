@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { Job, JobApplication } from "@/types/hiring";
-import { Loader2, Sparkles, LogOut, FileText, Briefcase, Plus, Users, Mail } from "lucide-react";
+import { Loader2, Sparkles, LogOut, FileText, Briefcase, Plus, Users, Mail, FileSearch } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -26,6 +26,8 @@ import { JobApplicationsTable } from "@/components/admin/dashboard/JobApplicatio
 import { JobPostingsList } from "@/components/admin/dashboard/JobPostingsList";
 import { JobPostingDialog } from "@/components/admin/dashboard/JobPostingDialog";
 import { EnhancedTokenUsageStats } from "@/components/admin/dashboard/EnhancedTokenUsageStats";
+import { ResumeScreenerPanel } from "@/components/admin/dashboard/ResumeScreenerPanel";
+import ErrorBoundary from "@/components/ErrorBoundary";
 
 export default function AdminHiringDashboardPage() {
     const { toast } = useToast();
@@ -40,6 +42,7 @@ export default function AdminHiringDashboardPage() {
     const [enhancing, setEnhancing] = useState(false);
     const [editingJob, setEditingJob] = useState<Job | null>(null);
     const [activeDashboardTab, setActiveDashboardTab] = useState("applications");
+    const [selectedScreenerJobId, setSelectedScreenerJobId] = useState<string>("");
 
     const [newJob, setNewJob] = useState({
         title: "",
@@ -344,13 +347,20 @@ export default function AdminHiringDashboardPage() {
                 </div>
 
                 <Tabs value={activeDashboardTab} onValueChange={setActiveDashboardTab} className="w-full space-y-8">
-                    <TabsList className="bg-transparent border-b-4 border-[#240747] w-full justify-start rounded-none h-auto p-0 gap-8">
+                    <TabsList className="bg-transparent border-b-4 border-[#240747] w-full justify-start rounded-none h-auto p-0 gap-4 md:gap-8 flex-wrap">
                         <TabsTrigger 
                             value="applications" 
                             className="data-[state=active]:bg-[#240747] data-[state=active]:text-[#F9EFE9] border-t-4 border-x-4 border-transparent data-[state=active]:border-[#240747] rounded-t-2xl px-8 py-4 font-black uppercase tracking-widest text-[0.7rem] transition-all"
                         >
                             <Users className="w-4 h-4 mr-2" />
                             Applications
+                        </TabsTrigger>
+                        <TabsTrigger 
+                            value="screener" 
+                            className="data-[state=active]:bg-[#240747] data-[state=active]:text-[#F9EFE9] border-t-4 border-x-4 border-transparent data-[state=active]:border-[#240747] rounded-t-2xl px-8 py-4 font-black uppercase tracking-widest text-[0.7rem] transition-all"
+                        >
+                            <FileSearch className="w-4 h-4 mr-2" />
+                            Resume Screener
                         </TabsTrigger>
                         <TabsTrigger 
                             value="jobs" 
@@ -384,6 +394,17 @@ export default function AdminHiringDashboardPage() {
                         </div>
                     </TabsContent>
 
+                    <TabsContent value="screener" className="mt-0 focus-visible:outline-none">
+                        <ErrorBoundary>
+                            <ResumeScreenerPanel
+                                jobs={jobs}
+                                selectedJobId={selectedScreenerJobId}
+                                onSelectJobId={setSelectedScreenerJobId}
+                                onApplicationSaved={fetchData}
+                            />
+                        </ErrorBoundary>
+                    </TabsContent>
+
                     <TabsContent value="jobs" className="mt-0 focus-visible:outline-none">
                         <div className="bg-white border-4 border-[#240747] shadow-[12px_12px_0_#240747] rounded-3xl overflow-hidden">
                             <div className="nb-tile-inverted p-6 border-b-4 border-[#240747] rounded-none">
@@ -398,6 +419,10 @@ export default function AdminHiringDashboardPage() {
                                     setIsPostJobOpen={setIsPostJobOpen}
                                     handleCloseJob={handleCloseJob}
                                     handleDeleteJob={handleDeleteJob}
+                                    onScreenResume={(jobId) => {
+                                        setSelectedScreenerJobId(jobId);
+                                        setActiveDashboardTab("screener");
+                                    }}
                                 />
                             </div>
                         </div>

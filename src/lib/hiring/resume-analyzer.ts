@@ -1,0 +1,982 @@
+import crypto from "node:crypto";
+import zlib from "node:zlib";
+import { PDFParse } from "pdf-parse";
+import { z } from "zod";
+import { getSupabaseAdmin } from "@/lib/leads/pipeline";
+
+export const MAX_RESUME_BYTES = 8 * 1024 * 1024; // 8 MB
+export const ALLOWED_RESUME_EXTENSIONS = ["pdf", "docx", "txt", "md"] as const;
+
+export const EmailIntentSchema = z.enum([
+  "screening_call",
+  "interview_invite",
+  "technical_challenge",
+  "talent_pool",
+  "polite_pass",
+  "custom",
+]);
+
+export type EmailIntent = z.infer<typeof EmailIntentSchema>;
+
+export const JobRecordSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string().min(1),
+  description: z.string().default(""),
+  requirements: z.array(z.string()).nullable().optional(),
+  type: z.string().optional().default("Full-time"),
+  location: z.string().optional().default("Remote"),
+  salary_range: z.string().nullable().optional(),
+  department: z.string().nullable().optional(),
+  is_active: z.boolean().nullable().optional(),
+});
+
+export type JobRecord = z.infer<typeof JobRecordSchema>;
+
+export const ResumeInsightSchema = z.object({
+  candidate: z.object({
+    fullName: z.string().default("Candidate"),
+    email: z.string().nullable().default(null),
+    allEmailsFound: z.array(z.string()).default([]),
+    phone: z.string().nullable().default(null),
+    location: z.string().nullable().default(null),
+    currentTitle: z.string().nullable().default(null),
+    yearsOfExperience: z.string().nullable().default(null),
+    linkedinUrl: z.string().nullable().default(null),
+    githubUrl: z.string().nullable().default(null),
+    portfolioUrl: z.string().nullable().default(null),
+  }),
+  scores: z.object({
+    matchScore: z.number().min(0).max(100),
+    nerdScore: z.number().min(0).max(100),
+    experienceFitScore: z.number().min(0).max(100),
+    technicalDepthScore: z.number().min(0).max(100),
+  }),
+  recommendation: z.enum(["Strong Hire", "Hire", "Maybe", "Pass"]),
+  executiveSummary: z.string(),
+  roleAlignment: z.object({
+    matchedRequirements: z.array(z.string()).default([]),
+    missingRequirements: z.array(z.string()).default([]),
+    transferableStrengths: z.array(z.string()).default([]),
+  }),
+  keyStrengths: z
+    .array(
+      z.object({
+        title: z.string(),
+        evidence: z.string(),
+      })
+    )
+    .default([]),
+  risksAndGaps: z
+    .array(
+      z.object({
+        area: z.string(),
+        detail: z.string(),
+        severity: z.enum(["High", "Medium", "Low"]).default("Medium"),
+      })
+    )
+    .default([]),
+  experienceHighlights: z
+    .array(
+      z.object({
+        roleOrProject: z.string(),
+        impact: z.string(),
+        relevanceToRole: z.string(),
+      })
+    )
+    .default([]),
+  suggestedInterviewQuestions: z
+    .array(
+      z.object({
+        question: z.string(),
+        focusArea: z.string(),
+      })
+    )
+    .default([]),
+  suggestedEmail: z.object({
+    subject: z.string(),
+    body: z.string(),
+  }),
+});
+
+export type ResumeInsight = z.infer<typeof ResumeInsightSchema>;
+
+export const SendCandidateEmailSchema = z.object({
+  to: z.string().trim().email("Please enter a valid recipient email address"),
+  subject: z.string().trim().min(1, "Subject is required").max(300),
+  body: z.string().trim().min(5, "Email body is required").max(15000),
+  candidateName: z.string().trim().max(150).optional(),
+  jobTitle: z.string().trim().max(200).optional(),
+  replyTo: z.string().trim().email().optional().or(z.literal("")),
+});
+
+export const DraftCandidateEmailSchema = z.object({
+  jobId: z.string().uuid("Invalid role ID"),
+  intent: EmailIntentSchema,
+  candidateName: z.string().trim().max(150).optional(),
+  candidateEmail: z.string().trim().max(200).optional(),
+  executiveSummary: z.string().trim().max(4000).optional(),
+  matchedRequirements: z.array(z.string()).max(20).optional(),
+  missingRequirements: z.array(z.string()).max(20).optional(),
+  recommendation: z.string().trim().max(50).optional(),
+  customInstructions: z.string().trim().max(1500).optional(),
+});
+
+export interface ExtractedResumeContent {
+  text: string;
+  emails: string[];
+  links: string[];
+  pageCount: number | null;
+  fileType: string;
+}
+
+const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+const URL_REGEX = /https?:\/\/[^\s)>"'\]<]+/gi;
+
+function decodeXmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number(dec)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) =>
+      String.fromCharCode(parseInt(hex, 16))
+    );
+}
+
+/**
+ * Minimal ZIP central-directory reader for extracting XML entries from `.docx` buffers
+ * without adding external compression dependencies.
+ */
+function extractZipXmlEntries(buffer: Buffer): Map<string, string> {
+  const entries = new Map<string, string>();
+  const eocdSignature = 0x06054b50;
+  let eocdOffset = -1;
+
+  for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 65557); i--) {
+    if (buffer.readUInt32LE(i) === eocdSignature) {
+      eocdOffset = i;
+      break;
+    }
+  }
+
+  if (eocdOffset === -1) {
+    throw new Error("Invalid DOCX archive: End of Central Directory not found.");
+  }
+
+  const centralDirSize = buffer.readUInt32LE(eocdOffset + 12);
+  const centralDirOffset = buffer.readUInt32LE(eocdOffset + 16);
+  let cursor = centralDirOffset;
+  const end = centralDirOffset + centralDirSize;
+
+  while (cursor + 46 <= end && cursor + 46 <= buffer.length) {
+    if (buffer.readUInt32LE(cursor) !== 0x02014b50) break;
+
+    const compressionMethod = buffer.readUInt16LE(cursor + 10);
+    const compressedSize = buffer.readUInt32LE(cursor + 20);
+    const fileNameLen = buffer.readUInt16LE(cursor + 28);
+    const extraLen = buffer.readUInt16LE(cursor + 30);
+    const commentLen = buffer.readUInt16LE(cursor + 32);
+    const localHeaderOffset = buffer.readUInt32LE(cursor + 42);
+
+    const fileName = buffer
+      .subarray(cursor + 46, cursor + 46 + fileNameLen)
+      .toString("utf8");
+
+    cursor += 46 + fileNameLen + extraLen + commentLen;
+
+    const isRelevantXml =
+      fileName === "word/document.xml" ||
+      /^word\/(header|footer)\d*\.xml$/.test(fileName) ||
+      /^word\/_rels\/.*\.rels$/.test(fileName);
+
+    if (!isRelevantXml || localHeaderOffset + 30 > buffer.length) continue;
+    if (buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) continue;
+
+    const localNameLen = buffer.readUInt16LE(localHeaderOffset + 26);
+    const localExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const dataEnd = dataStart + compressedSize;
+    if (dataEnd > buffer.length) continue;
+
+    const rawSlice = buffer.subarray(dataStart, dataEnd);
+    let content: Buffer;
+    if (compressionMethod === 0) {
+      content = rawSlice;
+    } else if (compressionMethod === 8) {
+      content = zlib.inflateRawSync(rawSlice);
+    } else {
+      continue;
+    }
+
+    entries.set(fileName, content.toString("utf8"));
+  }
+
+  return entries;
+}
+
+function extractTextFromDocxBuffer(buffer: Buffer): { text: string; links: string[] } {
+  const xmlEntries = extractZipXmlEntries(buffer);
+  const docXml = xmlEntries.get("word/document.xml");
+  if (!docXml) {
+    throw new Error("Could not locate word/document.xml inside DOCX file.");
+  }
+
+  const orderedXml = [
+    ...Array.from(xmlEntries.entries())
+      .filter(([name]) => /^word\/header\d*\.xml$/.test(name))
+      .map(([, xml]) => xml),
+    docXml,
+    ...Array.from(xmlEntries.entries())
+      .filter(([name]) => /^word\/footer\d*\.xml$/.test(name))
+      .map(([, xml]) => xml),
+  ];
+
+  const textParts = orderedXml.map((xml) =>
+    decodeXmlEntities(
+      xml
+        .replace(/<w:tab\b[^>]*\/>/g, "\t")
+        .replace(/<w:(br|cr)\b[^>]*\/>/g, "\n")
+        .replace(/<\/w:p>/g, "\n")
+        .replace(/<\/w:tr>/g, "\n")
+        .replace(/<\/w:tc>/g, "  ")
+        .replace(/<[^>]+>/g, "")
+    )
+  );
+
+  const links: string[] = [];
+  for (const [name, xml] of xmlEntries.entries()) {
+    if (!name.endsWith(".rels")) continue;
+    const targetMatches = xml.matchAll(/Target="([^"]+)"/g);
+    for (const match of targetMatches) {
+      const target = decodeXmlEntities(match[1] || "");
+      if (target.startsWith("mailto:") || target.startsWith("http")) {
+        links.push(target);
+      }
+    }
+  }
+
+  const text = textParts
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return { text, links };
+}
+
+function collectEmails(sources: string[]): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+
+  for (const src of sources) {
+    if (!src) continue;
+    const cleaned = src.replace(/^mailto:/i, "").split("?")[0];
+    const matches = cleaned.match(EMAIL_REGEX) || [];
+    for (const raw of matches) {
+      const normalized = raw.trim().toLowerCase();
+      if (
+        normalized.endsWith(".png") ||
+        normalized.endsWith(".jpg") ||
+        normalized.endsWith(".jpeg") ||
+        normalized.endsWith(".svg") ||
+        normalized.includes("example.com")
+      ) {
+        continue;
+      }
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        ordered.push(normalized);
+      }
+    }
+  }
+
+  return ordered;
+}
+
+function collectLinks(sources: string[]): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+
+  for (const src of sources) {
+    if (!src) continue;
+    const matches = src.match(URL_REGEX) || [];
+    for (const raw of matches) {
+      const cleaned = raw.replace(/[),.;]+$/, "");
+      if (!seen.has(cleaned)) {
+        seen.add(cleaned);
+        ordered.push(cleaned);
+      }
+    }
+  }
+
+  return ordered;
+}
+
+/**
+ * Extracts readable text, embedded links, and email addresses from PDF, DOCX, TXT, or MD resumes.
+ */
+export async function extractResumeContent(
+  buffer: Buffer,
+  fileName: string
+): Promise<ExtractedResumeContent> {
+  const ext = fileName.split(".").pop()?.toLowerCase() || "";
+  if (!ALLOWED_RESUME_EXTENSIONS.includes(ext as (typeof ALLOWED_RESUME_EXTENSIONS)[number])) {
+    throw new Error("Unsupported file format. Please upload a PDF, DOCX, TXT, or MD resume.");
+  }
+
+  let text = "";
+  let rawLinks: string[] = [];
+  let pageCount: number | null = null;
+
+  if (ext === "pdf") {
+    const parser = new PDFParse({ data: new Uint8Array(buffer) });
+    try {
+      const [textResult, infoResult] = await Promise.all([
+        parser.getText({ parseHyperlinks: true }),
+        parser.getInfo({ parsePageInfo: true }).catch((err) => {
+          console.error("PDF metadata link extraction skipped:", err);
+          return null;
+        }),
+      ]);
+      text = textResult.text || "";
+      pageCount = textResult.total || null;
+      if (infoResult?.pages) {
+        for (const page of infoResult.pages) {
+          for (const link of page.links || []) {
+            if (link.url) rawLinks.push(link.url);
+          }
+        }
+      }
+    } finally {
+      await parser.destroy().catch((err) => {
+        console.error("PDFParse destroy warning:", err);
+      });
+    }
+  } else if (ext === "docx") {
+    const docx = extractTextFromDocxBuffer(buffer);
+    text = docx.text;
+    rawLinks = docx.links;
+  } else {
+    text = buffer.toString("utf8");
+  }
+
+  const normalizedText = text.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (normalizedText.length < 25) {
+    throw new Error(
+      "Could not extract readable text from this resume. If this is a scanned image PDF, please upload a text-based PDF or DOCX."
+    );
+  }
+
+  const emails = collectEmails([...rawLinks, normalizedText]);
+  const links = collectLinks([...rawLinks, normalizedText]);
+
+  return {
+    text: normalizedText,
+    emails,
+    links,
+    pageCount,
+    fileType: ext.toUpperCase(),
+  };
+}
+
+function clampScore(value: unknown, fallback = 50): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (Number.isNaN(num)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(num)));
+}
+
+function normalizeRecommendation(
+  value: unknown,
+  matchScore: number
+): ResumeInsight["recommendation"] {
+  if (
+    value === "Strong Hire" ||
+    value === "Hire" ||
+    value === "Maybe" ||
+    value === "Pass"
+  ) {
+    return value;
+  }
+  if (matchScore >= 85) return "Strong Hire";
+  if (matchScore >= 70) return "Hire";
+  if (matchScore >= 50) return "Maybe";
+  return "Pass";
+}
+
+function extractPhoneFallback(text: string): string | null {
+  const match = text.match(
+    /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,5}\)?[\s.-]?)\d{3,4}[\s.-]?\d{4}/
+  );
+  return match ? match[0].trim() : null;
+}
+
+function findUrlByHost(links: string[], hostFragment: string): string | null {
+  return links.find((url) => url.toLowerCase().includes(hostFragment)) || null;
+}
+
+async function logAiUsage(params: {
+  model: string;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+  };
+  functionName: string;
+  status: "success" | "error";
+}): Promise<void> {
+  try {
+    const supabase = getSupabaseAdmin();
+    await supabase.from("ai_usage_logs").insert({
+      provider: "groq",
+      model: params.model,
+      input_tokens: params.usage?.prompt_tokens ?? 0,
+      output_tokens: params.usage?.completion_tokens ?? 0,
+      total_tokens: params.usage?.total_tokens ?? 0,
+      function_name: params.functionName,
+      status: params.status,
+    });
+  } catch (err) {
+    console.error("Failed to insert ai_usage_logs entry:", err);
+  }
+}
+
+async function callGroqJson(params: {
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+  maxTokens: number;
+  functionName: string;
+}): Promise<Record<string, unknown>> {
+  const groqKey = process.env.GROQ_API_KEY;
+  if (!groqKey) {
+    throw new Error("Missing GROQ_API_KEY environment variable on server.");
+  }
+
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${groqKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: params.model,
+      messages: [
+        { role: "system", content: params.systemPrompt },
+        { role: "user", content: params.userPrompt },
+      ],
+      temperature: 0.2,
+      reasoning_effort: "low",
+      include_reasoning: false,
+      max_completion_tokens: params.maxTokens,
+      response_format: { type: "json_object" },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    await logAiUsage({
+      model: params.model,
+      functionName: params.functionName,
+      status: "error",
+    });
+    throw new Error(`Groq API error (${response.status}): ${errText}`);
+  }
+
+  const json = (await response.json()) as {
+    error?: { message?: string };
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: {
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      total_tokens?: number;
+    };
+  };
+
+  if (json.error) {
+    await logAiUsage({
+      model: params.model,
+      functionName: params.functionName,
+      status: "error",
+    });
+    throw new Error(json.error.message || "Groq returned an error");
+  }
+
+  await logAiUsage({
+    model: params.model,
+    usage: json.usage,
+    functionName: params.functionName,
+    status: "success",
+  });
+
+  const rawContent = json.choices?.[0]?.message?.content || "";
+  const cleaned = rawContent.replace(/```json\n?|\n?```/g, "").trim();
+  return JSON.parse(cleaned) as Record<string, unknown>;
+}
+
+/**
+ * Generates comprehensive role-specific candidate insights and an initial outreach draft.
+ */
+export async function analyzeResumeForRole(
+  extracted: ExtractedResumeContent,
+  job: JobRecord
+): Promise<ResumeInsight> {
+  const requirementsList = job.requirements?.filter(Boolean) || [];
+  const truncatedResume = extracted.text.slice(0, 16000);
+
+  const systemPrompt = `You are a Principal Technical Recruiter at RootedAI Solutions.
+Analyze the candidate's resume strictly against the target role and return detailed, evidence-backed recruiter insights in valid JSON.
+
+Use RootedAI's NERD SCORING signals alongside role-fit evaluation:
+- Positive nerd signals: self-initiated projects (+20), obsessive learning (+15), experiments outside curriculum (+15), active GitHub/open-source (+10), technical hobbies (+10), deep focus (+10).
+- Negative nerd signals: no self-initiated projects (-15), only coursework (-10), no curiosity indicators (-10), generic buzzwords without proof (-5).
+
+Return a strict JSON object matching this exact structure:
+{
+  "candidate": {
+    "fullName": string,
+    "email": string | null,
+    "phone": string | null,
+    "location": string | null,
+    "currentTitle": string | null,
+    "yearsOfExperience": string | null,
+    "linkedinUrl": string | null,
+    "githubUrl": string | null,
+    "portfolioUrl": string | null
+  },
+  "scores": {
+    "matchScore": number (0-100),
+    "nerdScore": number (0-100),
+    "experienceFitScore": number (0-100),
+    "technicalDepthScore": number (0-100)
+  },
+  "recommendation": "Strong Hire" | "Hire" | "Maybe" | "Pass",
+  "executiveSummary": string (3-4 crisp sentences summarizing fit, strongest proof points, and main gap),
+  "roleAlignment": {
+    "matchedRequirements": string[] (specific role requirements met by this resume),
+    "missingRequirements": string[] (role requirements missing or unproven in this resume),
+    "transferableStrengths": string[] (adjacent strengths valuable to this role)
+  },
+  "keyStrengths": [{ "title": string, "evidence": string }],
+  "risksAndGaps": [{ "area": string, "detail": string, "severity": "High" | "Medium" | "Low" }],
+  "experienceHighlights": [{ "roleOrProject": string, "impact": string, "relevanceToRole": string }],
+  "suggestedInterviewQuestions": [{ "question": string, "focusArea": string }],
+  "suggestedEmail": {
+    "subject": string (concise, warm recruiter email subject referencing the role),
+    "body": string (personalized plain-text email to the candidate from RootedAI Hiring Team referencing 1-2 specific highlights from their resume and inviting next steps; no markdown asterisks)
+  }
+}`;
+
+  const userPrompt = JSON.stringify({
+    targetRole: {
+      title: job.title,
+      department: job.department || "General",
+      type: job.type,
+      location: job.location,
+      salaryRange: job.salary_range || null,
+      description: job.description,
+      requirements: requirementsList,
+    },
+    detectedEmailsInResume: extracted.emails,
+    detectedLinksInResume: extracted.links,
+    resumeText: truncatedResume,
+  });
+
+  const raw = await callGroqJson({
+    model: "openai/gpt-oss-120b",
+    systemPrompt,
+    userPrompt,
+    maxTokens: 2800,
+    functionName: "admin-resume-screener",
+  });
+
+  const rawCandidate = (raw.candidate ?? {}) as Record<string, unknown>;
+  const rawScores = (raw.scores ?? {}) as Record<string, unknown>;
+  const rawAlignment = (raw.roleAlignment ?? {}) as Record<string, unknown>;
+  const rawEmailDraft = (raw.suggestedEmail ?? {}) as Record<string, unknown>;
+
+  const aiEmail =
+    typeof rawEmailDraft === "object" &&
+    typeof rawCandidate.email === "string" &&
+    EMAIL_REGEX.test(rawCandidate.email)
+      ? rawCandidate.email.trim().toLowerCase()
+      : null;
+
+  const allEmails = Array.from(
+    new Set([...(aiEmail ? [aiEmail] : []), ...extracted.emails])
+  );
+  const primaryEmail = extracted.emails[0] || aiEmail || null;
+
+  const matchScore = clampScore(rawScores.matchScore, 55);
+  const candidateName =
+    typeof rawCandidate.fullName === "string" && rawCandidate.fullName.trim()
+      ? rawCandidate.fullName.trim()
+      : "Candidate";
+
+  const normalized = {
+    candidate: {
+      fullName: candidateName,
+      email: primaryEmail,
+      allEmailsFound: allEmails,
+      phone:
+        typeof rawCandidate.phone === "string" && rawCandidate.phone.trim()
+          ? rawCandidate.phone.trim()
+          : extractPhoneFallback(extracted.text),
+      location:
+        typeof rawCandidate.location === "string" && rawCandidate.location.trim()
+          ? rawCandidate.location.trim()
+          : null,
+      currentTitle:
+        typeof rawCandidate.currentTitle === "string" && rawCandidate.currentTitle.trim()
+          ? rawCandidate.currentTitle.trim()
+          : null,
+      yearsOfExperience:
+        typeof rawCandidate.yearsOfExperience === "string" &&
+        rawCandidate.yearsOfExperience.trim()
+          ? rawCandidate.yearsOfExperience.trim()
+          : null,
+      linkedinUrl:
+        (typeof rawCandidate.linkedinUrl === "string" && rawCandidate.linkedinUrl.trim()) ||
+        findUrlByHost(extracted.links, "linkedin.com"),
+      githubUrl:
+        (typeof rawCandidate.githubUrl === "string" && rawCandidate.githubUrl.trim()) ||
+        findUrlByHost(extracted.links, "github.com"),
+      portfolioUrl:
+        (typeof rawCandidate.portfolioUrl === "string" && rawCandidate.portfolioUrl.trim()) ||
+        null,
+    },
+    scores: {
+      matchScore,
+      nerdScore: clampScore(rawScores.nerdScore, 50),
+      experienceFitScore: clampScore(rawScores.experienceFitScore, matchScore),
+      technicalDepthScore: clampScore(rawScores.technicalDepthScore, matchScore),
+    },
+    recommendation: normalizeRecommendation(raw.recommendation, matchScore),
+    executiveSummary:
+      typeof raw.executiveSummary === "string" && raw.executiveSummary.trim()
+        ? raw.executiveSummary.trim()
+        : "Resume analyzed against the target role requirements.",
+    roleAlignment: {
+      matchedRequirements: Array.isArray(rawAlignment.matchedRequirements)
+        ? rawAlignment.matchedRequirements.map(String)
+        : [],
+      missingRequirements: Array.isArray(rawAlignment.missingRequirements)
+        ? rawAlignment.missingRequirements.map(String)
+        : [],
+      transferableStrengths: Array.isArray(rawAlignment.transferableStrengths)
+        ? rawAlignment.transferableStrengths.map(String)
+        : [],
+    },
+    keyStrengths: Array.isArray(raw.keyStrengths)
+      ? raw.keyStrengths
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+          .map((item) => ({
+            title: String(item.title ?? "Strength"),
+            evidence: String(item.evidence ?? ""),
+          }))
+      : [],
+    risksAndGaps: Array.isArray(raw.risksAndGaps)
+      ? raw.risksAndGaps
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+          .map((item) => ({
+            area: String(item.area ?? "Gap"),
+            detail: String(item.detail ?? ""),
+            severity:
+              item.severity === "High" || item.severity === "Medium" || item.severity === "Low"
+                ? item.severity
+                : ("Medium" as const),
+          }))
+      : [],
+    experienceHighlights: Array.isArray(raw.experienceHighlights)
+      ? raw.experienceHighlights
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+          .map((item) => ({
+            roleOrProject: String(item.roleOrProject ?? "Experience"),
+            impact: String(item.impact ?? ""),
+            relevanceToRole: String(item.relevanceToRole ?? ""),
+          }))
+      : [],
+    suggestedInterviewQuestions: Array.isArray(raw.suggestedInterviewQuestions)
+      ? raw.suggestedInterviewQuestions
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+          .map((item) => ({
+            question: String(item.question ?? ""),
+            focusArea: String(item.focusArea ?? "Role Fit"),
+          }))
+          .filter((q) => q.question.length > 0)
+      : [],
+    suggestedEmail: {
+      subject:
+        typeof rawEmailDraft.subject === "string" && rawEmailDraft.subject.trim()
+          ? rawEmailDraft.subject.trim()
+          : `Regarding ${job.title} at RootedAI Solutions`,
+      body:
+        typeof rawEmailDraft.body === "string" && rawEmailDraft.body.trim()
+          ? rawEmailDraft.body.trim()
+          : `Hi ${candidateName},\n\nThank you for sharing your profile for the ${job.title} role at RootedAI Solutions. After reviewing your background, we would love to connect and discuss next steps.\n\nBest regards,\nRootedAI Hiring Team`,
+    },
+  };
+
+  return ResumeInsightSchema.parse(normalized);
+}
+
+/**
+ * Generates or rewrites a candidate email based on recruiter intent and screening context.
+ */
+export async function draftCandidateEmailWithAI(
+  input: z.infer<typeof DraftCandidateEmailSchema>,
+  job: JobRecord
+): Promise<{ subject: string; body: string }> {
+  const intentGuides: Record<EmailIntent, string> = {
+    screening_call:
+      "Invite the candidate for an introductory 20-minute recruiter screening call and ask for their availability.",
+    interview_invite:
+      "Invite the candidate to the formal interview round for this role, highlighting why their profile stood out.",
+    technical_challenge:
+      "Invite the candidate to a practical technical assessment / problem-solving round relevant to the role.",
+    talent_pool:
+      "Thank the candidate warmly, note that while this role may not be an immediate fit, we'd love to stay in touch for upcoming roles.",
+    polite_pass:
+      "Send a respectful, constructive, and appreciative rejection noting we are moving forward with closer skill matches.",
+    custom:
+      "Follow the recruiter's custom instructions precisely while keeping tone warm, concise, and professional.",
+  };
+
+  const raw = await callGroqJson({
+    model: "openai/gpt-oss-20b",
+    systemPrompt:
+      "You are an executive talent recruiter at RootedAI Solutions (https://www.rootedai.co.in, email rootedaiofficial@gmail.com). Write a crisp, human, personalized candidate email in plain text (no markdown asterisks like **bold**). Return strict JSON with keys: subject, body.",
+    userPrompt: JSON.stringify({
+      intent: input.intent,
+      intentInstruction: intentGuides[input.intent],
+      customInstructions: input.customInstructions || null,
+      role: {
+        title: job.title,
+        department: job.department,
+        type: job.type,
+        location: job.location,
+      },
+      candidate: {
+        name: input.candidateName || "Candidate",
+        email: input.candidateEmail || null,
+        recommendation: input.recommendation || null,
+        executiveSummary: input.executiveSummary || null,
+        matchedRequirements: input.matchedRequirements || [],
+        missingRequirements: input.missingRequirements || [],
+      },
+    }),
+    maxTokens: 1200,
+    functionName: "admin-resume-email-draft",
+  });
+
+  const subject =
+    typeof raw.subject === "string" && raw.subject.trim()
+      ? raw.subject.trim()
+      : `${job.title} — Update from RootedAI Solutions`;
+  const body =
+    typeof raw.body === "string" && raw.body.trim()
+      ? raw.body.trim()
+      : `Hi ${input.candidateName || "there"},\n\nThank you for your interest in the ${job.title} role at RootedAI Solutions.\n\nBest regards,\nRootedAI Hiring Team`;
+
+  return { subject, body };
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Formats a plain-text recruiter email into a clean RootedAI-branded HTML email.
+ */
+export function buildBrandedHiringEmailHtml(params: {
+  subject: string;
+  body: string;
+  jobTitle?: string;
+}): string {
+  const paragraphs = params.body
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map(
+      (block) =>
+        `<p style="margin:0 0 16px 0;font-size:15px;line-height:1.65;color:#1E1926;">${escapeHtml(
+          block
+        ).replace(/\n/g, "<br />")}</p>`
+    )
+    .join("");
+
+  const roleBadge = params.jobTitle
+    ? `<div style="display:inline-block;margin-top:8px;padding:4px 10px;border-radius:6px;background:#F6851B;color:#240747;font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;">${escapeHtml(
+        params.jobTitle
+      )}</div>`
+    : "";
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(params.subject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F9EFE9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F9EFE9;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background-color:#FFFFFF;border:3px solid #240747;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="background-color:#240747;padding:24px 32px;border-bottom:3px solid #240747;">
+              <div style="font-size:20px;font-weight:900;letter-spacing:0.04em;color:#F9EFE9;text-transform:uppercase;">
+                Rooted<span style="color:#F6851B;">AI</span> Hiring
+              </div>
+              ${roleBadge}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              ${paragraphs}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 32px;background-color:#FAF7F4;border-top:2px solid #F0DCC8;font-size:12px;color:#5C5266;">
+              RootedAI Solutions &middot; <a href="https://www.rootedai.co.in" style="color:#240747;font-weight:700;text-decoration:none;">www.rootedai.co.in</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export interface PersistApplicationInput {
+  jobId: string;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  portfolioUrl?: string | null;
+  coverLetter?: string | null;
+  aiScore: number;
+  aiFeedback: string;
+  resumeText?: string | null;
+  fileBuffer: Buffer;
+  fileExtension: string;
+  contentType?: string;
+}
+
+export type PersistApplicationResult =
+  | { status: "saved"; applicationId: string; storagePath: string }
+  | { status: "duplicate"; applicationId: string };
+
+/**
+ * Formats extracted candidate insights into a structured plain-text summary
+ * compatible with CandidateDetailDialog's ai_feedback view.
+ */
+export function formatInsightFeedback(insight: ResumeInsight): string {
+  const sections: string[] = [
+    `Recommendation: ${insight.recommendation} (Match: ${insight.scores.matchScore}% | Nerd: ${insight.scores.nerdScore}% | Exp: ${insight.scores.experienceFitScore}% | Tech: ${insight.scores.technicalDepthScore}%)`,
+    "",
+    `Executive Summary:\n${insight.executiveSummary}`,
+  ];
+
+  if (insight.roleAlignment.matchedRequirements.length > 0) {
+    sections.push(
+      `\nMatched Requirements:\n${insight.roleAlignment.matchedRequirements
+        .map((r) => `- ${r}`)
+        .join("\n")}`
+    );
+  }
+
+  if (insight.roleAlignment.missingRequirements.length > 0) {
+    sections.push(
+      `\nMissing / Unproven Requirements:\n${insight.roleAlignment.missingRequirements
+        .map((r) => `- ${r}`)
+        .join("\n")}`
+    );
+  }
+
+  if (insight.keyStrengths.length > 0) {
+    sections.push(
+      `\nKey Strengths:\n${insight.keyStrengths
+        .map((s) => `- ${s.title}: ${s.evidence}`)
+        .join("\n")}`
+    );
+  }
+
+  return sections.join("\n").trim();
+}
+
+/**
+ * Uploads the resume to Supabase `resumes` storage and stores the extracted
+ * candidate record in `applications`, skipping duplicates on (job_id, email).
+ */
+export async function persistScreenedApplication(
+  input: PersistApplicationInput
+): Promise<PersistApplicationResult> {
+  const supabase = getSupabaseAdmin();
+  const normalizedEmail = input.email.trim().toLowerCase();
+
+  const { data: existingApps, error: checkError } = await supabase
+    .from("applications")
+    .select("id")
+    .eq("job_id", input.jobId)
+    .eq("email", normalizedEmail)
+    .limit(1);
+
+  if (checkError) {
+    throw new Error(`Failed to check existing applications: ${checkError.message}`);
+  }
+
+  if (existingApps && existingApps.length > 0 && existingApps[0]?.id) {
+    return {
+      status: "duplicate",
+      applicationId: existingApps[0].id as string,
+    };
+  }
+
+  const storagePath = `${input.jobId}/recruiter_${Date.now()}_${crypto
+    .randomUUID()
+    .slice(0, 8)}.${input.fileExtension}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from("resumes")
+    .upload(storagePath, input.fileBuffer, {
+      contentType: input.contentType || "application/octet-stream",
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(`Failed to upload resume to storage: ${uploadError.message}`);
+  }
+
+  const applicationId = crypto.randomUUID();
+  const { error: insertError } = await supabase.from("applications").insert({
+    id: applicationId,
+    job_id: input.jobId,
+    full_name: input.fullName,
+    email: normalizedEmail,
+    phone: input.phone || null,
+    resume_url: storagePath,
+    cover_letter: input.coverLetter || null,
+    portfolio_url: input.portfolioUrl || null,
+    status: "AI Assessed",
+    ai_score: Math.round(input.aiScore),
+    ai_feedback: input.aiFeedback,
+    resume_text: input.resumeText || null,
+  });
+
+  if (insertError) {
+    throw new Error(`Failed to save application: ${insertError.message}`);
+  }
+
+  return {
+    status: "saved",
+    applicationId,
+    storagePath,
+  };
+}

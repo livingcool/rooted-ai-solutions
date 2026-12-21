@@ -1,0 +1,1639 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useToast } from "@/hooks/use-toast";
+import { Job } from "@/types/hiring";
+import type { EmailIntent, ResumeInsight } from "@/lib/hiring/resume-analyzer";
+import {
+  AlertTriangle,
+  BookmarkPlus,
+  Briefcase,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Database,
+  ExternalLink,
+  FileSearch,
+  FileText,
+  Github,
+  Globe,
+  Linkedin,
+  Loader2,
+  Mail,
+  MapPin,
+  MessageSquare,
+  Phone,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
+
+interface ResumeScreenerPanelProps {
+  jobs: Job[];
+  selectedJobId: string;
+  onSelectJobId: (jobId: string) => void;
+  onApplicationSaved: () => void;
+}
+
+interface AnalyzeMeta {
+  fileName: string;
+  fileSize: number;
+  fileType: string;
+  pageCount: number | null;
+  characterCount: number;
+  extractedEmails: string[];
+  textPreview: string;
+}
+
+interface StorageStatusInfo {
+  status: "saved" | "duplicate" | "skipped_no_email" | "skipped" | "error";
+  applicationId?: string;
+  storagePath?: string;
+  message?: string;
+}
+
+interface ScreenedResumeItem {
+  id: string;
+  file: File;
+  status: "queued" | "analyzing" | "completed" | "error";
+  errorMessage?: string;
+  insight?: ResumeInsight;
+  meta?: AnalyzeMeta;
+  storage?: StorageStatusInfo;
+  analyzedJobId?: string;
+  analyzedJobTitle?: string;
+  draftRecipientEmail?: string;
+  draftSubject?: string;
+  draftBody?: string;
+  emailedAt?: string;
+}
+
+interface SentMailReceipt {
+  candidateName: string;
+  to: string;
+  subject: string;
+  sentAt: string;
+  messageId: string;
+}
+
+const EMAIL_PRESETS: Array<{ intent: EmailIntent; label: string }> = [
+  { intent: "screening_call", label: "Screening Call" },
+  { intent: "interview_invite", label: "Interview Invite" },
+  { intent: "technical_challenge", label: "Technical Task" },
+  { intent: "talent_pool", label: "Talent Pool" },
+  { intent: "polite_pass", label: "Polite Pass" },
+];
+
+const BATCH_CONCURRENCY = 3;
+
+function buildClientFeedbackSummary(insight: ResumeInsight): string {
+  const lines = [
+    `Recommendation: ${insight.recommendation} (Match: ${insight.scores.matchScore}% | Nerd: ${insight.scores.nerdScore}% | Exp: ${insight.scores.experienceFitScore}% | Tech: ${insight.scores.technicalDepthScore}%)`,
+    "",
+    `Executive Summary:\n${insight.executiveSummary}`,
+  ];
+  if (insight.roleAlignment.matchedRequirements.length > 0) {
+    lines.push(
+      `\nMatched Requirements:\n${insight.roleAlignment.matchedRequirements
+        .map((r) => `- ${r}`)
+        .join("\n")}`
+    );
+  }
+  if (insight.roleAlignment.missingRequirements.length > 0) {
+    lines.push(
+      `\nMissing / Unproven Requirements:\n${insight.roleAlignment.missingRequirements
+        .map((r) => `- ${r}`)
+        .join("\n")}`
+    );
+  }
+  return lines.join("\n").trim();
+}
+
+export const ResumeScreenerPanel = ({
+  jobs,
+  selectedJobId,
+  onSelectJobId,
+  onApplicationSaved,
+}: ResumeScreenerPanelProps) => {
+  const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [items, setItems] = useState<ScreenedResumeItem[]>([]);
+  const [activeItemId, setActiveItemId] = useState<string | null>(null);
+  const [autoSaveToDb, setAutoSaveToDb] = useState(true);
+  const [sortByScore, setSortByScore] = useState(true);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isBatchRunning, setIsBatchRunning] = useState(false);
+  const [showRawText, setShowRawText] = useState(false);
+
+  // Email Composer State (synced to active item)
+  const [replyToEmail, setReplyToEmail] = useState("");
+  const [customDraftPrompt, setCustomDraftPrompt] = useState("");
+  const [isDraftingEmail, setIsDraftingEmail] = useState(false);
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [sentReceipts, setSentReceipts] = useState<SentMailReceipt[]>([]);
+  const [isSavingSingle, setIsSavingSingle] = useState(false);
+
+  useEffect(() => {
+    if (!selectedJobId && jobs.length > 0) {
+      const firstActive = jobs.find((j) => j.is_active) || jobs[0];
+      if (firstActive) onSelectJobId(firstActive.id);
+    }
+  }, [jobs, selectedJobId, onSelectJobId]);
+
+  const selectedJob = jobs.find((j) => j.id === selectedJobId) || null;
+
+  const activeItem = useMemo(
+    () => items.find((item) => item.id === activeItemId) || null,
+    [items, activeItemId]
+  );
+
+  const sortedCompletedItems = useMemo(() => {
+    const completed = items.filter(
+      (item) => item.status === "completed" && item.insight
+    );
+    if (!sortByScore) return completed;
+    return [...completed].sort(
+      (a, b) =>
+        (b.insight?.scores.matchScore ?? 0) -
+        (a.insight?.scores.matchScore ?? 0)
+    );
+  }, [items, sortByScore]);
+
+  const stats = useMemo(() => {
+    const total = items.length;
+    const queued = items.filter((i) => i.status === "queued").length;
+    const analyzing = items.filter((i) => i.status === "analyzing").length;
+    const completed = items.filter((i) => i.status === "completed").length;
+    const failed = items.filter((i) => i.status === "error").length;
+    const stored = items.filter((i) => i.storage?.status === "saved").length;
+    return { total, queued, analyzing, completed, failed, stored };
+  }, [items]);
+
+  const getAuthHeaders = async (): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = {};
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        headers["Authorization"] = `Bearer ${session.access_token}`;
+      }
+    } catch (err) {
+      console.error("Failed to retrieve Supabase session token:", err);
+    }
+    return headers;
+  };
+
+  const addFilesToQueue = (fileList: FileList | File[] | null) => {
+    if (!fileList) return;
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+
+    const validFiles: File[] = [];
+    const rejectedNames: string[] = [];
+
+    for (const file of incoming) {
+      const ext = file.name.split(".").pop()?.toLowerCase() || "";
+      if (!["pdf", "docx", "txt", "md"].includes(ext) || file.size > 8 * 1024 * 1024 || file.size === 0) {
+        rejectedNames.push(file.name);
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    if (rejectedNames.length > 0) {
+      toast({
+        title: "Some Files Skipped",
+        description: `Only PDF, DOCX, TXT, or MD files up to 8 MB are supported (${rejectedNames.join(", ")}).`,
+        variant: "destructive",
+      });
+    }
+
+    if (validFiles.length === 0) return;
+
+    setItems((prev) => {
+      const existingKeys = new Set(
+        prev.map((i) => `${i.file.name}::${i.file.size}::${i.file.lastModified}`)
+      );
+      const nextAdditions: ScreenedResumeItem[] = [];
+      for (const file of validFiles) {
+        const key = `${file.name}::${file.size}::${file.lastModified}`;
+        if (existingKeys.has(key)) continue;
+        existingKeys.add(key);
+        nextAdditions.push({
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+          file,
+          status: "queued",
+        });
+      }
+      return [...prev, ...nextAdditions];
+    });
+  };
+
+  const removeItem = (id: string) => {
+    setItems((prev) => prev.filter((i) => i.id !== id));
+    if (activeItemId === id) {
+      setActiveItemId(null);
+    }
+  };
+
+  const updateActiveItemDraft = (patch: Partial<ScreenedResumeItem>) => {
+    if (!activeItemId) return;
+    setItems((prev) =>
+      prev.map((item) => (item.id === activeItemId ? { ...item, ...patch } : item))
+    );
+  };
+
+  const processSingleResume = async (
+    item: ScreenedResumeItem,
+    jobId: string,
+    authHeaders: Record<string, string>
+  ): Promise<{ saved: boolean }> => {
+    setItems((prev) =>
+      prev.map((entry) =>
+        entry.id === item.id
+          ? { ...entry, status: "analyzing", errorMessage: undefined }
+          : entry
+      )
+    );
+
+    try {
+      const formData = new FormData();
+      formData.append("jobId", jobId);
+      formData.append("autoSave", autoSaveToDb ? "true" : "false");
+      formData.append("file", item.file);
+
+      const response = await fetch("/api/admin/hiring/analyze-resume", {
+        method: "POST",
+        headers: authHeaders,
+        credentials: "include",
+        body: formData,
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to analyze resume.");
+      }
+
+      const nextInsight = data.insight as ResumeInsight;
+      const nextMeta = data.meta as AnalyzeMeta;
+      const nextStorage = data.storage as StorageStatusInfo;
+      const detectedEmail =
+        nextInsight.candidate.email ||
+        nextInsight.candidate.allEmailsFound[0] ||
+        "";
+
+      setItems((prev) =>
+        prev.map((entry) =>
+          entry.id === item.id
+            ? {
+                ...entry,
+                status: "completed",
+                insight: nextInsight,
+                meta: nextMeta,
+                storage: nextStorage,
+                analyzedJobId: data.job?.id || jobId,
+                analyzedJobTitle: data.job?.title || selectedJob?.title || "",
+                draftRecipientEmail: detectedEmail,
+                draftSubject: nextInsight.suggestedEmail.subject,
+                draftBody: nextInsight.suggestedEmail.body,
+              }
+            : entry
+        )
+      );
+
+      setActiveItemId((current) => current || item.id);
+      return { saved: nextStorage?.status === "saved" };
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to analyze resume.";
+      console.error(`Resume analysis error (${item.file.name}):`, err);
+      setItems((prev) =>
+        prev.map((entry) =>
+          entry.id === item.id
+            ? { ...entry, status: "error", errorMessage: message }
+            : entry
+        )
+      );
+      return { saved: false };
+    }
+  };
+
+  const handleAnalyzeBatch = async (onlyFailed = false) => {
+    if (!selectedJobId) {
+      toast({
+        title: "Select a Role",
+        description: "Please choose the role to evaluate resumes against.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const targets = items.filter((item) =>
+      onlyFailed ? item.status === "error" : item.status === "queued"
+    );
+
+    if (targets.length === 0) {
+      toast({
+        title: "Nothing to Process",
+        description: onlyFailed
+          ? "There are no failed resumes to retry."
+          : "Add one or more resumes to the queue first.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsBatchRunning(true);
+    let savedCount = 0;
+    let cursor = 0;
+
+    try {
+      const authHeaders = await getAuthHeaders();
+
+      const worker = async () => {
+        while (cursor < targets.length) {
+          const currentIndex = cursor;
+          cursor += 1;
+          const target = targets[currentIndex];
+          if (!target) continue;
+          const res = await processSingleResume(target, selectedJobId, authHeaders);
+          if (res.saved) savedCount += 1;
+        }
+      };
+
+      const workerCount = Math.min(BATCH_CONCURRENCY, targets.length);
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+      if (savedCount > 0) {
+        onApplicationSaved();
+      }
+
+      toast({
+        title: "Batch Screening Complete",
+        description:
+          savedCount > 0
+            ? `Processed ${targets.length} resume(s) and stored ${savedCount} new application(s) in the pipeline.`
+            : `Processed ${targets.length} resume(s). Click any candidate below to review insights or send mail.`,
+      });
+    } finally {
+      setIsBatchRunning(false);
+    }
+  };
+
+  const handleRegenerateDraft = async (
+    intent: EmailIntent,
+    instructions?: string
+  ) => {
+    if (!activeItem?.insight) return;
+    const jobIdForDraft = activeItem.analyzedJobId || selectedJobId;
+    if (!jobIdForDraft) return;
+
+    setIsDraftingEmail(true);
+    try {
+      const authHeaders = await getAuthHeaders();
+      const response = await fetch("/api/admin/hiring/draft-email", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          jobId: jobIdForDraft,
+          intent,
+          candidateName: activeItem.insight.candidate.fullName,
+          candidateEmail:
+            activeItem.draftRecipientEmail ||
+            activeItem.insight.candidate.email ||
+            undefined,
+          executiveSummary: activeItem.insight.executiveSummary,
+          matchedRequirements: activeItem.insight.roleAlignment.matchedRequirements,
+          missingRequirements: activeItem.insight.roleAlignment.missingRequirements,
+          recommendation: activeItem.insight.recommendation,
+          customInstructions: instructions || undefined,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to generate email draft.");
+      }
+
+      updateActiveItemDraft({
+        draftSubject: data.subject,
+        draftBody: data.body,
+      });
+
+      toast({
+        title: "Email Draft Updated",
+        description: "Personalized email draft generated from resume insights.",
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to draft email.";
+      console.error("Email draft error:", err);
+      toast({
+        title: "Draft Failed",
+        description: message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsDraftingEmail(false);
+    }
+  };
+
+  const handleSendEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeItem?.insight) return;
+    const recipient = (activeItem.draftRecipientEmail || "").trim();
+    const subject = (activeItem.draftSubject || "").trim();
+    const body = (activeItem.draftBody || "").trim();
+
+    if (!recipient) {
+      toast({
+        title: "Recipient Email Required",
+        description: "Enter the candidate's email address before sending.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsSendingEmail(true);
+    try {
+      const authHeaders = await getAuthHeaders();
+      const response = await fetch("/api/admin/hiring/send-email", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          to: recipient,
+          subject,
+          body,
+          candidateName: activeItem.insight.candidate.fullName,
+          jobTitle: activeItem.analyzedJobTitle || selectedJob?.title,
+          replyTo: replyToEmail.trim() || undefined,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to send email.");
+      }
+
+      updateActiveItemDraft({ emailedAt: data.sentAt });
+      setSentReceipts((prev) => [
+        {
+          candidateName: activeItem.insight?.candidate.fullName || recipient,
+          to: data.to,
+          subject,
+          sentAt: data.sentAt,
+          messageId: data.messageId,
+        },
+        ...prev,
+      ]);
+
+      toast({
+        title: "Email Sent Successfully",
+        description: `Delivered to ${data.to} via Gmail SMTP.`,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to send email.";
+      console.error("Send email error:", err);
+      toast({
+        title: "Email Delivery Failed",
+        description: message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
+  const handleSaveSingleToApplications = async () => {
+    if (!activeItem?.insight) return;
+    const jobIdForSave = activeItem.analyzedJobId || selectedJobId;
+    const candidateEmail = (
+      activeItem.draftRecipientEmail ||
+      activeItem.insight.candidate.email ||
+      ""
+    ).trim();
+
+    if (!candidateEmail) {
+      toast({
+        title: "Email Needed to Save",
+        description:
+          "Please enter a candidate email address in the Mail Composer before saving to Applications.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsSavingSingle(true);
+    try {
+      const authHeaders = await getAuthHeaders();
+      const formData = new FormData();
+      formData.append("file", activeItem.file);
+      formData.append(
+        "payload",
+        JSON.stringify({
+          jobId: jobIdForSave,
+          fullName: activeItem.insight.candidate.fullName,
+          email: candidateEmail,
+          phone: activeItem.insight.candidate.phone,
+          portfolioUrl:
+            activeItem.insight.candidate.portfolioUrl ||
+            activeItem.insight.candidate.githubUrl ||
+            activeItem.insight.candidate.linkedinUrl,
+          coverLetter: [
+            activeItem.insight.candidate.currentTitle
+              ? `Current Title: ${activeItem.insight.candidate.currentTitle}`
+              : null,
+            activeItem.insight.candidate.yearsOfExperience
+              ? `Experience: ${activeItem.insight.candidate.yearsOfExperience}`
+              : null,
+            activeItem.insight.candidate.location
+              ? `Location: ${activeItem.insight.candidate.location}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" | "),
+          aiScore: activeItem.insight.scores.matchScore,
+          aiFeedback: buildClientFeedbackSummary(activeItem.insight),
+          resumeText: activeItem.meta?.textPreview || "",
+        })
+      );
+
+      const response = await fetch("/api/admin/hiring/save-application", {
+        method: "POST",
+        headers: authHeaders,
+        credentials: "include",
+        body: formData,
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        if (response.status === 409 && data.applicationId) {
+          updateActiveItemDraft({
+            storage: {
+              status: "duplicate",
+              applicationId: data.applicationId,
+              message: "Already in Applications.",
+            },
+          });
+          toast({
+            title: "Already in Applications",
+            description: "This candidate email is already stored for this role.",
+          });
+          return;
+        }
+        throw new Error(data.error || "Failed to save application.");
+      }
+
+      updateActiveItemDraft({
+        storage: {
+          status: "saved",
+          applicationId: data.applicationId,
+          storagePath: data.storagePath,
+        },
+      });
+      onApplicationSaved();
+      toast({
+        title: "Saved to Applications",
+        description: `${activeItem.insight.candidate.fullName} added to the Applications pipeline.`,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to save application.";
+      console.error("Save application error:", err);
+      toast({
+        title: "Save Failed",
+        description: message,
+        variant: "destructive",
+      });
+    } finally {
+      setIsSavingSingle(false);
+    }
+  };
+
+  const getRecommendationBadgeClass = (rec: ResumeInsight["recommendation"]) => {
+    switch (rec) {
+      case "Strong Hire":
+        return "bg-green-500 text-[#240747]";
+      case "Hire":
+        return "bg-emerald-300 text-[#240747]";
+      case "Maybe":
+        return "bg-yellow-300 text-[#240747]";
+      case "Pass":
+        return "bg-red-500 text-white";
+    }
+  };
+
+  const getScoreBarColor = (score: number) => {
+    if (score >= 80) return "bg-green-500";
+    if (score >= 60) return "bg-[#F6851B]";
+    return "bg-red-500";
+  };
+
+  const renderStorageBadge = (storage?: StorageStatusInfo) => {
+    if (!storage) return null;
+    switch (storage.status) {
+      case "saved":
+        return (
+          <span className="px-2 py-0.5 rounded bg-green-100 text-green-800 border border-green-700/30 text-[0.6rem] font-black uppercase tracking-wider">
+            Stored
+          </span>
+        );
+      case "duplicate":
+        return (
+          <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-700/30 text-[0.6rem] font-black uppercase tracking-wider">
+            Already in DB
+          </span>
+        );
+      case "skipped_no_email":
+        return (
+          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-700/30 text-[0.6rem] font-black uppercase tracking-wider">
+            Needs Email
+          </span>
+        );
+      case "error":
+        return (
+          <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 border border-red-700/30 text-[0.6rem] font-black uppercase tracking-wider">
+            Save Failed
+          </span>
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      {/* Top Intake Card: Role Selector + Multi-Resume Upload */}
+      <div className="bg-white border-4 border-[#240747] shadow-[12px_12px_0_#240747] rounded-3xl overflow-hidden">
+        <div className="nb-tile-inverted p-6 border-b-4 border-[#240747] rounded-none flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-xl font-black text-[#F9EFE9] flex items-center gap-2">
+              <FileSearch className="w-5 h-5 text-[#F6851B]" />
+              Batch Role Resume Screener &amp; Direct Outreach
+            </h3>
+            <p className="text-[#F9EFE9]/50 text-xs font-bold uppercase tracking-widest mt-1">
+              Upload one or multiple PDFs/DOCX resumes for any role — auto-extracts details, stores applications as usual, and lets you email candidates directly.
+            </p>
+          </div>
+          {items.length > 0 && (
+            <button
+              type="button"
+              disabled={isBatchRunning}
+              onClick={() => {
+                setItems([]);
+                setActiveItemId(null);
+              }}
+              className="nb-btn nb-btn-ghost py-2 px-4 text-xs h-auto border-[#F9EFE9]/30 text-[#F9EFE9] hover:bg-[#F9EFE9]/10 disabled:opacity-40"
+            >
+              Clear All ({items.length})
+            </button>
+          )}
+        </div>
+
+        <div className="p-8 space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            {/* Role Selector */}
+            <div className="space-y-4">
+              <label className="text-[0.65rem] font-black uppercase tracking-widest text-[#F6851B] block">
+                1. Target Role / Operation
+              </label>
+              <select
+                value={selectedJobId}
+                onChange={(e) => onSelectJobId(e.target.value)}
+                className="w-full bg-[#F9EFE9] border-2 border-[#240747] p-3.5 rounded-xl font-bold text-[#240747] focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-[4px_4px_0_#240747]"
+              >
+                {jobs.length === 0 && <option value="">No roles available</option>}
+                {jobs.map((job) => (
+                  <option key={job.id} value={job.id}>
+                    {job.title} ({job.department || "General"} · {job.type} ·{" "}
+                    {job.is_active ? "Active" : "Closed"})
+                  </option>
+                ))}
+              </select>
+
+              {selectedJob && (
+                <div className="p-4 rounded-2xl bg-[#F9EFE9] border-2 border-[#240747]/20 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="nb-tag-orange text-[0.6rem]">{selectedJob.type}</span>
+                    <span className="px-2 py-0.5 bg-white border-2 border-[#240747] rounded-md text-[0.6rem] font-bold uppercase tracking-widest text-[#240747]">
+                      {selectedJob.location}
+                    </span>
+                    {selectedJob.department && (
+                      <span className="px-2 py-0.5 bg-[#240747] text-[#F9EFE9] rounded-md text-[0.6rem] font-bold uppercase tracking-widest">
+                        {selectedJob.department}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-medium text-[#240747]/75 line-clamp-3">
+                    {selectedJob.description}
+                  </p>
+                  {selectedJob.requirements && selectedJob.requirements.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {selectedJob.requirements.slice(0, 6).map((req, idx) => (
+                        <span
+                          key={idx}
+                          className="text-[0.65rem] font-bold bg-white border border-[#240747]/25 px-2 py-0.5 rounded-md text-[#240747]"
+                        >
+                          {req}
+                        </span>
+                      ))}
+                      {selectedJob.requirements.length > 6 && (
+                        <span className="text-[0.65rem] font-bold text-[#240747]/50 px-1 py-0.5">
+                          +{selectedJob.requirements.length - 6} more
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Auto-Store Option */}
+              <label className="flex items-start gap-3 p-4 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747] cursor-pointer select-none shadow-[3px_3px_0_#240747]">
+                <input
+                  type="checkbox"
+                  checked={autoSaveToDb}
+                  onChange={(e) => setAutoSaveToDb(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#F6851B]"
+                />
+                <div className="space-y-0.5">
+                  <span className="text-xs font-black uppercase tracking-wider text-[#240747] flex items-center gap-1.5">
+                    <Database className="w-3.5 h-3.5 text-[#F6851B]" />
+                    Auto-extract &amp; store in Applications as usual
+                  </span>
+                  <p className="text-[0.7rem] font-medium text-[#240747]/65">
+                    Uploads each resume to Supabase Storage and records candidate name, email, phone, links, extracted text, and AI score in the Applications tab.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            {/* Multi-Resume Dropzone */}
+            <div className="space-y-4">
+              <label className="text-[0.65rem] font-black uppercase tracking-widest text-[#F6851B] block">
+                2. Upload Multiple Resumes (PDF, DOCX, TXT, MD)
+              </label>
+
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  addFilesToQueue(e.dataTransfer.files);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className={`cursor-pointer rounded-2xl border-4 border-dashed p-6 transition-all flex flex-col items-center justify-center text-center min-h-[160px] ${
+                  isDragging
+                    ? "border-[#F6851B] bg-[#F6851B]/10"
+                    : "border-[#240747]/35 bg-[#F9EFE9]/60 hover:border-[#240747] hover:bg-[#F9EFE9]"
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                  className="hidden"
+                  onChange={(e) => {
+                    addFilesToQueue(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+                <div className="space-y-2">
+                  <div className="w-12 h-12 mx-auto bg-white border-2 border-[#240747] rounded-xl flex items-center justify-center text-[#240747] shadow-[3px_3px_0_#240747]">
+                    <Upload className="w-6 h-6" />
+                  </div>
+                  <p className="font-black text-[#240747]">
+                    Drop multiple resumes here or click to select files
+                  </p>
+                  <p className="text-xs font-bold text-[#240747]/55 uppercase tracking-widest">
+                    PDF, DOCX, TXT, or MD · Up to 8 MB per file · Batch ready
+                  </p>
+                </div>
+              </div>
+
+              {/* Queued / Processing File List */}
+              {items.length > 0 && (
+                <div className="rounded-2xl border-2 border-[#240747] bg-[#FAF7F4] p-4 space-y-3">
+                  <div className="flex items-center justify-between text-[0.65rem] font-black uppercase tracking-widest text-[#240747]">
+                    <span>
+                      Batch Queue ({stats.completed}/{stats.total} Screened
+                      {stats.stored > 0 ? ` · ${stats.stored} Stored` : ""})
+                    </span>
+                    {stats.failed > 0 && !isBatchRunning && (
+                      <button
+                        type="button"
+                        onClick={() => handleAnalyzeBatch(true)}
+                        className="inline-flex items-center gap-1 text-red-600 hover:underline"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Retry Failed ({stats.failed})
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+                    {items.map((item) => (
+                      <div
+                        key={item.id}
+                        className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border-2 bg-white text-xs ${
+                          item.id === activeItemId
+                            ? "border-[#F6851B]"
+                            : "border-[#240747]/20"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileText className="w-4 h-4 text-[#240747] shrink-0" />
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#240747] truncate">
+                              {item.file.name}
+                            </p>
+                            <p className="text-[0.65rem] font-semibold text-[#240747]/50">
+                              {(item.file.size / 1024).toFixed(1)} KB
+                              {item.errorMessage ? ` · ${item.errorMessage}` : ""}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {item.status === "queued" && (
+                            <span className="px-2 py-0.5 rounded bg-slate-100 border border-[#240747]/20 text-[0.6rem] font-black uppercase">
+                              Queued
+                            </span>
+                          )}
+                          {item.status === "analyzing" && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F6851B]/20 border border-[#F6851B] text-[0.6rem] font-black uppercase text-[#240747]">
+                              <Loader2 className="w-3 h-3 animate-spin" /> Processing
+                            </span>
+                          )}
+                          {item.status === "completed" && item.insight && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveItemId(item.id)}
+                              className="px-2 py-0.5 rounded bg-green-500 text-[#240747] text-[0.6rem] font-black uppercase hover:opacity-90"
+                            >
+                              {item.insight.scores.matchScore}% Match
+                            </button>
+                          )}
+                          {item.status === "error" && (
+                            <span className="px-2 py-0.5 rounded bg-red-500 text-white text-[0.6rem] font-black uppercase">
+                              Failed
+                            </span>
+                          )}
+                          {item.status !== "analyzing" && (
+                            <button
+                              type="button"
+                              onClick={() => removeItem(item.id)}
+                              title="Remove from list"
+                              className="text-[#240747]/40 hover:text-red-600 p-1"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleAnalyzeBatch(false)}
+                  disabled={isBatchRunning || stats.queued === 0 || !selectedJobId}
+                  className="nb-btn nb-btn-primary w-full md:w-auto px-8 py-3.5 text-xs flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isBatchRunning ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Processing Batch ({stats.completed}/{stats.total})...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      {stats.queued > 1
+                        ? `Analyze & Store ${stats.queued} Resumes`
+                        : "Analyze & Store Resume"}
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Screened Candidates Leaderboard (shown whenever 1+ candidates completed) */}
+      {sortedCompletedItems.length > 0 && (
+        <div className="bg-white border-4 border-[#240747] shadow-[10px_10px_0_#240747] rounded-3xl overflow-hidden">
+          <div className="bg-[#F0DCC8] p-5 border-b-4 border-[#240747] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h4 className="text-lg font-black text-[#240747] uppercase tracking-tight">
+                Screened Candidates ({sortedCompletedItems.length})
+              </h4>
+              <p className="text-[0.65rem] font-bold uppercase tracking-widest text-[#240747]/65">
+                Click any candidate to inspect full AI insights and email them directly
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSortByScore((prev) => !prev)}
+              className="px-3 py-1.5 rounded-xl bg-white border-2 border-[#240747] text-[0.65rem] font-black uppercase tracking-wider text-[#240747] shadow-[2px_2px_0_#240747] self-start sm:self-auto"
+            >
+              Sort: {sortByScore ? "Highest Match %" : "Upload Order"}
+            </button>
+          </div>
+
+          <div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {sortedCompletedItems.map((item) => {
+              const ins = item.insight!;
+              const isSelected = item.id === activeItemId;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveItemId(item.id);
+                    setShowRawText(false);
+                  }}
+                  className={`text-left p-4 rounded-2xl border-3 transition-all space-y-2.5 ${
+                    isSelected
+                      ? "bg-[#F9EFE9] border-4 border-[#240747] shadow-[5px_5px_0_#F6851B]"
+                      : "bg-[#FAF7F4] border-2 border-[#240747]/30 hover:border-[#240747]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-black text-sm text-[#240747] truncate">
+                        {ins.candidate.fullName}
+                      </p>
+                      <p className="text-[0.65rem] font-bold text-[#240747]/55 truncate">
+                        {item.file.name}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[0.6rem] font-black uppercase tracking-wider shrink-0 border border-[#240747] ${getRecommendationBadgeClass(
+                        ins.recommendation
+                      )}`}
+                    >
+                      {ins.scores.matchScore}% · {ins.recommendation}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-[0.65rem] font-bold">
+                    <span className="truncate text-[#240747]/75 flex items-center gap-1">
+                      <Mail className="w-3 h-3 text-[#F6851B] shrink-0" />
+                      {item.draftRecipientEmail || "No email detected"}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {renderStorageBadge(item.storage)}
+                      {item.emailedAt && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[0.6rem] font-black uppercase">
+                          Emailed
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Selected Candidate Insights + Direct Email Composer */}
+      {activeItem?.insight && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
+          {/* Left 7 Cols: Detailed Candidate Insights */}
+          <div className="xl:col-span-7 space-y-6">
+            <div className="bg-white border-4 border-[#240747] shadow-[10px_10px_0_#240747] rounded-3xl overflow-hidden">
+              <div className="bg-[#240747] text-[#F9EFE9] p-6 border-b-4 border-[#240747] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h4 className="text-2xl font-black tracking-tight">
+                      {activeItem.insight.candidate.fullName}
+                    </h4>
+                    <span
+                      className={`px-3 py-1 rounded-lg border-2 border-[#F9EFE9]/20 text-[0.65rem] font-black uppercase tracking-widest ${getRecommendationBadgeClass(
+                        activeItem.insight.recommendation
+                      )}`}
+                    >
+                      {activeItem.insight.recommendation}
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold text-[#F9EFE9]/70 uppercase tracking-widest">
+                    {[
+                      activeItem.insight.candidate.currentTitle,
+                      activeItem.insight.candidate.yearsOfExperience,
+                      activeItem.analyzedJobTitle
+                        ? `Evaluated for: ${activeItem.analyzedJobTitle}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+
+                {activeItem.storage?.status === "saved" ||
+                activeItem.storage?.status === "duplicate" ? (
+                  <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-400 text-[#240747] border-2 border-[#F9EFE9] text-[0.65rem] font-black uppercase tracking-widest shrink-0">
+                    <UserCheck className="w-3.5 h-3.5" />
+                    {activeItem.storage.status === "duplicate"
+                      ? "Already in Applications"
+                      : "Stored in Applications"}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSaveSingleToApplications}
+                    disabled={isSavingSingle}
+                    className="nb-btn bg-[#F6851B] text-[#240747] border-2 border-[#F9EFE9] px-4 py-2 text-[0.65rem] h-auto flex items-center gap-2 shrink-0 disabled:opacity-70"
+                  >
+                    {isSavingSingle ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <BookmarkPlus className="w-3.5 h-3.5" />
+                    )}
+                    Save to Applications
+                  </button>
+                )}
+              </div>
+
+              <div className="p-6 space-y-6">
+                {/* Extracted Contact & Links Strip */}
+                <div className="p-4 rounded-2xl bg-[#F9EFE9] border-2 border-[#240747] space-y-3">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <span className="text-[0.65rem] font-black uppercase tracking-widest text-[#F6851B]">
+                      Extracted From {activeItem.file.name}
+                    </span>
+                    {activeItem.meta && (
+                      <span className="text-[0.65rem] font-mono font-bold text-[#240747]/50">
+                        {activeItem.meta.fileType}
+                        {activeItem.meta.pageCount
+                          ? ` · ${activeItem.meta.pageCount} pg`
+                          : ""}{" "}
+                        · {activeItem.meta.characterCount.toLocaleString()} chars
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-3 text-xs font-bold text-[#240747]">
+                    {activeItem.insight.candidate.allEmailsFound.length > 0 ? (
+                      activeItem.insight.candidate.allEmailsFound.map((em) => (
+                        <button
+                          key={em}
+                          type="button"
+                          onClick={() =>
+                            updateActiveItemDraft({ draftRecipientEmail: em })
+                          }
+                          title="Use this email in composer"
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-[#240747] transition-all ${
+                            activeItem.draftRecipientEmail === em
+                              ? "bg-[#F6851B] text-[#240747] shadow-[2px_2px_0_#240747]"
+                              : "bg-white hover:bg-[#F0DCC8]"
+                          }`}
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          {em}
+                        </button>
+                      ))
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-red-400 bg-red-50 text-red-700">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        No email detected inside resume
+                      </span>
+                    )}
+
+                    {activeItem.insight.candidate.phone && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-[#240747]/20 bg-white">
+                        <Phone className="w-3.5 h-3.5 text-[#F6851B]" />
+                        {activeItem.insight.candidate.phone}
+                      </span>
+                    )}
+
+                    {activeItem.insight.candidate.location && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-[#240747]/20 bg-white">
+                        <MapPin className="w-3.5 h-3.5 text-[#F6851B]" />
+                        {activeItem.insight.candidate.location}
+                      </span>
+                    )}
+                  </div>
+
+                  {(activeItem.insight.candidate.linkedinUrl ||
+                    activeItem.insight.candidate.githubUrl ||
+                    activeItem.insight.candidate.portfolioUrl) && (
+                    <div className="flex flex-wrap gap-3 pt-1">
+                      {activeItem.insight.candidate.linkedinUrl && (
+                        <a
+                          href={activeItem.insight.candidate.linkedinUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-black text-[#240747] hover:text-[#F6851B]"
+                        >
+                          <Linkedin className="w-3.5 h-3.5" /> LinkedIn
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      {activeItem.insight.candidate.githubUrl && (
+                        <a
+                          href={activeItem.insight.candidate.githubUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-black text-[#240747] hover:text-[#F6851B]"
+                        >
+                          <Github className="w-3.5 h-3.5" /> GitHub
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      {activeItem.insight.candidate.portfolioUrl && (
+                        <a
+                          href={activeItem.insight.candidate.portfolioUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-black text-[#240747] hover:text-[#F6851B]"
+                        >
+                          <Globe className="w-3.5 h-3.5" /> Portfolio
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 4 Score Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    {
+                      label: "Role Match",
+                      value: activeItem.insight.scores.matchScore,
+                    },
+                    {
+                      label: "Nerd Score",
+                      value: activeItem.insight.scores.nerdScore,
+                    },
+                    {
+                      label: "Experience Fit",
+                      value: activeItem.insight.scores.experienceFitScore,
+                    },
+                    {
+                      label: "Tech Depth",
+                      value: activeItem.insight.scores.technicalDepthScore,
+                    },
+                  ].map((metric) => (
+                    <div
+                      key={metric.label}
+                      className="p-3.5 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747] shadow-[3px_3px_0_#240747] space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[0.6rem] font-black uppercase tracking-widest text-[#240747]/60">
+                          {metric.label}
+                        </span>
+                        <span className="text-lg font-black text-[#240747]">
+                          {metric.value}%
+                        </span>
+                      </div>
+                      <div className="w-full h-2 bg-[#240747]/10 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${getScoreBarColor(metric.value)}`}
+                          style={{ width: `${metric.value}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Executive Summary */}
+                <div className="space-y-2">
+                  <h5 className="text-[0.65rem] font-black uppercase tracking-widest text-[#F6851B]">
+                    Executive Verdict
+                  </h5>
+                  <p className="text-sm font-semibold leading-relaxed text-[#240747]">
+                    {activeItem.insight.executiveSummary}
+                  </p>
+                </div>
+
+                {/* Role Alignment */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-2xl bg-green-50 border-2 border-green-700/30 space-y-2.5">
+                    <h6 className="text-[0.65rem] font-black uppercase tracking-widest text-green-800 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" /> Matched Requirements
+                    </h6>
+                    <ul className="space-y-1.5">
+                      {activeItem.insight.roleAlignment.matchedRequirements.length >
+                      0 ? (
+                        activeItem.insight.roleAlignment.matchedRequirements.map(
+                          (item, i) => (
+                            <li
+                              key={i}
+                              className="text-xs font-bold text-[#240747] flex gap-2"
+                            >
+                              <span className="text-green-600">•</span>
+                              <span>{item}</span>
+                            </li>
+                          )
+                        )
+                      ) : (
+                        <li className="text-xs text-[#240747]/50">
+                          No direct matches flagged.
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-700/30 space-y-2.5">
+                    <h6 className="text-[0.65rem] font-black uppercase tracking-widest text-red-800 flex items-center gap-1.5">
+                      <XCircle className="w-4 h-4" /> Missing / Unproven
+                    </h6>
+                    <ul className="space-y-1.5">
+                      {activeItem.insight.roleAlignment.missingRequirements.length >
+                      0 ? (
+                        activeItem.insight.roleAlignment.missingRequirements.map(
+                          (item, i) => (
+                            <li
+                              key={i}
+                              className="text-xs font-bold text-[#240747] flex gap-2"
+                            >
+                              <span className="text-red-500">•</span>
+                              <span>{item}</span>
+                            </li>
+                          )
+                        )
+                      ) : (
+                        <li className="text-xs text-[#240747]/50">
+                          No critical gaps flagged.
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                </div>
+
+                {activeItem.insight.roleAlignment.transferableStrengths.length >
+                  0 && (
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <span className="text-[0.6rem] font-black uppercase tracking-widest text-[#240747]/60 mr-1">
+                      Transferable:
+                    </span>
+                    {activeItem.insight.roleAlignment.transferableStrengths.map(
+                      (item, i) => (
+                        <span
+                          key={i}
+                          className="text-xs font-bold px-2.5 py-1 rounded-lg bg-[#F5E6C8] border border-[#240747]/30 text-[#240747]"
+                        >
+                          {item}
+                        </span>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Strengths, Highlights, Risks, Questions */}
+            <div className="bg-white border-4 border-[#240747] shadow-[10px_10px_0_#240747] rounded-3xl p-6 space-y-6">
+              {activeItem.insight.keyStrengths.length > 0 && (
+                <div className="space-y-3">
+                  <h5 className="text-xs font-black uppercase tracking-widest text-[#F6851B]">
+                    Key Strengths &amp; Resume Proof
+                  </h5>
+                  <div className="grid gap-3">
+                    {activeItem.insight.keyStrengths.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-2xl bg-[#F9EFE9] border-2 border-[#240747]/25 space-y-1"
+                      >
+                        <p className="font-black text-sm text-[#240747]">
+                          {item.title}
+                        </p>
+                        <p className="text-xs font-medium text-[#240747]/80">
+                          {item.evidence}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeItem.insight.experienceHighlights.length > 0 && (
+                <div className="space-y-3">
+                  <h5 className="text-xs font-black uppercase tracking-widest text-[#F6851B] flex items-center gap-1.5">
+                    <Briefcase className="w-3.5 h-3.5" /> Relevant Experience Highlights
+                  </h5>
+                  <div className="grid gap-3">
+                    {activeItem.insight.experienceHighlights.map((exp, idx) => (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747]/25 space-y-1.5"
+                      >
+                        <p className="font-black text-sm text-[#240747]">
+                          {exp.roleOrProject}
+                        </p>
+                        <p className="text-xs font-semibold text-[#240747]/85">
+                          {exp.impact}
+                        </p>
+                        <p className="text-[0.7rem] font-bold text-[#F6851B]">
+                          Role Relevance:{" "}
+                          <span className="text-[#240747]/70">
+                            {exp.relevanceToRole}
+                          </span>
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeItem.insight.risksAndGaps.length > 0 && (
+                <div className="space-y-3">
+                  <h5 className="text-xs font-black uppercase tracking-widest text-[#F6851B] flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5" /> Risks &amp; Probe Areas
+                  </h5>
+                  <div className="grid gap-3">
+                    {activeItem.insight.risksAndGaps.map((risk, idx) => (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-2xl bg-white border-2 border-[#240747]/25 flex items-start justify-between gap-3"
+                      >
+                        <div className="space-y-1">
+                          <p className="font-black text-sm text-[#240747]">
+                            {risk.area}
+                          </p>
+                          <p className="text-xs font-medium text-[#240747]/75">
+                            {risk.detail}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[0.6rem] font-black uppercase tracking-widest shrink-0 border border-[#240747] ${
+                            risk.severity === "High"
+                              ? "bg-red-500 text-white"
+                              : risk.severity === "Medium"
+                              ? "bg-yellow-300 text-[#240747]"
+                              : "bg-slate-200 text-[#240747]"
+                          }`}
+                        >
+                          {risk.severity}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeItem.insight.suggestedInterviewQuestions.length > 0 && (
+                <div className="space-y-3">
+                  <h5 className="text-xs font-black uppercase tracking-widest text-[#F6851B] flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5" /> Tailored Interview Questions
+                  </h5>
+                  <div className="space-y-2.5">
+                    {activeItem.insight.suggestedInterviewQuestions.map((q, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3.5 rounded-xl bg-[#F9EFE9] border-2 border-[#240747]/20 space-y-1"
+                      >
+                        <span className="text-[0.6rem] font-black uppercase tracking-widest text-[#F6851B]">
+                          {q.focusArea}
+                        </span>
+                        <p className="text-xs font-bold text-[#240747]">
+                          {q.question}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeItem.meta?.textPreview && (
+                <div className="pt-2 border-t-2 border-[#240747]/10">
+                  <button
+                    type="button"
+                    onClick={() => setShowRawText((prev) => !prev)}
+                    className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-[#240747]/70 hover:text-[#240747]"
+                  >
+                    {showRawText ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                    {showRawText
+                      ? "Hide Extracted Resume Text"
+                      : "Inspect Extracted Resume Text"}
+                  </button>
+                  {showRawText && (
+                    <pre className="mt-3 p-4 rounded-xl bg-[#FAF7F4] border-2 border-[#240747]/20 text-[0.72rem] font-mono whitespace-pre-wrap max-h-80 overflow-y-auto text-[#240747]/85">
+                      {activeItem.meta.textPreview}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right 5 Cols: Direct Candidate Mail Composer */}
+          <div className="xl:col-span-5 xl:sticky xl:top-6 space-y-6">
+            <div className="bg-white border-4 border-[#240747] shadow-[10px_10px_0_#F6851B] rounded-3xl overflow-hidden">
+              <div className="bg-[#240747] p-6 border-b-4 border-[#240747]">
+                <h4 className="text-xl font-black text-[#F9EFE9] flex items-center gap-2">
+                  <Mail className="w-5 h-5 text-[#F6851B]" />
+                  Send Mail to {activeItem.insight.candidate.fullName}
+                </h4>
+                <p className="text-[#F9EFE9]/60 text-xs font-bold uppercase tracking-widest mt-1">
+                  Auto-filled with email detected inside their resume
+                </p>
+              </div>
+
+              <form onSubmit={handleSendEmail} className="p-6 space-y-5">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[0.65rem] font-black uppercase tracking-widest text-[#F6851B]">
+                      Candidate Email (To)
+                    </label>
+                    {activeItem.insight.candidate.allEmailsFound.length > 0 && (
+                      <span className="text-[0.6rem] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-green-100 text-green-800 border border-green-700/30">
+                        From Resume
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="email"
+                    required
+                    value={activeItem.draftRecipientEmail || ""}
+                    onChange={(e) =>
+                      updateActiveItemDraft({ draftRecipientEmail: e.target.value })
+                    }
+                    placeholder="candidate@example.com"
+                    className="w-full bg-[#F9EFE9] border-2 border-[#240747] p-3 rounded-xl font-bold text-sm text-[#240747] focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-[3px_3px_0_#240747]"
+                  />
+                  {activeItem.insight.candidate.allEmailsFound.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {activeItem.insight.candidate.allEmailsFound.map((em) => (
+                        <button
+                          key={em}
+                          type="button"
+                          onClick={() =>
+                            updateActiveItemDraft({ draftRecipientEmail: em })
+                          }
+                          className={`text-[0.65rem] font-bold px-2 py-0.5 rounded border ${
+                            activeItem.draftRecipientEmail === em
+                              ? "bg-[#240747] text-[#F9EFE9] border-[#240747]"
+                              : "bg-white text-[#240747] border-[#240747]/30"
+                          }`}
+                        >
+                          {em}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2.5 p-3.5 rounded-2xl bg-[#F9EFE9] border-2 border-[#240747]/20">
+                  <span className="text-[0.6rem] font-black uppercase tracking-widest text-[#240747]/70 block">
+                    AI Quick-Draft Presets
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {EMAIL_PRESETS.map((preset) => (
+                      <button
+                        key={preset.intent}
+                        type="button"
+                        disabled={isDraftingEmail}
+                        onClick={() => handleRegenerateDraft(preset.intent)}
+                        className="px-2.5 py-1 rounded-lg bg-white border-2 border-[#240747] text-[0.65rem] font-black text-[#240747] hover:bg-[#F6851B] transition-colors disabled:opacity-50"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={customDraftPrompt}
+                      onChange={(e) => setCustomDraftPrompt(e.target.value)}
+                      placeholder="Custom instruction (e.g. ask for GitHub links & Tuesday availability)"
+                      className="flex-1 bg-white border-2 border-[#240747]/40 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#240747] focus:outline-none focus:border-[#240747]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isDraftingEmail || !customDraftPrompt.trim()}
+                      onClick={() =>
+                        handleRegenerateDraft("custom", customDraftPrompt.trim())
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-[#240747] text-[#F9EFE9] text-[0.65rem] font-black uppercase tracking-wider flex items-center gap-1 disabled:opacity-40"
+                    >
+                      {isDraftingEmail ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3 h-3 text-[#F6851B]" />
+                      )}
+                      Rewrite
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[0.65rem] font-black uppercase tracking-widest text-[#F6851B] block">
+                    Subject
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={activeItem.draftSubject || ""}
+                    onChange={(e) =>
+                      updateActiveItemDraft({ draftSubject: e.target.value })
+                    }
+                    placeholder="Email subject..."
+                    className="w-full bg-[#F9EFE9] border-2 border-[#240747] p-3 rounded-xl font-bold text-sm text-[#240747] focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-[3px_3px_0_#240747]"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[0.65rem] font-black uppercase tracking-widest text-[#F6851B] block">
+                    Message Body
+                  </label>
+                  <textarea
+                    required
+                    rows={10}
+                    value={activeItem.draftBody || ""}
+                    onChange={(e) =>
+                      updateActiveItemDraft({ draftBody: e.target.value })
+                    }
+                    placeholder="Write your message to the candidate..."
+                    className="w-full bg-[#F9EFE9] border-2 border-[#240747] p-3 rounded-xl font-semibold text-sm text-[#240747] leading-relaxed focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-[3px_3px_0_#240747]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[0.6rem] font-black uppercase tracking-widest text-[#240747]/50 block">
+                    Reply-To (Optional — defaults to RootedAI official email)
+                  </label>
+                  <input
+                    type="email"
+                    value={replyToEmail}
+                    onChange={(e) => setReplyToEmail(e.target.value)}
+                    placeholder="recruiter@rootedai.co.in"
+                    className="w-full bg-white border-2 border-[#240747]/30 px-3 py-2 rounded-xl font-semibold text-xs text-[#240747] focus:outline-none focus:border-[#240747]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSendingEmail || isDraftingEmail}
+                  className="nb-btn nb-btn-primary w-full py-3.5 text-xs flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isSendingEmail ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Sending Email...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      Send Email to {activeItem.draftRecipientEmail || "Candidate"}
+                    </>
+                  )}
+                </button>
+              </form>
+
+              {sentReceipts.length > 0 && (
+                <div className="px-6 pb-6 space-y-2">
+                  <p className="text-[0.6rem] font-black uppercase tracking-widest text-green-700">
+                    Sent History (This Session)
+                  </p>
+                  {sentReceipts.map((r, i) => (
+                    <div
+                      key={`${r.messageId}-${i}`}
+                      className="p-3 rounded-xl bg-green-50 border-2 border-green-700/30 text-xs font-bold text-[#240747] flex items-center justify-between gap-2"
+                    >
+                      <span className="truncate">
+                        Sent to <span className="text-green-800">{r.to}</span> — {r.subject}
+                      </span>
+                      <span className="text-[0.6rem] text-[#240747]/60 shrink-0">
+                        {new Date(r.sentAt).toLocaleTimeString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

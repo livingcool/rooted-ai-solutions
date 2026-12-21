@@ -9,6 +9,7 @@ interface JobPostingsListProps {
     setIsPostJobOpen: (open: boolean) => void;
     handleCloseJob: (id: string) => void;
     handleDeleteJob: (id: string) => void;
+    onScreenResume?: (jobId: string) => void;
 }
 
 export const JobPostingsList = ({
@@ -17,7 +18,8 @@ export const JobPostingsList = ({
     setNewJob,
     setIsPostJobOpen,
     handleCloseJob,
-    handleDeleteJob
+    handleDeleteJob,
+    onScreenResume
 }: JobPostingsListProps) => {
     return (
         <div className="grid gap-6">
@@ -35,6 +37,14 @@ export const JobPostingsList = ({
                         </div>
                     </div>
                     <div className="flex flex-wrap gap-3 w-full md:w-auto mt-2 md:mt-0">
+                        {onScreenResume && (
+                            <button
+                                className="nb-btn bg-[#F6851B] text-[#240747] py-2 px-5 text-xs h-auto"
+                                onClick={() => onScreenResume(job.id)}
+                            >
+                                Screen Resume
+                            </button>
+                        )}
                         <button
                             className="nb-btn nb-btn-primary py-2 px-6 text-xs h-auto"
                             onClick={() => {
