@@ -28,6 +28,7 @@ import { JobPostingDialog } from "@/components/admin/dashboard/JobPostingDialog"
 import { EnhancedTokenUsageStats } from "@/components/admin/dashboard/EnhancedTokenUsageStats";
 import { ResumeScreenerPanel } from "@/components/admin/dashboard/ResumeScreenerPanel";
 import ErrorBoundary from "@/components/ErrorBoundary";
+import RootedLogo from "@/components/ui/RootedLogo";
 
 export default function AdminHiringDashboardPage() {
     const { toast } = useToast();
@@ -305,6 +306,7 @@ export default function AdminHiringDashboardPage() {
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-8 nb-tile-inverted p-8 border-4 border-[#240747] shadow-[8px_8px_0_#F6851B] rounded-3xl">
                     <div className="space-y-2">
                         <div className="flex items-center gap-3">
+                            <RootedLogo size={36} showText={false} variant="dark" />
                             <h1 className="text-4xl font-black tracking-tight text-[#F9EFE9]">Hiring Dashboard</h1>
                             <span className="nb-tag-orange text-[0.6rem]">v3.0 Secure</span>
                         </div>

@@ -24,7 +24,7 @@ const RootedLogo: React.FC<RootedLogoProps> = ({
         className="relative flex items-center justify-center shrink-0"
       >
         <Image
-          src="/logo-symbol.png"
+          src={isDark ? "/logo-white.png" : "/logo-symbol.png"}
           alt="RootedAI Logo"
           width={size}
           height={size}

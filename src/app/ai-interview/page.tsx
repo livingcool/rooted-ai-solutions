@@ -192,7 +192,7 @@ function AIInterviewContent() {
         <div className="h-screen bg-black text-white flex flex-col font-sans overflow-hidden">
             <div className="p-4 border-b border-zinc-800 flex justify-between items-center bg-zinc-900/50 backdrop-blur shrink-0">
                 <Link href="/" className="flex items-center gap-3">
-                    <RootedLogo size={28} showText={false} />
+                    <RootedLogo size={28} showText={false} variant="dark" />
                     <span className="font-semibold text-lg tracking-tight">Interview Portal</span>
                 </Link>
                 <button onClick={finishEarly} className="text-zinc-400 hover:text-white flex items-center gap-2 text-sm transition-colors">
