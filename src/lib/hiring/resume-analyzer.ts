@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import zlib from "node:zlib";
-import { PDFParse } from "pdf-parse";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/leads/pipeline";
 
@@ -314,6 +313,65 @@ function collectLinks(sources: string[]): string[] {
 }
 
 /**
+ * Ensures lightweight canvas/geometry globals required by pdfjs-dist when
+ * native `@napi-rs/canvas` is unavailable in serverless Linux bundles,
+ * then lazily loads `pdf-parse`.
+ */
+async function loadPdfParseClass() {
+  const g = globalThis as Record<string, unknown>;
+  if (typeof g.DOMMatrix === "undefined") {
+    g.DOMMatrix = class DOMMatrixPolyfill {
+      a = 1;
+      b = 0;
+      c = 0;
+      d = 1;
+      e = 0;
+      f = 0;
+      constructor(init?: number[]) {
+        if (Array.isArray(init) && init.length >= 6) {
+          this.a = init[0] ?? 1;
+          this.b = init[1] ?? 0;
+          this.c = init[2] ?? 0;
+          this.d = init[3] ?? 1;
+          this.e = init[4] ?? 0;
+          this.f = init[5] ?? 0;
+        }
+      }
+      multiply() {
+        return new DOMMatrixPolyfill();
+      }
+      translate() {
+        return new DOMMatrixPolyfill();
+      }
+      scale() {
+        return new DOMMatrixPolyfill();
+      }
+      invertSelf() {
+        return this;
+      }
+    };
+  }
+  if (typeof g.ImageData === "undefined") {
+    g.ImageData = class ImageDataPolyfill {
+      width: number;
+      height: number;
+      data: Uint8ClampedArray;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+        this.data = new Uint8ClampedArray(width * height * 4);
+      }
+    };
+  }
+  if (typeof g.Path2D === "undefined") {
+    g.Path2D = class Path2DPolyfill {};
+  }
+
+  const mod = await import("pdf-parse");
+  return mod.PDFParse;
+}
+
+/**
  * Extracts readable text, embedded links, and email addresses from PDF, DOCX, TXT, or MD resumes.
  */
 export async function extractResumeContent(
@@ -330,6 +388,7 @@ export async function extractResumeContent(
   let pageCount: number | null = null;
 
   if (ext === "pdf") {
+    const PDFParse = await loadPdfParseClass();
     const parser = new PDFParse({ data: new Uint8Array(buffer) });
     try {
       const [textResult, infoResult] = await Promise.all([

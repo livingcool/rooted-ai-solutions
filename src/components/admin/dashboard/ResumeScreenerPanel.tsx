@@ -91,6 +91,19 @@ const EMAIL_PRESETS: Array<{ intent: EmailIntent; label: string }> = [
 
 const BATCH_CONCURRENCY = 3;
 
+async function parseApiJson<T = Record<string, unknown>>(
+  response: Response
+): Promise<T & { error?: string }> {
+  const raw = await response.text();
+  try {
+    return JSON.parse(raw) as T & { error?: string };
+  } catch {
+    throw new Error(
+      `Server returned ${response.status} (${response.statusText || "non-JSON response"}).`
+    );
+  }
+}
+
 function buildClientFeedbackSummary(insight: ResumeInsight): string {
   const lines = [
     `Recommendation: ${insight.recommendation} (Match: ${insight.scores.matchScore}% | Nerd: ${insight.scores.nerdScore}% | Exp: ${insight.scores.experienceFitScore}% | Tech: ${insight.scores.technicalDepthScore}%)`,
@@ -276,7 +289,12 @@ export const ResumeScreenerPanel = ({
         body: formData,
       });
 
-      const data = await response.json();
+      const data = await parseApiJson<{
+        job?: { id?: string; title?: string };
+        insight: ResumeInsight;
+        meta: AnalyzeMeta;
+        storage: StorageStatusInfo;
+      }>(response);
       if (!response.ok) {
         throw new Error(data.error || "Failed to analyze resume.");
       }
@@ -421,7 +439,7 @@ export const ResumeScreenerPanel = ({
         }),
       });
 
-      const data = await response.json();
+      const data = await parseApiJson<{ subject: string; body: string }>(response);
       if (!response.ok) {
         throw new Error(data.error || "Failed to generate email draft.");
       }
@@ -485,7 +503,11 @@ export const ResumeScreenerPanel = ({
         }),
       });
 
-      const data = await response.json();
+      const data = await parseApiJson<{
+        to: string;
+        sentAt: string;
+        messageId: string;
+      }>(response);
       if (!response.ok) {
         throw new Error(data.error || "Failed to send email.");
       }
@@ -581,7 +603,10 @@ export const ResumeScreenerPanel = ({
         body: formData,
       });
 
-      const data = await response.json();
+      const data = await parseApiJson<{
+        applicationId?: string;
+        storagePath?: string;
+      }>(response);
       if (!response.ok) {
         if (response.status === 409 && data.applicationId) {
           updateActiveItemDraft({

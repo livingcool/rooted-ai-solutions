@@ -14,6 +14,11 @@ const nextConfig = {
   experimental: {
     optimizePackageImports: ['lucide-react', 'recharts', 'framer-motion'],
     serverComponentsExternalPackages: ['pdf-parse', 'pdfjs-dist'],
+    outputFileTracingIncludes: {
+      '/api/admin/hiring/analyze-resume': [
+        './node_modules/pdf-parse/dist/pdf-parse/cjs/pdf.worker.mjs',
+      ],
+    },
   },
   async headers() {
     const cspHeader = [
