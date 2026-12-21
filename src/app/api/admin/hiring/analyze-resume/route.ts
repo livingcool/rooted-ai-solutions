@@ -6,7 +6,9 @@ import {
   ALLOWED_RESUME_EXTENSIONS,
   analyzeResumeForRole,
   extractResumeContent,
+  findExistingApplicationByEmails,
   formatInsightFeedback,
+  GroqRateLimitError,
   JobRecordSchema,
   MAX_RESUME_BYTES,
   persistScreenedApplication,
@@ -36,7 +38,9 @@ export async function POST(request: NextRequest) {
     const rawJobId = formData.get("jobId");
     const file = formData.get("file");
     const rawAutoSave = formData.get("autoSave");
+    const rawForceReplace = formData.get("forceReplace");
     const shouldAutoSave = rawAutoSave !== "false";
+    const forceReplace = rawForceReplace === "true";
 
     const parsedFields = AnalyzeFormFieldsSchema.safeParse({
       jobId: typeof rawJobId === "string" ? rawJobId : "",
@@ -101,16 +105,60 @@ export async function POST(request: NextRequest) {
     const buffer = Buffer.from(arrayBuffer);
 
     const extracted = await extractResumeContent(buffer, file.name);
+    const meta = {
+      fileName: file.name,
+      fileSize: file.size,
+      fileType: extracted.fileType,
+      pageCount: extracted.pageCount,
+      characterCount: extracted.text.length,
+      extractedEmails: extracted.emails,
+      textPreview: extracted.text.slice(0, 6000),
+    };
+
+    // Check for duplicate candidate before invoking LLM to save tokens and preserve existing records
+    if (!forceReplace && extracted.emails.length > 0) {
+      const existingApplication = await findExistingApplicationByEmails(
+        job.id,
+        extracted.emails
+      );
+      if (existingApplication) {
+        return NextResponse.json({
+          success: true,
+          duplicateFound: true,
+          existingApplication,
+          job: {
+            id: job.id,
+            title: job.title,
+            department: job.department,
+            type: job.type,
+            location: job.location,
+          },
+          storage: {
+            status: "duplicate",
+            applicationId: existingApplication.id,
+            message: "Duplicate found; skipped AI rerun to preserve existing data.",
+          },
+          meta,
+        });
+      }
+    }
+
     const insight = await analyzeResumeForRole(extracted, job);
 
     let storage: {
-      status: "saved" | "duplicate" | "skipped_no_email" | "skipped" | "error";
+      status:
+        | "saved"
+        | "replaced"
+        | "duplicate"
+        | "skipped_no_email"
+        | "skipped"
+        | "error";
       applicationId?: string;
       storagePath?: string;
       message?: string;
     } = { status: "skipped" };
 
-    if (shouldAutoSave) {
+    if (shouldAutoSave || forceReplace) {
       const candidateEmail = insight.candidate.email?.trim() || "";
       const emailValid = z.string().email().safeParse(candidateEmail).success;
 
@@ -157,20 +205,29 @@ export async function POST(request: NextRequest) {
             fileBuffer: buffer,
             fileExtension: ext,
             contentType: file.type || "application/octet-stream",
+            replaceExisting: forceReplace,
           });
 
-          storage =
-            persistResult.status === "saved"
-              ? {
-                  status: "saved",
-                  applicationId: persistResult.applicationId,
-                  storagePath: persistResult.storagePath,
-                }
-              : {
-                  status: "duplicate",
-                  applicationId: persistResult.applicationId,
-                  message: "Candidate already exists for this role.",
-                };
+          if (persistResult.status === "saved") {
+            storage = {
+              status: "saved",
+              applicationId: persistResult.applicationId,
+              storagePath: persistResult.storagePath,
+            };
+          } else if (persistResult.status === "replaced") {
+            storage = {
+              status: "replaced",
+              applicationId: persistResult.applicationId,
+              storagePath: persistResult.storagePath,
+              message: "Replaced existing application data.",
+            };
+          } else {
+            storage = {
+              status: "duplicate",
+              applicationId: persistResult.applicationId,
+              message: "Candidate already exists for this role.",
+            };
+          }
         } catch (persistErr) {
           const persistMsg =
             persistErr instanceof Error
@@ -187,6 +244,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      duplicateFound: false,
+      replaced: storage.status === "replaced",
       job: {
         id: job.id,
         title: job.title,
@@ -196,17 +255,18 @@ export async function POST(request: NextRequest) {
       },
       insight,
       storage,
-      meta: {
-        fileName: file.name,
-        fileSize: file.size,
-        fileType: extracted.fileType,
-        pageCount: extracted.pageCount,
-        characterCount: extracted.text.length,
-        extractedEmails: extracted.emails,
-        textPreview: extracted.text.slice(0, 6000),
-      },
+      meta,
     });
   } catch (err) {
+    if (err instanceof GroqRateLimitError) {
+      return NextResponse.json(
+        {
+          error: err.message,
+          retryAfterSeconds: err.retryAfterSeconds,
+        },
+        { status: 429 }
+      );
+    }
     const message =
       err instanceof Error ? err.message : "Failed to analyze resume.";
     console.error("POST /api/admin/hiring/analyze-resume error:", err);

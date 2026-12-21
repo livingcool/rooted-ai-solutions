@@ -52,6 +52,27 @@ export const ResumeInsightSchema = z.object({
   }),
   recommendation: z.enum(["Strong Hire", "Hire", "Maybe", "Pass"]),
   executiveSummary: z.string(),
+  reasonsToSelect: z
+    .array(
+      z.object({
+        point: z.string(),
+        proof: z.string(),
+      })
+    )
+    .default([]),
+  reasonsToReject: z
+    .array(
+      z.object({
+        point: z.string(),
+        consequence: z.string(),
+        severity: z
+          .enum(["Dealbreaker", "Moderate", "Minor"])
+          .default("Moderate"),
+        hiddenRisk: z.boolean().default(false),
+      })
+    )
+    .default([]),
+  noRejectReasonFound: z.boolean().default(false),
   roleAlignment: z.object({
     matchedRequirements: z.array(z.string()).default([]),
     missingRequirements: z.array(z.string()).default([]),
@@ -500,36 +521,89 @@ async function logAiUsage(params: {
   }
 }
 
-async function callGroqJson(params: {
+export class GroqRateLimitError extends Error {
+  retryAfterSeconds: number;
+  constructor(message: string, retryAfterSeconds: number) {
+    super(message);
+    this.name = "GroqRateLimitError";
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+const GROQ_SCREENING_MODELS = [
+  "openai/gpt-oss-120b",
+  "llama-3.3-70b-versatile",
+  "openai/gpt-oss-20b",
+] as const;
+
+function parseRetrySeconds(rawError: string, retryHeader: string | null): number {
+  const fromHeader = retryHeader ? Number(retryHeader) : NaN;
+  if (!Number.isNaN(fromHeader) && fromHeader > 0) {
+    return Math.ceil(fromHeader);
+  }
+  const match = rawError.match(/try again in\s+([\d.]+)s/i);
+  if (match?.[1]) {
+    const parsed = Number(match[1]);
+    if (!Number.isNaN(parsed) && parsed > 0) {
+      return Math.ceil(parsed);
+    }
+  }
+  return 20;
+}
+
+function sanitizeStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const junkKeys = new Set([
+    "matchedrequirements",
+    "missingrequirements",
+    "transferablestrengths",
+    "keystrengths",
+    "risksandgaps",
+    ":",
+    "",
+  ]);
+  const out: string[] = [];
+  for (const rawItem of value) {
+    const str = String(rawItem ?? "")
+      .replace(/^[\s"'[\],:]+|[\s"'[\],:]+$/g, "")
+      .trim();
+    if (!str || junkKeys.has(str.toLowerCase())) continue;
+    out.push(str);
+  }
+  return out;
+}
+
+async function callSingleGroqModel(params: {
+  groqKey: string;
   model: string;
   systemPrompt: string;
   userPrompt: string;
   maxTokens: number;
   functionName: string;
 }): Promise<Record<string, unknown>> {
-  const groqKey = process.env.GROQ_API_KEY;
-  if (!groqKey) {
-    throw new Error("Missing GROQ_API_KEY environment variable on server.");
+  const payload: Record<string, unknown> = {
+    model: params.model,
+    messages: [
+      { role: "system", content: params.systemPrompt },
+      { role: "user", content: params.userPrompt },
+    ],
+    temperature: 0.2,
+    max_completion_tokens: params.maxTokens,
+    response_format: { type: "json_object" },
+  };
+
+  if (params.model.startsWith("openai/gpt-oss")) {
+    payload.reasoning_effort = "low";
+    payload.include_reasoning = false;
   }
 
   const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${groqKey}`,
+      Authorization: `Bearer ${params.groqKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      model: params.model,
-      messages: [
-        { role: "system", content: params.systemPrompt },
-        { role: "user", content: params.userPrompt },
-      ],
-      temperature: 0.2,
-      reasoning_effort: "low",
-      include_reasoning: false,
-      max_completion_tokens: params.maxTokens,
-      response_format: { type: "json_object" },
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
@@ -539,6 +613,16 @@ async function callGroqJson(params: {
       functionName: params.functionName,
       status: "error",
     });
+    if (response.status === 429) {
+      const waitSec = parseRetrySeconds(
+        errText,
+        response.headers.get("retry-after")
+      );
+      throw new GroqRateLimitError(
+        `Groq rate limit reached for ${params.model}. Retry in ${waitSec}s.`,
+        waitSec
+      );
+    }
     throw new Error(`Groq API error (${response.status}): ${errText}`);
   }
 
@@ -573,6 +657,52 @@ async function callGroqJson(params: {
   return JSON.parse(cleaned) as Record<string, unknown>;
 }
 
+async function callGroqJson(params: {
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+  maxTokens: number;
+  functionName: string;
+  fallbackModels?: readonly string[];
+}): Promise<Record<string, unknown>> {
+  const groqKey = process.env.GROQ_API_KEY;
+  if (!groqKey) {
+    throw new Error("Missing GROQ_API_KEY environment variable on server.");
+  }
+
+  const candidates = Array.from(
+    new Set([params.model, ...(params.fallbackModels || [])])
+  );
+  let lastRateLimitErr: GroqRateLimitError | null = null;
+
+  for (const candidateModel of candidates) {
+    try {
+      return await callSingleGroqModel({
+        groqKey,
+        model: candidateModel,
+        systemPrompt: params.systemPrompt,
+        userPrompt: params.userPrompt,
+        maxTokens: params.maxTokens,
+        functionName: params.functionName,
+      });
+    } catch (err) {
+      if (err instanceof GroqRateLimitError) {
+        lastRateLimitErr = err;
+        console.warn(
+          `Groq 429 on ${candidateModel}, trying next fallback model...`
+        );
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  if (lastRateLimitErr) {
+    throw lastRateLimitErr;
+  }
+  throw new Error("All Groq models failed.");
+}
+
 /**
  * Generates comprehensive role-specific candidate insights and an initial outreach draft.
  */
@@ -581,16 +711,20 @@ export async function analyzeResumeForRole(
   job: JobRecord
 ): Promise<ResumeInsight> {
   const requirementsList = job.requirements?.filter(Boolean) || [];
-  const truncatedResume = extracted.text.slice(0, 16000);
+  const truncatedResume = extracted.text.slice(0, 7500);
 
   const systemPrompt = `You are a Principal Technical Recruiter at RootedAI Solutions.
-Analyze the candidate's resume strictly against the target role and return detailed, evidence-backed recruiter insights in valid JSON.
+Analyze the candidate's resume strictly against the target role and return valid JSON only (no markdown, no comments).
 
 Use RootedAI's NERD SCORING signals alongside role-fit evaluation:
-- Positive nerd signals: self-initiated projects (+20), obsessive learning (+15), experiments outside curriculum (+15), active GitHub/open-source (+10), technical hobbies (+10), deep focus (+10).
+- Positive nerd signals: self-initiated projects (+20), obsessive learning (+15), experiments outside curriculum (+15), active GitHub/open-source (+10), technical hobbies (+10).
 - Negative nerd signals: no self-initiated projects (-15), only coursework (-10), no curiosity indicators (-10), generic buzzwords without proof (-5).
 
-Return a strict JSON object matching this exact structure:
+For the two comparable decision boxes:
+1. "reasonsToSelect": Concrete reasons to hire/advance this candidate backed by proof from the resume.
+2. "reasonsToReject": Actively look for BOTH obvious gaps AND hidden/subtle risks (e.g. missing core stack requirements, only academic/toy projects without production scale, job hopping, vague impact metrics, location/type mismatch, missing leadership or testing depth). For each item, clearly explain "consequence" (what risk the team accepts if hiring them anyway). If you genuinely find zero reasons to reject after checking hidden risks, set "noRejectReasonFound": true and leave "reasonsToReject": [].
+
+Return a strict JSON object with these exact keys:
 {
   "candidate": {
     "fullName": string,
@@ -610,19 +744,22 @@ Return a strict JSON object matching this exact structure:
     "technicalDepthScore": number (0-100)
   },
   "recommendation": "Strong Hire" | "Hire" | "Maybe" | "Pass",
-  "executiveSummary": string (3-4 crisp sentences summarizing fit, strongest proof points, and main gap),
+  "executiveSummary": string,
+  "reasonsToSelect": [{ "point": string, "proof": string }],
+  "reasonsToReject": [{ "point": string, "consequence": string, "severity": "Dealbreaker" | "Moderate" | "Minor", "hiddenRisk": boolean }],
+  "noRejectReasonFound": boolean,
   "roleAlignment": {
-    "matchedRequirements": string[] (specific role requirements met by this resume),
-    "missingRequirements": string[] (role requirements missing or unproven in this resume),
-    "transferableStrengths": string[] (adjacent strengths valuable to this role)
+    "matchedRequirements": string[],
+    "missingRequirements": string[],
+    "transferableStrengths": string[]
   },
   "keyStrengths": [{ "title": string, "evidence": string }],
   "risksAndGaps": [{ "area": string, "detail": string, "severity": "High" | "Medium" | "Low" }],
   "experienceHighlights": [{ "roleOrProject": string, "impact": string, "relevanceToRole": string }],
   "suggestedInterviewQuestions": [{ "question": string, "focusArea": string }],
   "suggestedEmail": {
-    "subject": string (concise, warm recruiter email subject referencing the role),
-    "body": string (personalized plain-text email to the candidate from RootedAI Hiring Team referencing 1-2 specific highlights from their resume and inviting next steps; no markdown asterisks)
+    "subject": string,
+    "body": string
   }
 }`;
 
@@ -633,19 +770,20 @@ Return a strict JSON object matching this exact structure:
       type: job.type,
       location: job.location,
       salaryRange: job.salary_range || null,
-      description: job.description,
+      description: job.description.slice(0, 1500),
       requirements: requirementsList,
     },
     detectedEmailsInResume: extracted.emails,
-    detectedLinksInResume: extracted.links,
+    detectedLinksInResume: extracted.links.slice(0, 12),
     resumeText: truncatedResume,
   });
 
   const raw = await callGroqJson({
-    model: "openai/gpt-oss-120b",
+    model: GROQ_SCREENING_MODELS[0],
+    fallbackModels: GROQ_SCREENING_MODELS.slice(1),
     systemPrompt,
     userPrompt,
-    maxTokens: 2800,
+    maxTokens: 1900,
     functionName: "admin-resume-screener",
   });
 
@@ -671,6 +809,92 @@ Return a strict JSON object matching this exact structure:
     typeof rawCandidate.fullName === "string" && rawCandidate.fullName.trim()
       ? rawCandidate.fullName.trim()
       : "Candidate";
+
+  const matchedRequirements = sanitizeStringList(rawAlignment.matchedRequirements);
+  const missingRequirements = sanitizeStringList(rawAlignment.missingRequirements);
+  const transferableStrengths = sanitizeStringList(
+    rawAlignment.transferableStrengths
+  );
+
+  const parsedKeyStrengths = Array.isArray(raw.keyStrengths)
+    ? raw.keyStrengths
+        .filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === "object")
+        )
+        .map((item) => ({
+          title: String(item.title ?? "Strength"),
+          evidence: String(item.evidence ?? ""),
+        }))
+    : [];
+
+  const parsedRisksAndGaps = Array.isArray(raw.risksAndGaps)
+    ? raw.risksAndGaps
+        .filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === "object")
+        )
+        .map((item) => ({
+          area: String(item.area ?? "Gap"),
+          detail: String(item.detail ?? ""),
+          severity:
+            item.severity === "High" ||
+            item.severity === "Medium" ||
+            item.severity === "Low"
+              ? item.severity
+              : ("Medium" as const),
+        }))
+    : [];
+
+  let reasonsToSelect = Array.isArray(raw.reasonsToSelect)
+    ? raw.reasonsToSelect
+        .filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === "object")
+        )
+        .map((item) => ({
+          point: String(item.point ?? "").trim(),
+          proof: String(item.proof ?? "").trim(),
+        }))
+        .filter((item) => item.point.length > 0)
+    : [];
+
+  if (reasonsToSelect.length === 0 && parsedKeyStrengths.length > 0) {
+    reasonsToSelect = parsedKeyStrengths.map((s) => ({
+      point: s.title,
+      proof: s.evidence,
+    }));
+  }
+
+  let reasonsToReject = Array.isArray(raw.reasonsToReject)
+    ? raw.reasonsToReject
+        .filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === "object")
+        )
+        .map((item) => ({
+          point: String(item.point ?? "").trim(),
+          consequence: String(item.consequence ?? "").trim(),
+          severity:
+            item.severity === "Dealbreaker" ||
+            item.severity === "Moderate" ||
+            item.severity === "Minor"
+              ? item.severity
+              : ("Moderate" as const),
+          hiddenRisk: Boolean(item.hiddenRisk),
+        }))
+        .filter((item) => item.point.length > 0)
+    : [];
+
+  if (reasonsToReject.length === 0 && parsedRisksAndGaps.length > 0) {
+    reasonsToReject = parsedRisksAndGaps.map((r) => ({
+      point: r.area,
+      consequence: r.detail,
+      severity:
+        r.severity === "High"
+          ? ("Dealbreaker" as const)
+          : r.severity === "Low"
+          ? ("Minor" as const)
+          : ("Moderate" as const),
+      hiddenRisk: false,
+    }));
+  }
 
   const normalized = {
     candidate: {
@@ -715,37 +939,17 @@ Return a strict JSON object matching this exact structure:
       typeof raw.executiveSummary === "string" && raw.executiveSummary.trim()
         ? raw.executiveSummary.trim()
         : "Resume analyzed against the target role requirements.",
+    reasonsToSelect,
+    reasonsToReject,
+    noRejectReasonFound:
+      reasonsToReject.length === 0 || Boolean(raw.noRejectReasonFound),
     roleAlignment: {
-      matchedRequirements: Array.isArray(rawAlignment.matchedRequirements)
-        ? rawAlignment.matchedRequirements.map(String)
-        : [],
-      missingRequirements: Array.isArray(rawAlignment.missingRequirements)
-        ? rawAlignment.missingRequirements.map(String)
-        : [],
-      transferableStrengths: Array.isArray(rawAlignment.transferableStrengths)
-        ? rawAlignment.transferableStrengths.map(String)
-        : [],
+      matchedRequirements,
+      missingRequirements,
+      transferableStrengths,
     },
-    keyStrengths: Array.isArray(raw.keyStrengths)
-      ? raw.keyStrengths
-          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
-          .map((item) => ({
-            title: String(item.title ?? "Strength"),
-            evidence: String(item.evidence ?? ""),
-          }))
-      : [],
-    risksAndGaps: Array.isArray(raw.risksAndGaps)
-      ? raw.risksAndGaps
-          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
-          .map((item) => ({
-            area: String(item.area ?? "Gap"),
-            detail: String(item.detail ?? ""),
-            severity:
-              item.severity === "High" || item.severity === "Medium" || item.severity === "Low"
-                ? item.severity
-                : ("Medium" as const),
-          }))
-      : [],
+    keyStrengths: parsedKeyStrengths,
+    risksAndGaps: parsedRisksAndGaps,
     experienceHighlights: Array.isArray(raw.experienceHighlights)
       ? raw.experienceHighlights
           .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
@@ -926,11 +1130,59 @@ export interface PersistApplicationInput {
   fileBuffer: Buffer;
   fileExtension: string;
   contentType?: string;
+  replaceExisting?: boolean;
+}
+
+export interface ExistingApplicationRecord {
+  id: string;
+  job_id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  resume_url: string;
+  cover_letter: string | null;
+  portfolio_url: string | null;
+  status: string;
+  ai_score: number | null;
+  ai_feedback: string | null;
+  resume_text: string | null;
+  created_at: string;
 }
 
 export type PersistApplicationResult =
   | { status: "saved"; applicationId: string; storagePath: string }
+  | { status: "replaced"; applicationId: string; storagePath: string }
   | { status: "duplicate"; applicationId: string };
+
+/**
+ * Finds an existing application for the selected job matching any extracted email.
+ */
+export async function findExistingApplicationByEmails(
+  jobId: string,
+  emails: string[]
+): Promise<ExistingApplicationRecord | null> {
+  const normalized = Array.from(
+    new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))
+  );
+  if (normalized.length === 0) return null;
+
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("applications")
+    .select(
+      "id, job_id, full_name, email, phone, resume_url, cover_letter, portfolio_url, status, ai_score, ai_feedback, resume_text, created_at"
+    )
+    .eq("job_id", jobId)
+    .in("email", normalized)
+    .order("created_at", { ascending: false })
+    .limit(1);
+
+  if (error) {
+    throw new Error(`Failed to check existing applications: ${error.message}`);
+  }
+
+  return (data?.[0] as ExistingApplicationRecord | undefined) || null;
+}
 
 /**
  * Formats extracted candidate insights into a structured plain-text summary
@@ -943,36 +1195,35 @@ export function formatInsightFeedback(insight: ResumeInsight): string {
     `Executive Summary:\n${insight.executiveSummary}`,
   ];
 
-  if (insight.roleAlignment.matchedRequirements.length > 0) {
+  if (insight.reasonsToSelect.length > 0) {
     sections.push(
-      `\nMatched Requirements:\n${insight.roleAlignment.matchedRequirements
-        .map((r) => `- ${r}`)
+      `\nReasons to Select:\n${insight.reasonsToSelect
+        .map((r) => `- ${r.point}${r.proof ? ` (${r.proof})` : ""}`)
         .join("\n")}`
     );
   }
 
-  if (insight.roleAlignment.missingRequirements.length > 0) {
+  if (insight.reasonsToReject.length > 0) {
     sections.push(
-      `\nMissing / Unproven Requirements:\n${insight.roleAlignment.missingRequirements
-        .map((r) => `- ${r}`)
+      `\nReasons to Reject / Risks:\n${insight.reasonsToReject
+        .map(
+          (r) =>
+            `- [${r.severity}] ${r.point}${
+              r.consequence ? ` -> Consequence: ${r.consequence}` : ""
+            }`
+        )
         .join("\n")}`
     );
-  }
-
-  if (insight.keyStrengths.length > 0) {
-    sections.push(
-      `\nKey Strengths:\n${insight.keyStrengths
-        .map((s) => `- ${s.title}: ${s.evidence}`)
-        .join("\n")}`
-    );
+  } else {
+    sections.push("\nReasons to Reject / Risks:\n- No material reasons to reject found.");
   }
 
   return sections.join("\n").trim();
 }
 
 /**
- * Uploads the resume to Supabase `resumes` storage and stores the extracted
- * candidate record in `applications`, skipping duplicates on (job_id, email).
+ * Uploads the resume to Supabase `resumes` storage and stores or replaces the
+ * candidate record in `applications`.
  */
 export async function persistScreenedApplication(
   input: PersistApplicationInput
@@ -991,10 +1242,11 @@ export async function persistScreenedApplication(
     throw new Error(`Failed to check existing applications: ${checkError.message}`);
   }
 
-  if (existingApps && existingApps.length > 0 && existingApps[0]?.id) {
+  const existingId = existingApps?.[0]?.id as string | undefined;
+  if (existingId && !input.replaceExisting) {
     return {
       status: "duplicate",
-      applicationId: existingApps[0].id as string,
+      applicationId: existingId,
     };
   }
 
@@ -1011,6 +1263,33 @@ export async function persistScreenedApplication(
 
   if (uploadError) {
     throw new Error(`Failed to upload resume to storage: ${uploadError.message}`);
+  }
+
+  if (existingId && input.replaceExisting) {
+    const { error: updateError } = await supabase
+      .from("applications")
+      .update({
+        full_name: input.fullName,
+        phone: input.phone || null,
+        resume_url: storagePath,
+        cover_letter: input.coverLetter || null,
+        portfolio_url: input.portfolioUrl || null,
+        status: "AI Assessed",
+        ai_score: Math.round(input.aiScore),
+        ai_feedback: input.aiFeedback,
+        resume_text: input.resumeText || null,
+      })
+      .eq("id", existingId);
+
+    if (updateError) {
+      throw new Error(`Failed to replace existing application: ${updateError.message}`);
+    }
+
+    return {
+      status: "replaced",
+      applicationId: existingId,
+      storagePath,
+    };
   }
 
   const applicationId = crypto.randomUUID();
