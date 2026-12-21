@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Database,
   ExternalLink,
   FileSearch,
@@ -112,7 +113,16 @@ const EMAIL_PRESETS: Array<{ intent: EmailIntent; label: string }> = [
 
 // Sequential pacing prevents hitting Groq's 8,000 TPM per-minute bursts
 const BATCH_CONCURRENCY = 1;
-const MAX_RATE_LIMIT_RETRIES = 2;
+const MAX_RATE_LIMIT_RETRIES = 5;
+const AVG_ANALYSIS_SECONDS = 5;
+
+function formatDuration(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  if (mins === 0) return `${secs}s`;
+  return `${mins}m ${secs.toString().padStart(2, "0")}s`;
+}
 
 async function parseApiJson<T = Record<string, unknown>>(
   response: Response
@@ -176,9 +186,19 @@ export const ResumeScreenerPanel = ({
   const [items, setItems] = useState<ScreenedResumeItem[]>([]);
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const [autoSaveToDb, setAutoSaveToDb] = useState(true);
+  const [cooldownSeconds, setCooldownSeconds] = useState<number>(12);
   const [sortByScore, setSortByScore] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
   const [isBatchRunning, setIsBatchRunning] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [batchTimer, setBatchTimer] = useState<{
+    totalTargetCount: number;
+    startedAt: number;
+    completedInBatch: number;
+    phaseText: string;
+    activeWaitSeconds: number;
+    avgItemMs: number;
+  } | null>(null);
   const [showRawText, setShowRawText] = useState(false);
 
   // Email Composer State (synced to active item)
@@ -189,6 +209,15 @@ export const ResumeScreenerPanel = ({
   const [sentReceipts, setSentReceipts] = useState<SentMailReceipt[]>([]);
   const [isSavingSingle, setIsSavingSingle] = useState(false);
   const [rerunningItemId, setRerunningItemId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isBatchRunning) return;
+    setNowMs(Date.now());
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isBatchRunning]);
 
   useEffect(() => {
     if (!selectedJobId && jobs.length > 0) {
@@ -368,21 +397,43 @@ export const ResumeScreenerPanel = ({
 
         if (response.status === 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
           const waitSec = Math.min(
-            35,
-            Math.max(5, data.retryAfterSeconds || 18)
+            65,
+            Math.max(5, (data.retryAfterSeconds || 18) + 2)
           );
-          setItems((prev) =>
-            prev.map((entry) =>
-              entry.id === item.id
+          for (let remaining = waitSec; remaining > 0; remaining -= 1) {
+            setItems((prev) =>
+              prev.map((entry) =>
+                entry.id === item.id
+                  ? {
+                      ...entry,
+                      status: "waiting_rate_limit",
+                      statusNote: `Groq TPM cooldown; retrying in ${remaining}s (attempt ${
+                        attempt + 1
+                      }/${MAX_RATE_LIMIT_RETRIES})...`,
+                    }
+                  : entry
+              )
+            );
+            setBatchTimer((prev) =>
+              prev
                 ? {
-                    ...entry,
-                    status: "waiting_rate_limit",
-                    statusNote: `Groq TPM limit reached; auto-retrying in ${waitSec}s...`,
+                    ...prev,
+                    phaseText: `Groq TPM limit hit on ${item.file.name} — auto-retrying in ${remaining}s`,
+                    activeWaitSeconds: remaining,
                   }
-                : entry
-            )
+                : prev
+            );
+            await sleepMs(1000);
+          }
+          setBatchTimer((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  phaseText: `Retrying ${item.file.name}...`,
+                  activeWaitSeconds: 0,
+                }
+              : prev
           );
-          await sleepMs(waitSec * 1000);
           setItems((prev) =>
             prev.map((entry) =>
               entry.id === item.id
@@ -518,10 +569,23 @@ export const ResumeScreenerPanel = ({
       return;
     }
 
+    const batchStartedAt = Date.now();
     setIsBatchRunning(true);
+    setBatchTimer({
+      totalTargetCount: targets.length,
+      startedAt: batchStartedAt,
+      completedInBatch: 0,
+      phaseText: `Starting batch (${targets.length} resume${
+        targets.length === 1 ? "" : "s"
+      })...`,
+      activeWaitSeconds: 0,
+      avgItemMs: AVG_ANALYSIS_SECONDS * 1000,
+    });
     let storedCount = 0;
     let duplicateCount = 0;
     let cursor = 0;
+    let analyzedDurationSumMs = 0;
+    let analyzedCount = 0;
     const forceReplace = mode === "replace_duplicates";
 
     try {
@@ -533,14 +597,65 @@ export const ResumeScreenerPanel = ({
           cursor += 1;
           const target = targets[currentIndex];
           if (!target) continue;
+
+          setBatchTimer((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  phaseText: `Analyzing ${target.file.name} (${
+                    currentIndex + 1
+                  }/${targets.length})...`,
+                  activeWaitSeconds: 0,
+                }
+              : prev
+          );
+
+          const itemStart = Date.now();
           const res = await processSingleResume(
             target,
             selectedJobId,
             authHeaders,
             forceReplace
           );
+          const itemElapsed = Date.now() - itemStart;
+
+          if (!res.duplicateSkipped) {
+            analyzedDurationSumMs += itemElapsed;
+            analyzedCount += 1;
+          }
+
           if (res.stored) storedCount += 1;
           if (res.duplicateSkipped) duplicateCount += 1;
+
+          setBatchTimer((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  completedInBatch: prev.completedInBatch + 1,
+                  avgItemMs:
+                    analyzedCount > 0
+                      ? Math.round(analyzedDurationSumMs / analyzedCount)
+                      : prev.avgItemMs,
+                }
+              : prev
+          );
+
+          // Apply cooldown interval only after an actual LLM call when more items remain
+          const hasMore = cursor < targets.length;
+          if (hasMore && !res.duplicateSkipped && cooldownSeconds > 0) {
+            for (let rem = cooldownSeconds; rem > 0; rem -= 1) {
+              setBatchTimer((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      phaseText: `TPM cooldown interval before next resume: ${rem}s`,
+                      activeWaitSeconds: rem,
+                    }
+                  : prev
+              );
+              await sleepMs(1000);
+            }
+          }
         }
       };
 
@@ -553,10 +668,13 @@ export const ResumeScreenerPanel = ({
 
       toast({
         title: "Batch Screening Complete",
-        description: `Processed ${targets.length} resume(s): ${storedCount} stored/updated, ${duplicateCount} duplicate(s) skipped.`,
+        description: `Processed ${targets.length} resume(s) in ${formatDuration(
+          (Date.now() - batchStartedAt) / 1000
+        )}: ${storedCount} stored/updated, ${duplicateCount} duplicate(s) skipped.`,
       });
     } finally {
       setIsBatchRunning(false);
+      setBatchTimer(null);
     }
   };
 
@@ -902,6 +1020,45 @@ export const ResumeScreenerPanel = ({
     activeItem?.existingApplication?.full_name ||
     "Candidate";
 
+  const estimatedQueuedSeconds = useMemo(() => {
+    if (stats.queued <= 0) return 0;
+    return (
+      stats.queued * AVG_ANALYSIS_SECONDS +
+      Math.max(0, stats.queued - 1) * cooldownSeconds
+    );
+  }, [stats.queued, cooldownSeconds]);
+
+  const liveTiming = useMemo(() => {
+    if (!batchTimer) return null;
+    const elapsedSec = Math.max(
+      0,
+      Math.floor((nowMs - batchTimer.startedAt) / 1000)
+    );
+    const remainingCount = Math.max(
+      0,
+      batchTimer.totalTargetCount - batchTimer.completedInBatch
+    );
+    const avgSec = Math.max(3, Math.round(batchTimer.avgItemMs / 1000));
+    const remainingCooldowns = Math.max(0, remainingCount - 1) * cooldownSeconds;
+    const estRemainingSec =
+      batchTimer.activeWaitSeconds + remainingCount * avgSec + remainingCooldowns;
+    const pct =
+      batchTimer.totalTargetCount > 0
+        ? Math.min(
+            100,
+            Math.round(
+              (batchTimer.completedInBatch / batchTimer.totalTargetCount) * 100
+            )
+          )
+        : 0;
+    return {
+      elapsedSec,
+      estRemainingSec,
+      estTotalSec: elapsedSec + estRemainingSec,
+      pct,
+    };
+  }, [batchTimer, nowMs, cooldownSeconds]);
+
   return (
     <div className="space-y-8">
       {/* Top Intake Card: Role Selector + Multi-Resume Upload */}
@@ -988,24 +1145,70 @@ export const ResumeScreenerPanel = ({
                 </div>
               )}
 
-              {/* Auto-Store Option */}
-              <label className="flex items-start gap-3 p-4 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747] cursor-pointer select-none shadow-[3px_3px_0_#240747]">
-                <input
-                  type="checkbox"
-                  checked={autoSaveToDb}
-                  onChange={(e) => setAutoSaveToDb(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[#F6851B]"
-                />
-                <div className="space-y-0.5">
-                  <span className="text-xs font-black uppercase tracking-wider text-[#240747] flex items-center gap-1.5">
-                    <Database className="w-3.5 h-3.5 text-[#F6851B]" />
-                    Auto-extract &amp; store in Applications as usual
-                  </span>
-                  <p className="text-[0.7rem] font-medium text-[#240747]/65">
-                    Checks for existing candidates first (skipping duplicates without spending AI tokens), then stores new resumes and extracted details in Applications.
-                  </p>
+              {/* Auto-Store & Cooldown Controls */}
+              <div className="space-y-3">
+                <label className="flex items-start gap-3 p-4 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747] cursor-pointer select-none shadow-[3px_3px_0_#240747]">
+                  <input
+                    type="checkbox"
+                    checked={autoSaveToDb}
+                    onChange={(e) => setAutoSaveToDb(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#F6851B]"
+                  />
+                  <div className="space-y-0.5">
+                    <span className="text-xs font-black uppercase tracking-wider text-[#240747] flex items-center gap-1.5">
+                      <Database className="w-3.5 h-3.5 text-[#F6851B]" />
+                      Auto-extract &amp; store in Applications as usual
+                    </span>
+                    <p className="text-[0.7rem] font-medium text-[#240747]/65">
+                      Checks for existing candidates first (skipping duplicates without spending AI tokens), then stores new resumes and extracted details in Applications.
+                    </p>
+                  </div>
+                </label>
+
+                <div className="p-4 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747] shadow-[3px_3px_0_#240747] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-black uppercase tracking-wider text-[#240747] flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-[#F6851B]" />
+                      Cooldown Interval Between Resumes
+                    </span>
+                    {stats.queued > 0 && !isBatchRunning && (
+                      <span className="text-[0.65rem] font-black uppercase tracking-wider px-2.5 py-0.5 rounded bg-[#F6851B]/20 border border-[#240747]/30 text-[#240747]">
+                        Est. Total: ~{formatDuration(estimatedQueuedSeconds)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { value: 0, label: "Fast (0s)", sub: "Auto-retry on 429" },
+                      { value: 12, label: "Auto (12s)", sub: "Recommended" },
+                      { value: 20, label: "Safe (20s)", sub: "Zero-429 buffer" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={isBatchRunning}
+                        onClick={() => setCooldownSeconds(opt.value)}
+                        className={`p-2 rounded-xl border-2 text-left transition-all disabled:opacity-50 ${
+                          cooldownSeconds === opt.value
+                            ? "bg-[#240747] text-[#F9EFE9] border-[#240747] shadow-[2px_2px_0_#F6851B]"
+                            : "bg-white text-[#240747] border-[#240747]/30 hover:border-[#240747]"
+                        }`}
+                      >
+                        <div className="text-[0.7rem] font-black">{opt.label}</div>
+                        <div
+                          className={`text-[0.6rem] font-semibold ${
+                            cooldownSeconds === opt.value
+                              ? "text-[#F9EFE9]/70"
+                              : "text-[#240747]/55"
+                          }`}
+                        >
+                          {opt.sub}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </label>
+              </div>
             </div>
 
             {/* Multi-Resume Dropzone */}
@@ -1156,7 +1359,49 @@ export const ResumeScreenerPanel = ({
                 </div>
               )}
 
-              <div className="flex justify-end">
+              {/* Live Batch Timer & Progress Banner */}
+              {isBatchRunning && batchTimer && liveTiming && (
+                <div className="p-4 rounded-2xl bg-[#240747] text-[#F9EFE9] border-2 border-[#240747] shadow-[4px_4px_0_#F6851B] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-[#F6851B]" />
+                      {batchTimer.phaseText}
+                    </span>
+                    <span className="text-[0.65rem] font-mono font-bold text-[#F6851B]">
+                      {batchTimer.completedInBatch}/{batchTimer.totalTargetCount} ({liveTiming.pct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 bg-[#F9EFE9]/15 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#F6851B] transition-all duration-300"
+                      style={{ width: `${liveTiming.pct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[0.65rem] font-bold uppercase tracking-widest text-[#F9EFE9]/75 flex-wrap gap-2">
+                    <span>Elapsed: {formatDuration(liveTiming.elapsedSec)}</span>
+                    <span>
+                      Est. Remaining: ~{formatDuration(liveTiming.estRemainingSec)}
+                    </span>
+                    <span>
+                      Est. Whole Batch: ~{formatDuration(liveTiming.estTotalSec)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                {!isBatchRunning && stats.queued > 0 ? (
+                  <p className="text-xs font-bold text-[#240747]/70 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-[#F6851B]" />
+                    Estimated batch time:{" "}
+                    <span className="font-black text-[#240747]">
+                      ~{formatDuration(estimatedQueuedSeconds)}
+                    </span>{" "}
+                    ({stats.queued} file{stats.queued === 1 ? "" : "s"} · {cooldownSeconds}s cooldown)
+                  </p>
+                ) : (
+                  <span />
+                )}
                 <button
                   type="button"
                   onClick={() => handleAnalyzeBatch("queued")}

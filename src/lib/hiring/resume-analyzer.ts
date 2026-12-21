@@ -534,6 +534,7 @@ const GROQ_SCREENING_MODELS = [
   "openai/gpt-oss-120b",
   "llama-3.3-70b-versatile",
   "openai/gpt-oss-20b",
+  "llama-3.1-8b-instant",
 ] as const;
 
 function parseRetrySeconds(rawError: string, retryHeader: string | null): number {
@@ -541,9 +542,17 @@ function parseRetrySeconds(rawError: string, retryHeader: string | null): number
   if (!Number.isNaN(fromHeader) && fromHeader > 0) {
     return Math.ceil(fromHeader);
   }
-  const match = rawError.match(/try again in\s+([\d.]+)s/i);
-  if (match?.[1]) {
-    const parsed = Number(match[1]);
+  const minSecMatch = rawError.match(/try again in\s+(\d+)m([\d.]+)s/i);
+  if (minSecMatch?.[1] && minSecMatch?.[2]) {
+    const mins = Number(minSecMatch[1]);
+    const secs = Number(minSecMatch[2]);
+    if (!Number.isNaN(mins) && !Number.isNaN(secs)) {
+      return Math.ceil(mins * 60 + secs);
+    }
+  }
+  const secMatch = rawError.match(/try again in\s+([\d.]+)s/i);
+  if (secMatch?.[1]) {
+    const parsed = Number(secMatch[1]);
     if (!Number.isNaN(parsed) && parsed > 0) {
       return Math.ceil(parsed);
     }
@@ -673,7 +682,8 @@ async function callGroqJson(params: {
   const candidates = Array.from(
     new Set([params.model, ...(params.fallbackModels || [])])
   );
-  let lastRateLimitErr: GroqRateLimitError | null = null;
+  let shortestRateLimitErr: GroqRateLimitError | null = null;
+  let lastRecoverableErr: Error | null = null;
 
   for (const candidateModel of candidates) {
     try {
@@ -687,18 +697,37 @@ async function callGroqJson(params: {
       });
     } catch (err) {
       if (err instanceof GroqRateLimitError) {
-        lastRateLimitErr = err;
+        if (
+          !shortestRateLimitErr ||
+          err.retryAfterSeconds < shortestRateLimitErr.retryAfterSeconds
+        ) {
+          shortestRateLimitErr = err;
+        }
         console.warn(
-          `Groq 429 on ${candidateModel}, trying next fallback model...`
+          `Groq 429 on ${candidateModel} (${err.retryAfterSeconds}s), trying next fallback model...`
         );
         continue;
       }
-      throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      const isAuthFailure =
+        message.includes("(401)") || message.includes("(403)");
+      if (isAuthFailure) {
+        throw err;
+      }
+      // Recoverable model issues (e.g. 400 json_validate_failed, 5xx, truncated JSON)
+      lastRecoverableErr =
+        err instanceof Error ? err : new Error(message || "Groq model error");
+      console.warn(
+        `Recoverable error on ${candidateModel} (${lastRecoverableErr.message}), trying next fallback model...`
+      );
     }
   }
 
-  if (lastRateLimitErr) {
-    throw lastRateLimitErr;
+  if (shortestRateLimitErr) {
+    throw shortestRateLimitErr;
+  }
+  if (lastRecoverableErr) {
+    throw lastRecoverableErr;
   }
   throw new Error("All Groq models failed.");
 }
@@ -711,20 +740,18 @@ export async function analyzeResumeForRole(
   job: JobRecord
 ): Promise<ResumeInsight> {
   const requirementsList = job.requirements?.filter(Boolean) || [];
-  const truncatedResume = extracted.text.slice(0, 7500);
+  const truncatedResume = extracted.text.slice(0, 6000);
 
   const systemPrompt = `You are a Principal Technical Recruiter at RootedAI Solutions.
-Analyze the candidate's resume strictly against the target role and return valid JSON only (no markdown, no comments).
+Evaluate the candidate's resume against the target role and return valid JSON only.
 
-Use RootedAI's NERD SCORING signals alongside role-fit evaluation:
-- Positive nerd signals: self-initiated projects (+20), obsessive learning (+15), experiments outside curriculum (+15), active GitHub/open-source (+10), technical hobbies (+10).
-- Negative nerd signals: no self-initiated projects (-15), only coursework (-10), no curiosity indicators (-10), generic buzzwords without proof (-5).
+Nerd signals: self-initiated projects (+20), obsessive learning (+15), experiments (+15), active GitHub/OSS (+10), technical hobbies (+10); only coursework (-10), no curiosity (-10), generic buzzwords (-5).
 
-For the two comparable decision boxes:
-1. "reasonsToSelect": Concrete reasons to hire/advance this candidate backed by proof from the resume.
-2. "reasonsToReject": Actively look for BOTH obvious gaps AND hidden/subtle risks (e.g. missing core stack requirements, only academic/toy projects without production scale, job hopping, vague impact metrics, location/type mismatch, missing leadership or testing depth). For each item, clearly explain "consequence" (what risk the team accepts if hiring them anyway). If you genuinely find zero reasons to reject after checking hidden risks, set "noRejectReasonFound": true and leave "reasonsToReject": [].
+Rules for comparable boxes:
+- "reasonsToSelect": 2-4 concrete reasons to advance the candidate with resume proof.
+- "reasonsToReject": 1-4 direct gaps OR subtle/hidden risks (missing core stack, toy/coursework-only projects, short tenures, unverified scale, vague metrics, location/type mismatch) + "consequence" if hired anyway. If truly zero risks exist, set "noRejectReasonFound": true and "reasonsToReject": [].
 
-Return a strict JSON object with these exact keys:
+JSON schema:
 {
   "candidate": {
     "fullName": string,
@@ -744,23 +771,14 @@ Return a strict JSON object with these exact keys:
     "technicalDepthScore": number (0-100)
   },
   "recommendation": "Strong Hire" | "Hire" | "Maybe" | "Pass",
-  "executiveSummary": string,
+  "executiveSummary": string (2-3 crisp sentences),
   "reasonsToSelect": [{ "point": string, "proof": string }],
   "reasonsToReject": [{ "point": string, "consequence": string, "severity": "Dealbreaker" | "Moderate" | "Minor", "hiddenRisk": boolean }],
   "noRejectReasonFound": boolean,
-  "roleAlignment": {
-    "matchedRequirements": string[],
-    "missingRequirements": string[],
-    "transferableStrengths": string[]
-  },
-  "keyStrengths": [{ "title": string, "evidence": string }],
-  "risksAndGaps": [{ "area": string, "detail": string, "severity": "High" | "Medium" | "Low" }],
+  "transferableStrengths": string[],
   "experienceHighlights": [{ "roleOrProject": string, "impact": string, "relevanceToRole": string }],
   "suggestedInterviewQuestions": [{ "question": string, "focusArea": string }],
-  "suggestedEmail": {
-    "subject": string,
-    "body": string
-  }
+  "suggestedEmail": { "subject": string, "body": string }
 }`;
 
   const userPrompt = JSON.stringify({
@@ -770,11 +788,11 @@ Return a strict JSON object with these exact keys:
       type: job.type,
       location: job.location,
       salaryRange: job.salary_range || null,
-      description: job.description.slice(0, 1500),
-      requirements: requirementsList,
+      description: job.description.slice(0, 1000),
+      requirements: requirementsList.slice(0, 15),
     },
     detectedEmailsInResume: extracted.emails,
-    detectedLinksInResume: extracted.links.slice(0, 12),
+    detectedLinksInResume: extracted.links.slice(0, 8),
     resumeText: truncatedResume,
   });
 
@@ -783,7 +801,7 @@ Return a strict JSON object with these exact keys:
     fallbackModels: GROQ_SCREENING_MODELS.slice(1),
     systemPrompt,
     userPrompt,
-    maxTokens: 1900,
+    maxTokens: 1450,
     functionName: "admin-resume-screener",
   });
 
@@ -810,41 +828,11 @@ Return a strict JSON object with these exact keys:
       ? rawCandidate.fullName.trim()
       : "Candidate";
 
-  const matchedRequirements = sanitizeStringList(rawAlignment.matchedRequirements);
-  const missingRequirements = sanitizeStringList(rawAlignment.missingRequirements);
   const transferableStrengths = sanitizeStringList(
-    rawAlignment.transferableStrengths
+    raw.transferableStrengths ?? rawAlignment.transferableStrengths
   );
 
-  const parsedKeyStrengths = Array.isArray(raw.keyStrengths)
-    ? raw.keyStrengths
-        .filter((item): item is Record<string, unknown> =>
-          Boolean(item && typeof item === "object")
-        )
-        .map((item) => ({
-          title: String(item.title ?? "Strength"),
-          evidence: String(item.evidence ?? ""),
-        }))
-    : [];
-
-  const parsedRisksAndGaps = Array.isArray(raw.risksAndGaps)
-    ? raw.risksAndGaps
-        .filter((item): item is Record<string, unknown> =>
-          Boolean(item && typeof item === "object")
-        )
-        .map((item) => ({
-          area: String(item.area ?? "Gap"),
-          detail: String(item.detail ?? ""),
-          severity:
-            item.severity === "High" ||
-            item.severity === "Medium" ||
-            item.severity === "Low"
-              ? item.severity
-              : ("Medium" as const),
-        }))
-    : [];
-
-  let reasonsToSelect = Array.isArray(raw.reasonsToSelect)
+  const reasonsToSelect = Array.isArray(raw.reasonsToSelect)
     ? raw.reasonsToSelect
         .filter((item): item is Record<string, unknown> =>
           Boolean(item && typeof item === "object")
@@ -856,14 +844,7 @@ Return a strict JSON object with these exact keys:
         .filter((item) => item.point.length > 0)
     : [];
 
-  if (reasonsToSelect.length === 0 && parsedKeyStrengths.length > 0) {
-    reasonsToSelect = parsedKeyStrengths.map((s) => ({
-      point: s.title,
-      proof: s.evidence,
-    }));
-  }
-
-  let reasonsToReject = Array.isArray(raw.reasonsToReject)
+  const reasonsToReject = Array.isArray(raw.reasonsToReject)
     ? raw.reasonsToReject
         .filter((item): item is Record<string, unknown> =>
           Boolean(item && typeof item === "object")
@@ -882,19 +863,24 @@ Return a strict JSON object with these exact keys:
         .filter((item) => item.point.length > 0)
     : [];
 
-  if (reasonsToReject.length === 0 && parsedRisksAndGaps.length > 0) {
-    reasonsToReject = parsedRisksAndGaps.map((r) => ({
-      point: r.area,
-      consequence: r.detail,
-      severity:
-        r.severity === "High"
-          ? ("Dealbreaker" as const)
-          : r.severity === "Low"
-          ? ("Minor" as const)
-          : ("Moderate" as const),
-      hiddenRisk: false,
-    }));
-  }
+  const parsedKeyStrengths = reasonsToSelect.map((r) => ({
+    title: r.point,
+    evidence: r.proof,
+  }));
+
+  const parsedRisksAndGaps = reasonsToReject.map((r) => ({
+    area: r.point,
+    detail: r.consequence,
+    severity:
+      r.severity === "Dealbreaker"
+        ? ("High" as const)
+        : r.severity === "Minor"
+        ? ("Low" as const)
+        : ("Medium" as const),
+  }));
+
+  const matchedRequirements = reasonsToSelect.map((r) => r.point);
+  const missingRequirements = reasonsToReject.map((r) => r.point);
 
   const normalized = {
     candidate: {
