@@ -50,7 +50,7 @@ function getSmtpCredentials(): SmtpCredentials {
 
   const host = (
     process.env.SMTP_HOST ||
-    (isGmail ? "smtp.gmail.com" : "smtp.titan.email")
+    (isGmail ? "smtp.gmail.com" : "smtpout.secureserver.net")
   ).trim();
 
   const parsedPort = Number(process.env.SMTP_PORT || "465");
@@ -122,7 +122,7 @@ function buildMimeMessage(
 }
 
 /**
- * Sends an email via Titan Mail SMTP (smtp.titan.email:465 over IPv4 TLS by default,
+ * Sends an email via GoDaddy / Titan / SMTP (smtpout.secureserver.net:465 over TLS by default,
  * or configurable SMTP_HOST/SMTP_PORT / Gmail fallback) using info@rootedai.co.in.
  */
 export async function sendGmail(

@@ -40,7 +40,7 @@ const handler = async (req: Request): Promise<Response> => {
       Deno.env.get("SMTP_HOST") ||
       (gmailUser.toLowerCase().endsWith("@gmail.com")
         ? "smtp.gmail.com"
-        : "smtp.titan.email");
+        : "smtpout.secureserver.net");
     const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
 
     // Create a transporter using Titan Mail / SMTP

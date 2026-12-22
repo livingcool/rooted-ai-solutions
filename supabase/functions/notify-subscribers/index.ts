@@ -90,7 +90,7 @@ serve(async (req) => {
             Deno.env.get("SMTP_HOST") ||
             (smtpUser.toLowerCase().endsWith("@gmail.com")
                 ? "smtp.gmail.com"
-                : "smtp.titan.email");
+                : "smtpout.secureserver.net");
         const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
         const transporter = nodemailer.createTransport({
             host: smtpHost,

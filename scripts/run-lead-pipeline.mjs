@@ -592,7 +592,7 @@ function sendGmailSmtp({ to, subject, text, html, replyTo, fromName }) {
     : legacyPass.trim();
   const smtpHost = (
     process.env.SMTP_HOST ||
-    (isGmail ? "smtp.gmail.com" : "smtp.titan.email")
+    (isGmail ? "smtp.gmail.com" : "smtpout.secureserver.net")
   ).trim();
   const smtpPort = Number(process.env.SMTP_PORT || "465") || 465;
 
