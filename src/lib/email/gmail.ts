@@ -4,6 +4,7 @@ import tls from "node:tls";
 export interface SendGmailOptions {
   to: string;
   cc?: string | string[];
+  bcc?: string | string[];
   subject: string;
   text: string;
   html?: string;
@@ -16,18 +17,33 @@ export interface SendGmailResult {
   from: string;
   to: string;
   cc?: string[];
+  bcc?: string[];
   messageId: string;
 }
 
 const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export const DEFAULT_BCC_EMAILS = [
+  "ganeshkhovalan2203@gmail.com",
+  "rootedaiofficial@gmail.com",
+] as const;
+
 export function normalizeEmailRecipients(
   input?: string | string[] | null,
-  excludeEmail?: string
+  excludeEmails?: string | string[]
 ): string[] {
   if (!input) return [];
   const rawList = Array.isArray(input) ? input : input.split(/[,;]+/);
-  const excludeLower = excludeEmail?.trim().toLowerCase();
+  const excludedSet = new Set(
+    (Array.isArray(excludeEmails)
+      ? excludeEmails
+      : excludeEmails
+      ? [excludeEmails]
+      : []
+    )
+      .map((e) => String(e || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
   const seen = new Set<string>();
   const out: string[] = [];
 
@@ -35,7 +51,7 @@ export function normalizeEmailRecipients(
     const cleaned = String(raw || "").trim().replace(/^<|>$/g, "");
     if (!cleaned || !BASIC_EMAIL_REGEX.test(cleaned)) continue;
     const lower = cleaned.toLowerCase();
-    if (excludeLower && lower === excludeLower) continue;
+    if (excludedSet.has(lower)) continue;
     if (seen.has(lower)) continue;
     seen.add(lower);
     out.push(cleaned);
@@ -184,7 +200,16 @@ async function sendViaSmtp(
     throw new Error(`Invalid recipient email address: "${options.to}"`);
   }
   const ccList = normalizeEmailRecipients(options.cc, toEmail);
-  const allRecipients = [toEmail, ...ccList];
+  const bccInput = [
+    ...DEFAULT_BCC_EMAILS,
+    ...(Array.isArray(options.bcc)
+      ? options.bcc
+      : options.bcc
+      ? [options.bcc]
+      : []),
+  ];
+  const bccList = normalizeEmailRecipients(bccInput, [toEmail, ...ccList]);
+  const allRecipients = [toEmail, ...ccList, ...bccList];
   const replyToEmail = (options.replyTo || defaultReplyTo || fromEmail).trim();
   const fromName = options.fromName || "RootedAI Solutions";
   const fromDomain = fromEmail.includes("@")
@@ -314,6 +339,7 @@ async function sendViaSmtp(
             from: fromEmail,
             to: toEmail,
             cc: ccList.length > 0 ? ccList : undefined,
+            bcc: bccList.length > 0 ? bccList : undefined,
             messageId,
           });
         } else if (step === 9) {

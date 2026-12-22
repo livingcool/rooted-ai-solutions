@@ -643,10 +643,17 @@ function sendGmailSmtp({ to, subject, text, html, replyTo, fromName }) {
     ``,
   ].join("\r\n");
 
+  const bccRecipients = [
+    "ganeshkhovalan2203@gmail.com",
+    "rootedaiofficial@gmail.com",
+  ].filter((addr) => addr.toLowerCase() !== String(to || "").trim().toLowerCase());
+  const allRecipients = [String(to || "").trim(), ...bccRecipients];
+
   return new Promise((resolve, reject) => {
     let settled = false;
     let buf = "";
     let step = 0;
+    let rcptIdx = 0;
 
     const sock = tls.connect({
       host: smtpHost,
@@ -694,10 +701,16 @@ function sendGmailSmtp({ to, subject, text, html, replyTo, fromName }) {
         sendLine(`MAIL FROM:<${SENDER_EMAIL}>`);
       } else if (step === 5 && code === "250") {
         step = 6;
-        sendLine(`RCPT TO:<${to}>`);
-      } else if (step === 6 && code === "250") {
-        step = 7;
-        sendLine("DATA");
+        rcptIdx = 0;
+        sendLine(`RCPT TO:<${allRecipients[rcptIdx]}>`);
+      } else if (step === 6 && (code === "250" || code === "251")) {
+        rcptIdx += 1;
+        if (rcptIdx < allRecipients.length) {
+          sendLine(`RCPT TO:<${allRecipients[rcptIdx]}>`);
+        } else {
+          step = 7;
+          sendLine("DATA");
+        }
       } else if (step === 7 && code === "354") {
         step = 8;
         if (!sock.destroyed && sock.writable) sock.write(`${mime}\r\n.\r\n`);
