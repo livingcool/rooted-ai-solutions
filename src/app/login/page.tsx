@@ -37,7 +37,11 @@ export default function LoginPage() {
 
         try {
             // Hardcoded bypass for initial setup
-            if (email.toLowerCase().trim() === "rootedaiofficial@gmail.com" && password === "Rooted@2025") {
+            if (
+                (email.toLowerCase().trim() === "info@rootedai.co.in" ||
+                    email.toLowerCase().trim() === "rootedaiofficial@gmail.com") &&
+                password === "Rooted@2025"
+            ) {
                 await fetch("/api/leads/auth", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },

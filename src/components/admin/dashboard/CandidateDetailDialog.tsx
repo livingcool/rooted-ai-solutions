@@ -14,8 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { supabase } from "@/integrations/supabase/client";
-import { JobApplication } from "@/types/hiring";
-import { Loader2, Github, Video, Code, Brain, Globe, FileText, Mic, Send, Sparkles, CheckCircle, XCircle, MoreVertical, MoveRight, Check, X, RefreshCcw, Briefcase } from "lucide-react";
+import { extractCandidateLocation, JobApplication } from "@/types/hiring";
+import { Loader2, Github, Video, Code, Brain, Globe, FileText, Mic, Send, Sparkles, CheckCircle, XCircle, MoreVertical, MoveRight, Check, X, RefreshCcw, Briefcase, MapPin } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { getStatusColor } from "@/utils/adminUtils";
 import { InterviewInviteDialog } from "./InterviewInviteDialog";
@@ -513,10 +513,23 @@ export const CandidateDetailDialog = ({
                             <div className="flex justify-between items-start">
                                 <div>
                                     <h3 className="text-4xl font-black text-[#240747]">{selectedApp.full_name}</h3>
-                                    <div className="flex items-center gap-4 mt-2 text-[#240747]/60 font-bold">
+                                    <div className="flex flex-wrap items-center gap-4 mt-2 text-[#240747]/60 font-bold">
                                         <span className="flex items-center gap-2"><Globe size={14} className="text-[#F6851B]" /> {selectedApp.email}</span>
-                                        <span>•</span>
-                                        <span className="flex items-center gap-2"><Briefcase size={14} className="text-[#F6851B]" /> {selectedApp.phone}</span>
+                                        {selectedApp.phone && (
+                                            <>
+                                                <span>•</span>
+                                                <span className="flex items-center gap-2"><Briefcase size={14} className="text-[#F6851B]" /> {selectedApp.phone}</span>
+                                            </>
+                                        )}
+                                        {(() => {
+                                            const loc = extractCandidateLocation(selectedApp);
+                                            return loc ? (
+                                                <>
+                                                    <span>•</span>
+                                                    <span className="flex items-center gap-2 text-[#240747]"><MapPin size={14} className="text-[#F6851B]" /> {loc}</span>
+                                                </>
+                                            ) : null;
+                                        })()}
                                     </div>
                                     <div className="flex flex-col items-start gap-3 mt-4">
                                         <span className={`nb-tag-orange text-sm px-4 py-1`}>

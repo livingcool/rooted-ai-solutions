@@ -14,6 +14,7 @@ import {
   Filter,
   Loader2,
   Mail,
+  MapPin,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -626,6 +627,26 @@ export function HiringAgentCopilot({
                       </div>
                     )}
 
+                    {plan.analytics.locationBreakdown &&
+                      plan.analytics.locationBreakdown.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-black uppercase text-[#5C5266]">
+                            Candidate Locations
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {plan.analytics.locationBreakdown.map((loc) => (
+                              <span
+                                key={loc.location}
+                                className="inline-flex items-center gap-1 rounded-full border border-[#240747]/20 bg-[#FAF7F4] px-2.5 py-0.5 text-[11px] font-bold text-[#240747]"
+                              >
+                                <MapPin className="h-3 w-3 text-[#F6851B]" />
+                                {loc.location}: {loc.count}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                     {plan.analytics.bottlenecks.length > 0 && (
                       <div className="space-y-1 rounded-xl border border-amber-400 bg-amber-50 p-3 text-xs text-amber-950">
                         <div className="font-black uppercase text-[10px]">
@@ -657,7 +678,9 @@ export function HiringAgentCopilot({
                                 {row.fullName}
                               </div>
                               <div className="text-[11px] font-semibold text-[#5C5266]">
-                                {row.jobTitle} · {row.status} · Score:{" "}
+                                {row.jobTitle}
+                                {row.location ? ` · ${row.location}` : ""} ·{" "}
+                                {row.status} · Score:{" "}
                                 <span className="font-black text-[#240747]">
                                   {row.aiScore ?? "N/A"}
                                 </span>
@@ -834,7 +857,11 @@ export function HiringAgentCopilot({
                                           />
                                           {cand.fullName}
                                           <span className="font-normal text-[#5C5266]">
-                                            ({cand.jobTitle})
+                                            ({cand.jobTitle}
+                                            {cand.location
+                                              ? ` · ${cand.location}`
+                                              : ""}
+                                            )
                                           </span>
                                         </span>
                                         <span className="text-[11px] font-semibold text-[#5C5266]">

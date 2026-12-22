@@ -994,7 +994,7 @@ export async function draftCandidateEmailWithAI(
   const raw = await callGroqJson({
     model: "openai/gpt-oss-20b",
     systemPrompt:
-      "You are an executive talent recruiter at RootedAI Solutions (https://www.rootedai.co.in, email rootedaiofficial@gmail.com). Write a crisp, human, personalized candidate email in plain text (no markdown asterisks like **bold**). Return strict JSON with keys: subject, body.",
+      "You are an executive talent recruiter at RootedAI Solutions (https://www.rootedai.co.in, email info@rootedai.co.in). Write a crisp, human, personalized candidate email in plain text (no markdown asterisks like **bold**). Return strict JSON with keys: subject, body.",
     userPrompt: JSON.stringify({
       intent: input.intent,
       intentInstruction: intentGuides[input.intent],
@@ -1177,6 +1177,9 @@ export async function findExistingApplicationByEmails(
 export function formatInsightFeedback(insight: ResumeInsight): string {
   const sections: string[] = [
     `Recommendation: ${insight.recommendation} (Match: ${insight.scores.matchScore}% | Nerd: ${insight.scores.nerdScore}% | Exp: ${insight.scores.experienceFitScore}% | Tech: ${insight.scores.technicalDepthScore}%)`,
+    ...(insight.candidate.location
+      ? [`Candidate Location: ${insight.candidate.location}`]
+      : []),
     "",
     `Executive Summary:\n${insight.executiveSummary}`,
   ];

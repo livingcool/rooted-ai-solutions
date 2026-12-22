@@ -124,7 +124,7 @@ export default function LeadPipelineClient() {
 
   const [loading, setLoading] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(false);
-  const [loginEmail, setLoginEmail] = useState("rootedaiofficial@gmail.com");
+  const [loginEmail, setLoginEmail] = useState("info@rootedai.co.in");
   const [loginPassword, setLoginPassword] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
@@ -638,7 +638,7 @@ export default function LeadPipelineClient() {
         {
           id: `local-${Date.now()}`,
           prospect_id: updatedProspect.id,
-          sender_email: "rootedaiofficial@gmail.com",
+          sender_email: "info@rootedai.co.in",
           recipient_email: data.recipient || updatedProspect.email,
           subject: draftSubject,
           status: "sent",
@@ -650,7 +650,7 @@ export default function LeadPipelineClient() {
 
       toast({
         title: "Approved & Email Sent",
-        description: `Sent from rootedaiofficial@gmail.com to ${data.recipient}`,
+        description: `Sent from info@rootedai.co.in to ${data.recipient}`,
       });
     } catch (err) {
       toast({
@@ -919,7 +919,7 @@ export default function LeadPipelineClient() {
                   Hiring Dashboard
                 </Link>
                 <span className="rounded-full bg-[#F6851B] px-3 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#1E1926]">
-                  Sender: rootedaiofficial@gmail.com
+                  Sender: info@rootedai.co.in
                 </span>
                 <span className="rounded-full border border-[#F0DCC8]/30 px-3 py-0.5 text-[11px] font-bold text-[#F0DCC8]">
                   Approvals &rarr; ganeshkhovalan2203@gmail.com
@@ -1072,7 +1072,7 @@ export default function LeadPipelineClient() {
               {logs.length === 0 ? (
                 <p className="text-sm text-[#5C5266]">
                   No prospect emails have been sent yet. Approve a draft in Email Workbench to send via{" "}
-                  <code>rootedaiofficial@gmail.com</code>.
+                  <code>info@rootedai.co.in</code>.
                 </p>
               ) : (
                 <div className="overflow-x-auto">
@@ -1548,7 +1548,7 @@ export default function LeadPipelineClient() {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <label className="text-xs font-black uppercase tracking-wider text-[#240747]">
-                          Reply Draft (From rootedaiofficial@gmail.com + Calendly CTA)
+                          Reply Draft (From info@rootedai.co.in + Calendly CTA)
                         </label>
                         {selectedLead.status === "sent" && (
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
@@ -1600,7 +1600,7 @@ export default function LeadPipelineClient() {
                       {selectedLead.status === "failed" && (
                         <div className="flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
                           <AlertCircle className="h-4 w-4 shrink-0" />
-                          Previous send failed. Ensure GMAIL_EMAIL &amp; GMAIL_APP_PASSWORD are set in Vercel Environment Variables, then retry.
+                          Previous send failed. Ensure SMTP_USER / SMTP_PASS (or TITAN_EMAIL / TITAN_PASSWORD) are set in Vercel Environment Variables, then retry.
                         </div>
                       )}
 

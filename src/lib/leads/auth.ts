@@ -7,9 +7,12 @@ export const ADMIN_COOKIE_NAME = "rooted_lead_admin";
 function getCookieSecret(): string {
   const raw =
     process.env.LEAD_ACTION_SECRET ||
-    `${process.env.GMAIL_APP_PASSWORD || "rootedai"}::${
-      process.env.SUPABASE_SERVICE_ROLE_KEY || "admin"
-    }`;
+    `${
+      process.env.SMTP_PASS ||
+      process.env.TITAN_PASSWORD ||
+      process.env.GMAIL_APP_PASSWORD ||
+      "rootedai"
+    }::${process.env.SUPABASE_SERVICE_ROLE_KEY || "admin"}`;
   return crypto.createHash("sha256").update(`cookie::${raw}`).digest("hex");
 }
 

@@ -109,6 +109,7 @@ export const LeadActionTokenSchema = z.object({
 
 const INTERNAL_TEST_EMAILS = new Set([
   "test@example.com",
+  "info@rootedai.co.in",
   "rootedaiofficial@gmail.com",
   "ganeshkhovalan2203@gmail.com",
   "ganesh.khosur@gmail.com",
@@ -128,7 +129,10 @@ const SOLICITATION_DOMAINS = [
 export const OWNER_REVIEW_EMAIL =
   process.env.LEAD_DIGEST_RECIPIENT || "ganeshkhovalan2203@gmail.com";
 export const SENDER_EMAIL =
-  process.env.GMAIL_EMAIL || "rootedaiofficial@gmail.com";
+  process.env.SMTP_USER ||
+  process.env.TITAN_EMAIL ||
+  process.env.GMAIL_EMAIL ||
+  "info@rootedai.co.in";
 export const CALENDLY_URL = "https://calendly.com/rootedaiofficial";
 
 export function getSupabaseAdmin(): SupabaseClient {
@@ -157,9 +161,12 @@ export function getSupabaseAdmin(): SupabaseClient {
 function getSigningSecret(): string {
   const raw =
     process.env.LEAD_ACTION_SECRET ||
-    `${process.env.GMAIL_APP_PASSWORD || "rootedai"}::${
-      process.env.SUPABASE_SERVICE_ROLE_KEY || "pipeline"
-    }`;
+    `${
+      process.env.SMTP_PASS ||
+      process.env.TITAN_PASSWORD ||
+      process.env.GMAIL_APP_PASSWORD ||
+      "rootedai"
+    }::${process.env.SUPABASE_SERVICE_ROLE_KEY || "pipeline"}`;
   return crypto.createHash("sha256").update(raw).digest("hex");
 }
 
@@ -556,7 +563,7 @@ Book a time directly on Calendly: ${CALENDLY_URL}
 Best regards,
 Ganesh K
 RootedAI Solutions
-https://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+https://www.rootedai.co.in | info@rootedai.co.in`,
       recommendedStatus: "drafted",
     };
   }
@@ -611,7 +618,7 @@ Book a time directly on Calendly: ${CALENDLY_URL}
 Best regards,
 Ganesh K
 RootedAI Solutions
-https://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+https://www.rootedai.co.in | info@rootedai.co.in`,
         recommendedStatus: "drafted",
       };
     }
@@ -669,7 +676,7 @@ Book a technical walkthrough on Calendly: ${CALENDLY_URL}
 Warm regards,
 Ganesh K
 Founder, RootedAI Solutions (Hosur / Coimbatore Industrial AI)
-https://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+https://www.rootedai.co.in | info@rootedai.co.in`,
       recommendedStatus: "drafted",
     };
   }
@@ -720,7 +727,7 @@ Book a time directly on Calendly: ${CALENDLY_URL}
 Best regards,
 Ganesh K
 RootedAI Solutions
-https://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+https://www.rootedai.co.in | info@rootedai.co.in`,
       recommendedStatus: "drafted",
     };
   }
@@ -779,7 +786,7 @@ Book a time directly on Calendly: ${CALENDLY_URL}
 Best regards,
 Ganesh K
 RootedAI Solutions
-https://www.rootedai.co.in | rootedaiofficial@gmail.com`
+https://www.rootedai.co.in | info@rootedai.co.in`
         : `Hi ${firstName},
 
 ${timing.openingPhrase(
@@ -802,7 +809,7 @@ Book a time directly on Calendly: ${CALENDLY_URL}
 Best regards,
 Ganesh K
 RootedAI Solutions
-https://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+https://www.rootedai.co.in | info@rootedai.co.in`,
       recommendedStatus: "drafted",
     };
   }
@@ -855,7 +862,7 @@ Book a time directly on Calendly: ${CALENDLY_URL}
 Best regards,
 Ganesh K
 RootedAI Solutions
-https://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+https://www.rootedai.co.in | info@rootedai.co.in`,
       recommendedStatus: "drafted",
     };
   }
@@ -897,7 +904,7 @@ Book a time directly on Calendly: ${CALENDLY_URL}
 Best regards,
 Ganesh K
 RootedAI Solutions
-https://www.rootedai.co.in | rootedaiofficial@gmail.com`,
+https://www.rootedai.co.in | info@rootedai.co.in`,
     recommendedStatus: "drafted",
   };
 }
@@ -944,7 +951,7 @@ export async function analyzeAndDraftWithOptionalLLM(
           {
             role: "system",
             content:
-              "You are a concise B2B technical solutions architect at RootedAI Solutions (industrial AI, computer vision / Rooted Inspect, custom AI agents, and custom software engineering, based in Hosur/Tamil Nadu, India, website rootedai.co.in). Analyze the prospect and refine the reply draft. Return strict JSON with keys: requirementSummary (1-2 crisp sentences), recommendedAction (1 crisp sentence), subject (concise email subject), body (professional, specific email reply signed by Ganesh K, RootedAI Solutions, rootedaiofficial@gmail.com, no fabricated metrics or claims).",
+              "You are a concise B2B technical solutions architect at RootedAI Solutions (industrial AI, computer vision / Rooted Inspect, custom AI agents, and custom software engineering, based in Hosur/Tamil Nadu, India, website rootedai.co.in). Analyze the prospect and refine the reply draft. Return strict JSON with keys: requirementSummary (1-2 crisp sentences), recommendedAction (1 crisp sentence), subject (concise email subject), body (professional, specific email reply signed by Ganesh K, RootedAI Solutions, info@rootedai.co.in, no fabricated metrics or claims).",
           },
           {
             role: "user",
@@ -1351,7 +1358,7 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * Builds and sends the daily/on-demand approval digest email from rootedaiofficial@gmail.com
+ * Builds and sends the daily/on-demand approval digest email from info@rootedai.co.in
  * to ganeshkhovalan2203@gmail.com with inline Approve & Send, Correct & Approve, and Skip options.
  */
 export async function sendApprovalDigestEmail(

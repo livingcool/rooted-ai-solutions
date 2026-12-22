@@ -76,12 +76,29 @@ serve(async (req) => {
       </div>
     `;
 
-        // 3. Send Emails via Gmail SMTP (matching send-contact-email)
+        // 3. Send Emails via Titan Mail / SMTP
+        const smtpUser =
+            Deno.env.get("SMTP_USER") ||
+            Deno.env.get("TITAN_EMAIL") ||
+            Deno.env.get("GMAIL_USER") ||
+            "info@rootedai.co.in";
+        const smtpPass =
+            Deno.env.get("SMTP_PASS") ||
+            Deno.env.get("TITAN_PASSWORD") ||
+            Deno.env.get("GMAIL_APP_PASSWORD");
+        const smtpHost =
+            Deno.env.get("SMTP_HOST") ||
+            (smtpUser.toLowerCase().endsWith("@gmail.com")
+                ? "smtp.gmail.com"
+                : "smtp.titan.email");
+        const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
         const transporter = nodemailer.createTransport({
-            service: "gmail",
+            host: smtpHost,
+            port: smtpPort,
+            secure: smtpPort === 465,
             auth: {
-                user: Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com",
-                pass: Deno.env.get("GMAIL_APP_PASSWORD"),
+                user: smtpUser,
+                pass: smtpPass,
             },
         });
 
@@ -89,14 +106,14 @@ serve(async (req) => {
 
         // Use BCC to send ONE email to admin with all subscribers hidden in BCC
         await transporter.sendMail({
-            from: `RootedAI Insights <${Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com"}>`,
-            to: [Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com"], // To oneself
+            from: `RootedAI Insights <${smtpUser}>`,
+            to: [smtpUser], // To oneself
             bcc: subscribersEmails, // Hidden recipients
             subject: emailSubject,
             html: emailHtml,
         });
 
-        console.log("Emails sent via Gmail SMTP to", subscribersEmails.length, "subscribers.");
+        console.log("Emails sent via SMTP to", subscribersEmails.length, "subscribers.");
 
         return new Response(JSON.stringify({ message: "Notifications processed" }), {
             headers: { ...corsHeaders, "Content-Type": "application/json" },

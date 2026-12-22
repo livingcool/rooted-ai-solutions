@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import { Job, JobApplication } from "@/types/hiring";
+import { extractCandidateLocation, Job, JobApplication } from "@/types/hiring";
 import { getStatusColor } from "@/utils/adminUtils";
 import {
   AlertTriangle,
@@ -27,6 +27,7 @@ import {
   Filter,
   Loader2,
   Mail,
+  MapPin,
   RotateCcw,
   Search,
   Sparkles,
@@ -226,9 +227,10 @@ export const JobApplicationsTable = ({
     const filtered = applications.filter((app) => {
       if (q) {
         const roleTitle = (app.jobs?.title || "").toLowerCase();
-        const hay = `${app.full_name} ${app.email} ${roleTitle} ${
-          app.ai_feedback || ""
-        }`.toLowerCase();
+        const candidateLocation = (extractCandidateLocation(app) || "").toLowerCase();
+        const hay = `${app.full_name} ${app.email} ${roleTitle} ${candidateLocation} ${
+          app.cover_letter || ""
+        } ${app.ai_feedback || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -555,7 +557,7 @@ export const JobApplicationsTable = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search name, email, notes..."
+              placeholder="Search name, email, location, notes..."
               className="w-full bg-white border-2 border-[#240747]/30 focus:border-[#240747] rounded-xl pl-8 pr-3 py-2 text-xs font-bold text-[#240747] focus:outline-none"
             />
           </div>
@@ -751,6 +753,9 @@ export const JobApplicationsTable = ({
                     Role
                   </TableHead>
                   <TableHead className="text-[#240747] font-black uppercase tracking-widest text-[0.65rem] py-6">
+                    Location
+                  </TableHead>
+                  <TableHead className="text-[#240747] font-black uppercase tracking-widest text-[0.65rem] py-6">
                     Status
                   </TableHead>
                   <TableHead className="text-[#240747] font-black uppercase tracking-widest text-[0.65rem] py-6">
@@ -795,6 +800,19 @@ export const JobApplicationsTable = ({
                       </TableCell>
                       <TableCell className="font-bold text-[#240747]/70 text-sm">
                         {app.jobs?.title || "Unknown"}
+                      </TableCell>
+                      <TableCell className="text-xs font-bold text-[#240747]/75">
+                        {(() => {
+                          const loc = extractCandidateLocation(app);
+                          return loc ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#240747]/20 bg-[#F9EFE9] px-2.5 py-0.5 text-[11px]">
+                              <MapPin className="h-3 w-3 shrink-0 text-[#F6851B]" />
+                              {loc}
+                            </span>
+                          ) : (
+                            <span className="text-[#240747]/40">—</span>
+                          );
+                        })()}
                       </TableCell>
                       <TableCell>
                         <span className={getStatusColor(app.status)}>
@@ -890,6 +908,15 @@ export const JobApplicationsTable = ({
                         <p className="text-[0.65rem] font-bold text-[#240747]/40 uppercase tracking-widest">
                           {app.email}
                         </p>
+                        {(() => {
+                          const loc = extractCandidateLocation(app);
+                          return loc ? (
+                            <p className="inline-flex items-center gap-1 text-[0.7rem] font-bold text-[#240747]/75">
+                              <MapPin className="h-3 w-3 text-[#F6851B]" />
+                              {loc}
+                            </p>
+                          ) : null;
+                        })()}
                       </div>
                     </div>
                     <span className="text-[0.6rem] font-black text-[#240747]/40 uppercase tracking-[0.2em]">

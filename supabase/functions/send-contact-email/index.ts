@@ -25,19 +25,36 @@ const handler = async (req: Request): Promise<Response> => {
     try {
         const { name, email, company, phone, service_needed, message }: ContactRequest = await req.json();
 
-        // Create a transporter using Gmail SMTP
-        // User must set GMAIL_USER and GMAIL_APP_PASSWORD in Supabase secrets
+        // Create a transporter using Titan Mail / SMTP
+        const smtpUser =
+            Deno.env.get("SMTP_USER") ||
+            Deno.env.get("TITAN_EMAIL") ||
+            Deno.env.get("GMAIL_USER") ||
+            "info@rootedai.co.in";
+        const smtpPass =
+            Deno.env.get("SMTP_PASS") ||
+            Deno.env.get("TITAN_PASSWORD") ||
+            Deno.env.get("GMAIL_APP_PASSWORD");
+        const smtpHost =
+            Deno.env.get("SMTP_HOST") ||
+            (smtpUser.toLowerCase().endsWith("@gmail.com")
+                ? "smtp.gmail.com"
+                : "smtp.titan.email");
+        const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
+
         const transporter = nodemailer.createTransport({
-            service: "gmail",
+            host: smtpHost,
+            port: smtpPort,
+            secure: smtpPort === 465,
             auth: {
-                user: Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com",
-                pass: Deno.env.get("GMAIL_APP_PASSWORD"),
+                user: smtpUser,
+                pass: smtpPass,
             },
         });
 
         const mailOptions = {
-            from: `RootedAI <${Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com"}>`,
-            to: ["ganeshkhovalan2203@gmail.com"],
+            from: `RootedAI <${smtpUser}>`,
+            to: ["ganeshkhovalan2203@gmail.com", "info@rootedai.co.in"],
             subject: `New Contact Form Submission from ${name}`,
             text: `New Contact Submission\nName: ${name}\nEmail: ${email}\nCompany: ${company || "N/A"}\nPhone: ${phone || "N/A"}\nService: ${service_needed || "N/A"}\n\nMessage:\n${message}`,
             html: `

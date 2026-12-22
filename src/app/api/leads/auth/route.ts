@@ -45,10 +45,12 @@ export async function POST(request: NextRequest) {
         verifiedEmail = data.user.email;
       }
     } else if (
-      email?.toLowerCase().trim() ===
-        (process.env.ADMIN_EMAIL || "rootedaiofficial@gmail.com")
-          .toLowerCase()
-          .trim() &&
+      email &&
+      [
+        (process.env.ADMIN_EMAIL || "info@rootedai.co.in").toLowerCase().trim(),
+        "info@rootedai.co.in",
+        "rootedaiofficial@gmail.com",
+      ].includes(email.toLowerCase().trim()) &&
       password === (process.env.ADMIN_PASSWORD || "Rooted@2025")
     ) {
       verifiedEmail = email.toLowerCase().trim();

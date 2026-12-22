@@ -32,6 +32,7 @@ export interface JobApplication {
     full_name: string;
     email: string;
     phone?: string;
+    location?: string | null;
     resume_url: string;
     cover_letter?: string;
     portfolio_url?: string;
@@ -43,6 +44,28 @@ export interface JobApplication {
     technical_assessments?: TechnicalAssessment[];
     final_interviews?: FinalInterview[]; // Added
     jobs?: { title: string }; // Joined property
+}
+
+export function extractCandidateLocation(app: {
+    location?: string | null;
+    cover_letter?: string | null;
+    ai_feedback?: string | null;
+}): string | null {
+    if (typeof app.location === "string" && app.location.trim()) {
+        return app.location.trim();
+    }
+    const sources = [app.cover_letter, app.ai_feedback];
+    for (const src of sources) {
+        if (!src) continue;
+        const match = src.match(/(?:Candidate\s+)?Location\s*:\s*([^|\r\n]+)/i);
+        if (match?.[1]) {
+            const cleaned = match[1].trim();
+            if (cleaned && cleaned.toLowerCase() !== "n/a") {
+                return cleaned;
+            }
+        }
+    }
+    return null;
 }
 
 export interface FinalInterview {

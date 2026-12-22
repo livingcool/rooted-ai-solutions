@@ -88,7 +88,7 @@ export async function POST(
             {
               role: "system",
               content:
-                "You are an assistant for Ganesh K, Founder of RootedAI Solutions (industrial AI, Rooted Inspect visual inspection, computer vision, custom AI agents, and custom software engineering at https://www.rootedai.co.in, email rootedaiofficial@gmail.com). Rewrite the email draft strictly following the user's correction instructions. Keep the enquiry timing/delay calibration accurate, keep the relevant RootedAI URL and the Calendly scheduling CTA (https://calendly.com/rootedaiofficial) included, avoid markdown asterisks like **bold**, and return strict JSON with keys: subject, body.",
+                "You are an assistant for Ganesh K, Founder of RootedAI Solutions (industrial AI, Rooted Inspect visual inspection, computer vision, custom AI agents, and custom software engineering at https://www.rootedai.co.in, email info@rootedai.co.in). Rewrite the email draft strictly following the user's correction instructions. Keep the enquiry timing/delay calibration accurate, keep the relevant RootedAI URL and the Calendly scheduling CTA (https://calendly.com/rootedaiofficial) included, avoid markdown asterisks like **bold**, and return strict JSON with keys: subject, body.",
             },
             {
               role: "user",

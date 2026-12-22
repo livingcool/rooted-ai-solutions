@@ -22,6 +22,7 @@ export const JobApplicationForm = ({ jobId, jobTitle, onSuccess }: JobApplicatio
         fullName: "",
         email: "",
         phone: "",
+        location: "",
         coverLetter: "",
         portfolioUrl: "",
     });
@@ -65,6 +66,14 @@ export const JobApplicationForm = ({ jobId, jobTitle, onSuccess }: JobApplicatio
             if (uploadError) throw uploadError;
 
             // 2. Submit Application via Edge Function (Handles duplicate check)
+            const trimmedLocation = formData.location.trim();
+            const combinedCoverLetter = [
+                trimmedLocation ? `Location: ${trimmedLocation}` : null,
+                formData.coverLetter.trim() || null,
+            ]
+                .filter(Boolean)
+                .join("\n\n");
+
             const { data, error } = await supabase.functions.invoke('submit-application', {
                 body: {
                     job_id: jobId,
@@ -72,7 +81,7 @@ export const JobApplicationForm = ({ jobId, jobTitle, onSuccess }: JobApplicatio
                     email: formData.email,
                     phone: formData.phone,
                     resume_url: uploadData.path,
-                    cover_letter: formData.coverLetter,
+                    cover_letter: combinedCoverLetter,
                     portfolio_url: formData.portfolioUrl
                 }
             });
@@ -97,14 +106,15 @@ export const JobApplicationForm = ({ jobId, jobTitle, onSuccess }: JobApplicatio
             });
 
             // Reset form
-            setFormData({ fullName: "", email: "", phone: "", coverLetter: "", portfolioUrl: "" });
+            setFormData({ fullName: "", email: "", phone: "", location: "", coverLetter: "", portfolioUrl: "" });
             setFile(null);
 
-        } catch (error: any) {
+        } catch (error: unknown) {
+            const msg = error instanceof Error ? error.message : "Something went wrong. Please try again.";
             console.error('Error submitting application:', error);
             toast({
                 title: "Error",
-                description: error.message || "Something went wrong. Please try again.",
+                description: msg,
                 variant: "destructive",
             });
         } finally {
@@ -197,6 +207,18 @@ export const JobApplicationForm = ({ jobId, jobTitle, onSuccess }: JobApplicatio
                         onChange={(e) => setFormData({ ...formData, portfolioUrl: e.target.value })}
                     />
                 </div>
+            </div>
+
+            <div className="space-y-3">
+                <Label htmlFor="location" className="text-[0.6rem] font-black uppercase tracking-widest text-[#F6851B]">Current Location (City / Country)</Label>
+                <Input
+                    id="location"
+                    type="text"
+                    placeholder="e.g., Bengaluru, India"
+                    className="bg-white border-2 border-[#240747] p-4 h-auto rounded-xl font-bold focus-visible:ring-4 focus-visible:ring-[#F6851B]/20 shadow-[4px_4px_0_#240747]"
+                    value={formData.location}
+                    onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                />
             </div>
 
             <div className="space-y-3">

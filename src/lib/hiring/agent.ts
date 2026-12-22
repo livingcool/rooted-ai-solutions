@@ -7,6 +7,7 @@ import {
   GROQ_SCREENING_MODELS,
 } from "@/lib/hiring/resume-analyzer";
 import { getSupabaseAdmin } from "@/lib/leads/pipeline";
+import { extractCandidateLocation } from "@/types/hiring";
 
 export const APPLICATION_STATUSES = [
   "Applied",
@@ -55,6 +56,7 @@ export const CandidatePreviewSchema = z.object({
   id: z.string().uuid(),
   fullName: z.string(),
   email: z.string(),
+  location: z.string().nullable().optional().default(null),
   currentStatus: z.string(),
   aiScore: z.number().nullable(),
   jobTitle: z.string(),
@@ -207,6 +209,7 @@ export interface ComparisonRow {
   applicationId: string;
   fullName: string;
   email: string;
+  location: string | null;
   jobTitle: string;
   status: string;
   aiScore: number | null;
@@ -233,6 +236,7 @@ export interface HiringAnalyticsSnapshot {
   avgScore: number | null;
   uncontactedHighScorers: number;
   stageBreakdown: Array<{ stage: string; count: number }>;
+  locationBreakdown: Array<{ location: string; count: number }>;
   roleBreakdown: Array<{
     jobId: string;
     title: string;
@@ -273,6 +277,7 @@ interface RawApplicationRow {
   full_name: string;
   email: string;
   phone: string | null;
+  cover_letter?: string | null;
   status: string;
   ai_score: number | null;
   ai_feedback: string | null;
@@ -298,12 +303,17 @@ function buildAnalyticsSnapshot(
   apps: RawApplicationRow[]
 ): HiringAnalyticsSnapshot {
   const stageMap = new Map<string, number>();
+  const locationMap = new Map<string, number>();
   let scoreSum = 0;
   let scoreCount = 0;
   let uncontactedHighScorers = 0;
 
   for (const app of apps) {
     stageMap.set(app.status, (stageMap.get(app.status) ?? 0) + 1);
+    const loc = extractCandidateLocation(app);
+    if (loc) {
+      locationMap.set(loc, (locationMap.get(loc) ?? 0) + 1);
+    }
     if (typeof app.ai_score === "number") {
       scoreSum += app.ai_score;
       scoreCount += 1;
@@ -319,6 +329,11 @@ function buildAnalyticsSnapshot(
   const stageBreakdown = Array.from(stageMap.entries()).map(
     ([stage, count]) => ({ stage, count })
   );
+
+  const locationBreakdown = Array.from(locationMap.entries())
+    .map(([location, count]) => ({ location, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 12);
 
   const roleBreakdown = jobs.map((job) => {
     const roleApps = apps.filter((a) => a.job_id === job.id);
@@ -375,6 +390,7 @@ function buildAnalyticsSnapshot(
     avgScore: scoreCount > 0 ? Math.round(scoreSum / scoreCount) : null,
     uncontactedHighScorers,
     stageBreakdown,
+    locationBreakdown,
     roleBreakdown,
     bottlenecks,
   };
@@ -408,6 +424,7 @@ function buildCandidatesPreview(
       id: row.id,
       fullName: row.full_name,
       email: row.email,
+      location: extractCandidateLocation(row),
       currentStatus: row.status,
       aiScore: typeof row.ai_score === "number" ? row.ai_score : null,
       jobTitle: getJobTitle(row),
@@ -431,7 +448,7 @@ export async function planHiringAgentCommand(
     supabase
       .from("applications")
       .select(
-        "id, job_id, full_name, email, phone, status, ai_score, ai_feedback, created_at, jobs(id, title), interviews(ai_score), technical_assessments(status, ai_score), final_interviews(status, ai_recommendation, scheduled_at)"
+        "id, job_id, full_name, email, phone, cover_letter, status, ai_score, ai_feedback, created_at, jobs(id, title), interviews(ai_score), technical_assessments(status, ai_score), final_interviews(status, ai_recommendation, scheduled_at)"
       )
       .order("created_at", { ascending: false })
       .limit(180),
@@ -475,6 +492,7 @@ export async function planHiringAgentCommand(
     role: getJobTitle(a),
     name: a.full_name,
     email: a.email,
+    location: extractCandidateLocation(a),
     status: a.status,
     score: a.ai_score,
     created_at: a.created_at.slice(0, 10),
@@ -648,6 +666,7 @@ ${input.prompt}`;
         applicationId: row.id,
         fullName: row.full_name,
         email: row.email,
+        location: extractCandidateLocation(row),
         jobTitle: getJobTitle(row),
         status: row.status,
         aiScore: typeof row.ai_score === "number" ? row.ai_score : null,
@@ -863,7 +882,7 @@ export async function executeHiringAgentActions(
       ) {
         const { data: appRows, error: fetchErr } = await supabase
           .from("applications")
-          .select("id, full_name, email, status, ai_score, jobs(title)")
+          .select("id, full_name, email, cover_letter, status, ai_score, ai_feedback, jobs(title)")
           .in("id", proposal.applicationIds);
         if (fetchErr) throw new Error(fetchErr.message);
 
@@ -887,6 +906,7 @@ export async function executeHiringAgentActions(
           const vars = {
             name: row.full_name || "Candidate",
             role: roleTitle,
+            location: extractCandidateLocation(row) || "your location",
             score:
               typeof row.ai_score === "number" ? `${row.ai_score}/100` : "N/A",
             reason:
@@ -966,7 +986,7 @@ export async function executeHiringAgentActions(
       if (proposal.actionType === "schedule_final_interview") {
         const { data: appRows, error: fetchErr } = await supabase
           .from("applications")
-          .select("id, full_name, email, status, ai_score, jobs(title)")
+          .select("id, full_name, email, cover_letter, status, ai_score, ai_feedback, jobs(title)")
           .in("id", proposal.applicationIds);
         if (fetchErr) throw new Error(fetchErr.message);
 
@@ -1055,7 +1075,7 @@ export async function executeHiringAgentActions(
       if (proposal.actionType === "assign_technical_assessment") {
         const { data: appRows, error: fetchErr } = await supabase
           .from("applications")
-          .select("id, full_name, email, status, ai_score, jobs(title)")
+          .select("id, full_name, email, cover_letter, status, ai_score, ai_feedback, jobs(title)")
           .in("id", proposal.applicationIds);
         if (fetchErr) throw new Error(fetchErr.message);
 

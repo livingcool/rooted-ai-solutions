@@ -21,19 +21,35 @@ const handler = async (req: Request): Promise<Response> => {
     const { email }: SubscriptionRequest = await req.json();
     console.log("Attempting to send email to:", email);
 
-    const gmailUser = Deno.env.get("GMAIL_USER");
-    const gmailPass = Deno.env.get("GMAIL_APP_PASSWORD");
+    const gmailUser =
+      Deno.env.get("SMTP_USER") ||
+      Deno.env.get("TITAN_EMAIL") ||
+      Deno.env.get("GMAIL_USER") ||
+      "info@rootedai.co.in";
+    const gmailPass =
+      Deno.env.get("SMTP_PASS") ||
+      Deno.env.get("TITAN_PASSWORD") ||
+      Deno.env.get("GMAIL_APP_PASSWORD");
 
     if (!gmailUser || !gmailPass) {
-      console.error("Missing Gmail secrets");
-      throw new Error("Missing Gmail configuration");
+      console.error("Missing SMTP / Titan / Gmail secrets");
+      throw new Error("Missing email SMTP configuration");
     }
 
-    // Create a transporter using Gmail SMTP
+    const smtpHost =
+      Deno.env.get("SMTP_HOST") ||
+      (gmailUser.toLowerCase().endsWith("@gmail.com")
+        ? "smtp.gmail.com"
+        : "smtp.titan.email");
+    const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
+
+    // Create a transporter using Titan Mail / SMTP
     const transporter = nodemailer.createTransport({
-      service: "gmail",
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpPort === 465,
       auth: {
-        user: gmailUser || "rootedaiofficial@gmail.com",
+        user: gmailUser,
         pass: gmailPass,
       },
     });
@@ -111,8 +127,8 @@ const handler = async (req: Request): Promise<Response> => {
     `;
 
     const mailOptions = {
-      from: `RootedAI <${gmailUser || "rootedaiofficial@gmail.com"}>`,
-      replyTo: gmailUser || "rootedaiofficial@gmail.com",
+      from: `RootedAI <${gmailUser}>`,
+      replyTo: gmailUser,
       to: email,
       subject: `Welcome to RootedAI`,
       text: `Welcome to RootedAI Solutions!\n\nThank you for subscribing. Visit us at https://www.rootedai.co.in/`,
