@@ -6,7 +6,7 @@ import {
   callGroqJson,
   GROQ_AGENT_MODELS,
 } from "@/lib/hiring/resume-analyzer";
-import { getSupabaseAdmin } from "@/lib/leads/pipeline";
+import { CALENDLY_URL, getSupabaseAdmin } from "@/lib/leads/pipeline";
 import { extractCandidateLocation } from "@/types/hiring";
 
 export const APPLICATION_STATUSES = [
@@ -524,8 +524,8 @@ function buildSmartCandidateContext(params: {
     return (b.app.ai_score ?? -1) - (a.app.ai_score ?? -1);
   });
 
-  const focusRows = ranked.slice(0, 14);
-  const rosterRows = ranked.slice(0, 65);
+  const focusRows = ranked.slice(0, 6);
+  const rosterRows = ranked.slice(0, 40);
 
   const focusDossiers = focusRows.map(({ app, loc }) => {
     const latestFinal = (app.final_interviews || [])[0];
@@ -533,14 +533,13 @@ function buildSmartCandidateContext(params: {
       id: app.id,
       name: app.full_name,
       email: app.email,
-      phone: app.phone || null,
       role: getJobTitle(app),
-      location: loc,
+      loc,
       status: app.status,
       score: app.ai_score,
       appliedAt: app.created_at.slice(0, 10),
-      evaluation: summarizeFeedbackSnippet(app.ai_feedback, 750),
-      coverNote: app.cover_letter ? app.cover_letter.replace(/\s+/g, " ").trim().slice(0, 180) : null,
+      evaluation: summarizeFeedbackSnippet(app.ai_feedback, 320),
+      coverNote: app.cover_letter ? app.cover_letter.replace(/\s+/g, " ").trim().slice(0, 100) : null,
       finalInterview: latestFinal
         ? {
             status: latestFinal.status || null,
@@ -551,28 +550,22 @@ function buildSmartCandidateContext(params: {
                 : null,
             roleFitOutOf10: latestFinal.ai_role_fit_score ?? null,
             recommendation: latestFinal.ai_recommendation || null,
-            feedback: summarizeFeedbackSnippet(latestFinal.ai_feedback || null, 350),
+            feedback: summarizeFeedbackSnippet(latestFinal.ai_feedback || null, 180),
           }
         : null,
     };
   });
 
-  const compactRoster = rosterRows.map(({ app, loc }) => {
-    const latestFinal = (app.final_interviews || [])[0];
-    return {
-      id: app.id,
-      job_id: app.job_id,
-      role: getJobTitle(app),
-      name: app.full_name,
-      email: app.email,
-      loc,
-      status: app.status,
-      score: app.ai_score,
-      date: app.created_at.slice(0, 10),
-      finalStatus: latestFinal?.status || null,
-      finalFit: latestFinal?.ai_role_fit_score ?? null,
-    };
-  });
+  const compactRoster = rosterRows.map(({ app, loc }) => ({
+    id: app.id,
+    job_id: app.job_id,
+    role: getJobTitle(app),
+    name: app.full_name,
+    email: app.email,
+    loc,
+    status: app.status,
+    score: app.ai_score,
+  }));
 
   const scoreBuckets = {
     gte80: appsCountBy(params.apps, (a) => typeof a.ai_score === "number" && a.ai_score >= 80),
@@ -731,7 +724,7 @@ CRITICAL INTELLIGENCE & ACCURACY RULES:
 3. EVIDENCE-BASED ASSESSMENT & DECISION MAKING: Read FOCUS_CANDIDATE_DOSSIERS (evaluation + finalInterview) deeply before comparing or deciding. Weigh hands-on engineering/builder proof, role requirements, AI scores, Final Interview fit, and real gaps (missing production stack, location mismatch, junior-only coursework). Never output vague filler like "Good candidate" or "Review in detail".
 4. PIPELINE RULES: Valid statuses are ONLY: Applied, AI Assessed, Final Interview, Offer Sent, Hired, Rejected. RootedAI uses a streamlined Final-Interview-only workflow — NEVER propose Communication Round or Technical Round.
 5. CC EMAIL SUPPORT: Whenever the recruiter mentions CC / carbon copy / copying team members or founders on an email, bulk rejection, or interview invite, include all valid CC addresses in "cc": ["..."] on the proposal!
-6. TIMEZONE: Default recruiter local timezone is IST (Asia/Kolkata, UTC+05:30). Convert relative dates/times like "tomorrow 3pm" accurately into UTC ISO-8601 "scheduledAtIso" using CURRENT_TIME_UTC / CURRENT_TIME_IST.
+6. TIMEZONE & BOOKING: Default recruiter local timezone is IST (Asia/Kolkata, UTC+05:30). Convert relative dates/times like "tomorrow 3pm" accurately into UTC ISO-8601 "scheduledAtIso" using CURRENT_TIME_UTC / CURRENT_TIME_IST. When the recruiter asks to include a Calendly link or schedule a call via Calendly, include ${CALENDLY_URL} in the drafted email.
 7. PURE QUESTIONS VS ACTIONS: For pure questions, comparisons, filtering, analytics, or interview questions, set "proposals": []. Populate "uiCommand" when asked to filter/open/view candidates. Set "includeAnalytics": true when asked for pipeline stats/bottlenecks/overview.`;
 
   const nowUtc = new Date();
@@ -772,9 +765,9 @@ ${input.prompt}`;
     fallbackModels: GROQ_AGENT_MODELS.slice(1),
     systemPrompt,
     userPrompt,
-    maxTokens: 3200,
+    maxTokens: 2000,
     functionName: "hiring-agent-planner",
-    reasoningEffort: "medium",
+    reasoningEffort: "low",
   });
 
   const warnings: string[] = [];

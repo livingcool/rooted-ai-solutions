@@ -3,6 +3,7 @@ import zlib from "node:zlib";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/leads/pipeline";
 import {
+  GROQ_RATE_SPECS,
   recordServerGroqHeaders,
   reserveServerGroqSlot,
 } from "@/lib/ai/groq-gateway";
@@ -611,9 +612,13 @@ async function callSingleGroqModel(params: {
   functionName: string;
   reasoningEffort?: "low" | "medium" | "high";
 }): Promise<Record<string, unknown>> {
-  const estimatedTokens =
-    Math.ceil((params.systemPrompt.length + params.userPrompt.length) / 4) +
-    Math.min(params.maxTokens, 800);
+  const inputTokenEst =
+    Math.ceil((params.systemPrompt.length + params.userPrompt.length) / 3.2) + 300;
+  const modelTpm = GROQ_RATE_SPECS[params.model]?.tpm;
+  const effectiveMaxTokens = modelTpm
+    ? Math.max(600, Math.min(params.maxTokens, modelTpm - inputTokenEst - 350))
+    : params.maxTokens;
+  const estimatedTokens = inputTokenEst + Math.min(effectiveMaxTokens, 900);
   const slot = await reserveServerGroqSlot(params.model, estimatedTokens);
   if (!slot.allowed) {
     if (slot.blockedReason === "rpd_exhausted") {
@@ -635,7 +640,7 @@ async function callSingleGroqModel(params: {
       { role: "user", content: params.userPrompt },
     ],
     temperature: 0.2,
-    max_completion_tokens: params.maxTokens,
+    max_completion_tokens: effectiveMaxTokens,
     response_format: { type: "json_object" },
   };
 
@@ -655,10 +660,10 @@ async function callSingleGroqModel(params: {
 
   if (!response.ok) {
     const errText = await response.text();
-    const waitSec =
-      response.status === 429
-        ? parseRetrySeconds(errText, response.headers.get("retry-after"))
-        : null;
+    const isRateLimit = response.status === 429 || response.status === 413;
+    const waitSec = isRateLimit
+      ? parseRetrySeconds(errText, response.headers.get("retry-after"))
+      : null;
     await recordServerGroqHeaders(
       params.model,
       response,
@@ -669,9 +674,9 @@ async function callSingleGroqModel(params: {
       functionName: params.functionName,
       status: "error",
     });
-    if (response.status === 429 && waitSec !== null) {
+    if (isRateLimit && waitSec !== null) {
       throw new GroqRateLimitError(
-        `Groq rate limit reached for ${params.model}. Retry in ${waitSec}s.`,
+        `Groq rate/token limit reached for ${params.model}. Retry in ${waitSec}s.`,
         waitSec
       );
     }
