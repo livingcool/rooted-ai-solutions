@@ -1,23 +1,23 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   BarChart3,
-  Bot,
   Briefcase,
   Check,
   CheckCircle2,
   Clipboard,
-  Command,
   Eye,
   Filter,
   Loader2,
   Mail,
   MapPin,
+  Maximize2,
+  Minimize2,
   RotateCcw,
   Send,
-  ShieldAlert,
   Sparkles,
   Trash2,
   UserCheck,
@@ -57,41 +57,41 @@ interface HiringAgentCopilotProps {
 
 const QUICK_COMMANDS: Array<{ label: string; prompt: string }> = [
   {
-    label: "Pipeline Bottlenecks & Stats",
+    label: "Pipeline stats",
     prompt:
-      "Give me a full hiring analytics breakdown, stage counts, role averages, and highlight any bottlenecks or uncontacted high-scoring candidates.",
+      "Give me a concise hiring analytics breakdown, stage counts, and bottlenecks.",
   },
   {
-    label: "Compare Top 3 Candidates",
+    label: "Compare top 3",
     prompt:
-      "Compare the top 3 highest-scoring candidates side-by-side with strengths, red flags, acceptable trade-offs, and hiring verdict.",
+      "Compare the top 3 highest-scoring candidates side-by-side with strengths, risks, and verdict.",
   },
   {
-    label: "Filter High Scorers (>= 70)",
+    label: "Score ≥ 70",
     prompt:
       "Filter the applications table to show all candidates scoring 70 or above.",
   },
   {
-    label: "Draft Bulk Reject (< 40)",
+    label: "Reject < 40",
     prompt:
-      "Find all unrejected candidates scoring below 40 and prepare a polite bulk rejection email preview.",
+      "Find unrejected candidates scoring below 40 and prepare a polite bulk rejection email preview.",
   },
   {
-    label: "Generate Interview Questions",
+    label: "Interview Qs",
     prompt:
-      "Generate 5 targeted technical interview questions for our highest-scoring candidate based on their gaps and role requirements.",
+      "Generate 5 targeted technical interview questions for our highest-scoring candidate.",
   },
   {
-    label: "Create New Role Draft",
+    label: "New role draft",
     prompt:
-      "Create a new Full-time Remote Senior AI Systems Engineer role in Engineering (₹18–26 LPA) with production LLM, RAG, and TypeScript requirements.",
+      "Create a new Full-time Remote Senior AI Systems Engineer role in Engineering (₹18–26 LPA).",
   },
 ];
 
 const RISK_STYLE: Record<string, string> = {
-  low: "border-emerald-600 bg-emerald-100 text-emerald-900",
-  medium: "border-amber-600 bg-amber-100 text-amber-900",
-  high: "border-red-600 bg-red-100 text-red-900",
+  low: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
+  medium: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",
+  high: "bg-red-50 text-red-700 ring-1 ring-red-200",
 };
 
 export function HiringAgentCopilot({
@@ -110,8 +110,8 @@ export function HiringAgentCopilot({
   const [planning, setPlanning] = useState(false);
   const [executingMsgId, setExecutingMsgId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
-  // Per-proposal candidate inclusion and editable template overrides keyed by proposal.id
   const [excludedCandidateMap, setExcludedCandidateMap] = useState<
     Record<string, Set<string>>
   >({});
@@ -128,7 +128,6 @@ export function HiringAgentCopilot({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  // Global Cmd+K / Ctrl+K shortcut to toggle Copilot
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -207,7 +206,7 @@ export function HiringAgentCopilot({
       }
 
       if (!res.ok || !data) {
-        throw new Error(data?.error || "Copilot failed to process command.");
+        throw new Error(data?.error || "Lilly failed to process command.");
       }
 
       if (data.uiCommand) {
@@ -223,9 +222,9 @@ export function HiringAgentCopilot({
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : "Failed to run hiring copilot.";
+        err instanceof Error ? err.message : "Failed to reach Lilly.";
       toast({
-        title: "Copilot Error",
+        title: "Lilly Error",
         description: msg,
         variant: "destructive",
       });
@@ -336,6 +335,9 @@ export function HiringAgentCopilot({
         throw new Error(data.error || "Execution failed.");
       }
 
+      const anyFailed = data.results.some((r) => r.status === "failed");
+      const anyPartial = data.results.some((r) => r.status === "partial");
+
       setMessages((prev) =>
         prev.map((m) =>
           m.id === msgId
@@ -350,8 +352,13 @@ export function HiringAgentCopilot({
       );
 
       toast({
-        title: "Actions Executed",
+        title: anyFailed
+          ? "Action Failed"
+          : anyPartial
+          ? "Partially Completed"
+          : "Actions Executed",
         description: data.results.map((r) => r.summary).join(" "),
+        ...(anyFailed ? { variant: "destructive" as const } : {}),
       });
       await onRefresh();
     } catch (err) {
@@ -419,672 +426,709 @@ export function HiringAgentCopilot({
     }
   };
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#240747]/45 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-2xl flex-col border-l-4 border-[#240747] bg-[#F9EFE9] shadow-[-10px_0_30px_rgba(36,7,71,0.35)]">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b-4 border-[#240747] bg-[#240747] px-6 py-4 text-[#F9EFE9]">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#F6851B] bg-[#F6851B] text-[#1E1926]">
-              <Bot className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-black uppercase tracking-tight">
-                  RootedAI Hiring Copilot
-                </h2>
-                <span className="rounded-full bg-[#F6851B] px-2 py-0.5 text-[10px] font-black uppercase text-[#1E1926]">
-                  Agentic
-                </span>
-              </div>
-              <p className="text-[11px] font-semibold text-[#F9EFE9]/70">
-                {jobs.length} roles · {applications.length} applications live ·
-                Preview &amp; approve before mutations
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {messages.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMessages([]);
-                  setExcludedCandidateMap({});
-                  setProposalEdits({});
-                }}
-                className="rounded-lg border border-[#F9EFE9]/30 px-2.5 py-1 text-[11px] font-bold text-[#F9EFE9]/80 hover:bg-white/10"
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0, y: 24, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 20, scale: 0.96 }}
+          transition={{ type: "spring", stiffness: 360, damping: 28 }}
+          className={`fixed bottom-4 right-4 z-50 flex flex-col overflow-hidden rounded-3xl border border-[#240747]/15 bg-[#FAF7F4]/95 backdrop-blur-xl shadow-[0_24px_64px_-12px_rgba(36,7,71,0.38)] ${
+            expanded
+              ? "h-[86vh] w-[calc(100vw-2rem)] sm:w-[620px]"
+              : "h-[min(600px,80vh)] w-[calc(100vw-2rem)] sm:w-[430px]"
+          }`}
+        >
+          {/* Sleek Gradient Header */}
+          <div className="relative flex items-center justify-between gap-2 bg-gradient-to-r from-[#240747] via-[#340E63] to-[#240747] px-4 py-3.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <motion.div
+                animate={{ rotate: [0, 6, -6, 0] }}
+                transition={{ repeat: Infinity, duration: 5, ease: "easeInOut" }}
+                className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#F6851B] to-[#FFB347] text-[#1E1926] shadow-md shadow-[#F6851B]/30"
               >
-                Clear
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              aria-label="Close Copilot"
-              className="rounded-xl border-2 border-[#F9EFE9]/30 p-1.5 text-[#F9EFE9] hover:bg-white/10"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
+                <Sparkles className="h-4 w-4" />
+                <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#240747] bg-emerald-400" />
+              </motion.div>
 
-        {/* Chat Stream */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {messages.length === 0 && (
-            <div className="space-y-4">
-              <div className="rounded-2xl border-2 border-[#240747] bg-white p-5 shadow-[5px_5px_0_#240747]">
-                <div className="flex items-center gap-2 text-xs font-black uppercase text-[#F6851B]">
-                  <Sparkles className="h-4 w-4" />
-                  Command Anything in Hiring
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2
+                    className="truncate text-base font-extrabold tracking-tight"
+                    style={{ color: "#FFFFFF" }}
+                  >
+                    Lilly
+                  </h2>
+                  <span className="rounded-full bg-[#F6851B]/20 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#FFB347] ring-1 ring-[#F6851B]/40">
+                    RootedAI
+                  </span>
                 </div>
-                <p className="mt-2 text-sm font-medium text-[#240747]/85">
-                  Type any instruction—filtering, side-by-side candidate trade-offs,
-                  bulk stage updates, personalized Gmail outreach/rejections,
-                  technical assessments, final interview scheduling, or creating
-                  new job roles. All changes and emails show a dry-run preview
-                  for 1-click confirmation.
+                <p
+                  className="truncate text-[11px] font-medium"
+                  style={{ color: "rgba(249, 239, 233, 0.72)" }}
+                >
+                  {jobs.length} roles · {applications.length} candidates
                 </p>
               </div>
+            </div>
 
-              <div>
-                <div className="mb-2 text-[11px] font-black uppercase tracking-wider text-[#5C5266]">
-                  Quick Tactical Commands
+            <div className="flex items-center gap-1">
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMessages([]);
+                    setExcludedCandidateMap({});
+                    setProposalEdits({});
+                  }}
+                  className="rounded-lg px-2 py-1 text-[11px] font-semibold transition hover:bg-white/10"
+                  style={{ color: "rgba(255,255,255,0.8)" }}
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-label={expanded ? "Compact Lilly" : "Expand Lilly"}
+                className="rounded-lg p-1.5 transition hover:bg-white/10"
+                style={{ color: "rgba(255,255,255,0.85)" }}
+              >
+                {expanded ? (
+                  <Minimize2 className="h-4 w-4" />
+                ) : (
+                  <Maximize2 className="h-4 w-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenChange(false)}
+                aria-label="Close Lilly"
+                className="rounded-lg p-1.5 transition hover:bg-white/10"
+                style={{ color: "#FFFFFF" }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Chat Body */}
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+            {messages.length === 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25 }}
+                className="space-y-4 pt-2"
+              >
+                <div className="space-y-1 px-1">
+                  <p className="text-sm font-bold text-[#240747]">
+                    Hey! What should we do in hiring?
+                  </p>
+                  <p className="text-xs text-[#5C5266]">
+                    Filter candidates, compare profiles, move stages, or send
+                    emails.
+                  </p>
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {QUICK_COMMANDS.map((cmd) => (
-                    <button
+
+                <div className="flex flex-wrap gap-2">
+                  {QUICK_COMMANDS.map((cmd, idx) => (
+                    <motion.button
                       key={cmd.label}
                       type="button"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: idx * 0.04, duration: 0.2 }}
+                      whileHover={{ scale: 1.03, y: -1 }}
+                      whileTap={{ scale: 0.97 }}
                       onClick={() => void runPrompt(cmd.prompt)}
-                      className="rounded-xl border-2 border-[#240747] bg-white p-3 text-left transition hover:bg-[#FFF6EE] hover:shadow-[3px_3px_0_#240747]"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#240747] shadow-sm ring-1 ring-[#240747]/12 transition hover:bg-[#FFF4EA] hover:ring-[#F6851B]/50"
                     >
-                      <div className="text-xs font-black text-[#240747]">
-                        {cmd.label}
-                      </div>
-                      <div className="mt-0.5 line-clamp-2 text-[11px] text-[#5C5266]">
-                        {cmd.prompt}
-                      </div>
-                    </button>
+                      <Sparkles className="h-3 w-3 text-[#F6851B]" />
+                      {cmd.label}
+                    </motion.button>
                   ))}
                 </div>
-              </div>
-            </div>
-          )}
+              </motion.div>
+            )}
 
-          {messages.map((msg) => {
-            if (msg.role === "user") {
-              return (
-                <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[85%] rounded-2xl border-2 border-[#240747] bg-[#240747] px-4 py-3 text-sm font-semibold text-[#F9EFE9] shadow-[4px_4px_0_#F6851B]">
-                    {msg.content}
-                  </div>
-                </div>
+            {messages.map((msg) => {
+              if (msg.role === "user") {
+                return (
+                  <motion.div
+                    key={msg.id}
+                    initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{ duration: 0.18 }}
+                    className="flex justify-end"
+                  >
+                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-gradient-to-br from-[#240747] to-[#3B126E] px-3.5 py-2 text-xs font-medium leading-relaxed text-white shadow-sm">
+                      {msg.content}
+                    </div>
+                  </motion.div>
+                );
+              }
+
+              const plan = msg.plan;
+              const hasExecuted = Boolean(
+                msg.executedResults && msg.executedResults.length > 0
               );
-            }
 
-            const plan = msg.plan;
-            const hasExecuted = Boolean(
-              msg.executedResults && msg.executedResults.length > 0
-            );
-
-            return (
-              <div key={msg.id} className="space-y-3">
-                {/* Main Assistant Bubble */}
-                <div className="rounded-2xl border-2 border-[#240747] bg-white p-4 shadow-[4px_4px_0_#240747] space-y-2.5">
-                  <div className="flex items-center gap-2 text-[11px] font-black uppercase text-[#F6851B]">
-                    <Bot className="h-3.5 w-3.5" />
-                    Copilot Response
-                  </div>
-                  <p className="text-sm font-medium leading-relaxed text-[#240747]">
-                    {msg.content}
-                  </p>
-
-                  {plan?.summaryBullets && plan.summaryBullets.length > 0 && (
-                    <ul className="space-y-1 border-t border-[#240747]/15 pt-2 text-xs text-[#240747]/85">
-                      {plan.summaryBullets.map((b, i) => (
-                        <li key={i} className="flex items-start gap-2">
-                          <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#F6851B]" />
-                          <span>{b}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {plan?.uiCommand && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#240747]/20 bg-[#FAF7F4] px-3 py-2 text-[11px] font-bold text-[#240747]">
-                      <Filter className="h-3.5 w-3.5 text-[#F6851B]" />
-                      <span>Applied live dashboard filter / navigation</span>
+              return (
+                <motion.div
+                  key={msg.id}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.22 }}
+                  className="space-y-2.5"
+                >
+                  {/* Lilly Bubble */}
+                  <div className="rounded-2xl rounded-tl-sm bg-white p-3.5 shadow-sm ring-1 ring-[#240747]/10 space-y-2">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F6851B]">
+                      <Sparkles className="h-3 w-3" />
+                      Lilly
                     </div>
-                  )}
+                    <p className="text-xs font-medium leading-relaxed text-[#240747]">
+                      {msg.content}
+                    </p>
 
-                  {plan?.warnings &&
-                    plan.warnings.map((w, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-start gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs text-amber-900"
-                      >
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>{w}</span>
-                      </div>
-                    ))}
-                </div>
-
-                {/* Analytics Card */}
-                {plan?.analytics && (
-                  <div className="rounded-2xl border-2 border-[#240747] bg-white p-4 shadow-[4px_4px_0_#240747] space-y-3">
-                    <div className="flex items-center gap-2 text-xs font-black uppercase text-[#240747]">
-                      <BarChart3 className="h-4 w-4 text-[#F6851B]" />
-                      Live Pipeline Intelligence
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      <div className="rounded-xl border border-[#240747]/20 bg-[#FAF7F4] p-2.5">
-                        <div className="text-[10px] font-bold uppercase text-[#5C5266]">
-                          Total Apps
-                        </div>
-                        <div className="text-lg font-black text-[#240747]">
-                          {plan.analytics.totalApplications}
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-[#240747]/20 bg-[#FAF7F4] p-2.5">
-                        <div className="text-[10px] font-bold uppercase text-[#5C5266]">
-                          Active Roles
-                        </div>
-                        <div className="text-lg font-black text-[#240747]">
-                          {plan.analytics.activeJobsCount}
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-[#240747]/20 bg-[#FAF7F4] p-2.5">
-                        <div className="text-[10px] font-bold uppercase text-[#5C5266]">
-                          Avg Score
-                        </div>
-                        <div className="text-lg font-black text-[#240747]">
-                          {plan.analytics.avgScore ?? "—"}
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-[#240747]/20 bg-[#FAF7F4] p-2.5">
-                        <div className="text-[10px] font-bold uppercase text-[#5C5266]">
-                          Uncontacted &ge;70
-                        </div>
-                        <div className="text-lg font-black text-[#F6851B]">
-                          {plan.analytics.uncontactedHighScorers}
-                        </div>
-                      </div>
-                    </div>
-
-                    {plan.analytics.stageBreakdown.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {plan.analytics.stageBreakdown.map((s) => (
-                          <span
-                            key={s.stage}
-                            className="rounded-full border border-[#240747]/25 bg-[#F9EFE9] px-2.5 py-0.5 text-[11px] font-bold text-[#240747]"
-                          >
-                            {s.stage}: {s.count}
-                          </span>
+                    {plan?.summaryBullets && plan.summaryBullets.length > 0 && (
+                      <ul className="space-y-1 border-t border-[#240747]/10 pt-2 text-[11px] text-[#433A4D]">
+                        {plan.summaryBullets.map((b, i) => (
+                          <li key={i} className="flex items-start gap-1.5">
+                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F6851B]" />
+                            <span>{b}</span>
+                          </li>
                         ))}
+                      </ul>
+                    )}
+
+                    {plan?.uiCommand && (
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF7F4] px-2.5 py-1 text-[10px] font-semibold text-[#240747] ring-1 ring-[#240747]/10">
+                        <Filter className="h-3 w-3 text-[#F6851B]" />
+                        Dashboard view updated
                       </div>
                     )}
 
-                    {plan.analytics.locationBreakdown &&
-                      plan.analytics.locationBreakdown.length > 0 && (
-                        <div className="space-y-1">
-                          <div className="text-[10px] font-black uppercase text-[#5C5266]">
-                            Candidate Locations
+                    {plan?.warnings &&
+                      plan.warnings.map((w, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-start gap-1.5 rounded-xl bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 ring-1 ring-amber-200"
+                        >
+                          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                          <span>{w}</span>
+                        </div>
+                      ))}
+                  </div>
+
+                  {/* Compact Analytics Card */}
+                  {plan?.analytics && (
+                    <div className="rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-[#240747]/10 space-y-2.5">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#240747]">
+                        <BarChart3 className="h-3.5 w-3.5 text-[#F6851B]" />
+                        Pipeline Snapshot
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5 text-center">
+                        <div className="rounded-xl bg-[#FAF7F4] p-2">
+                          <div className="text-[9px] font-bold uppercase text-[#5C5266]">
+                            Apps
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="text-sm font-extrabold text-[#240747]">
+                            {plan.analytics.totalApplications}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#FAF7F4] p-2">
+                          <div className="text-[9px] font-bold uppercase text-[#5C5266]">
+                            Roles
+                          </div>
+                          <div className="text-sm font-extrabold text-[#240747]">
+                            {plan.analytics.activeJobsCount}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#FAF7F4] p-2">
+                          <div className="text-[9px] font-bold uppercase text-[#5C5266]">
+                            Avg
+                          </div>
+                          <div className="text-sm font-extrabold text-[#240747]">
+                            {plan.analytics.avgScore ?? "—"}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#FFF4EA] p-2">
+                          <div className="text-[9px] font-bold uppercase text-[#5C5266]">
+                            Wait &ge;70
+                          </div>
+                          <div className="text-sm font-extrabold text-[#F6851B]">
+                            {plan.analytics.uncontactedHighScorers}
+                          </div>
+                        </div>
+                      </div>
+
+                      {plan.analytics.stageBreakdown.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {plan.analytics.stageBreakdown.map((s) => (
+                            <span
+                              key={s.stage}
+                              className="rounded-full bg-[#FAF7F4] px-2 py-0.5 text-[10px] font-semibold text-[#240747] ring-1 ring-[#240747]/10"
+                            >
+                              {s.stage}: {s.count}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {plan.analytics.locationBreakdown &&
+                        plan.analytics.locationBreakdown.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
                             {plan.analytics.locationBreakdown.map((loc) => (
                               <span
                                 key={loc.location}
-                                className="inline-flex items-center gap-1 rounded-full border border-[#240747]/20 bg-[#FAF7F4] px-2.5 py-0.5 text-[11px] font-bold text-[#240747]"
+                                className="inline-flex items-center gap-1 rounded-full bg-[#FAF7F4] px-2 py-0.5 text-[10px] font-semibold text-[#240747] ring-1 ring-[#240747]/10"
                               >
-                                <MapPin className="h-3 w-3 text-[#F6851B]" />
+                                <MapPin className="h-2.5 w-2.5 text-[#F6851B]" />
                                 {loc.location}: {loc.count}
                               </span>
                             ))}
                           </div>
+                        )}
+
+                      {plan.analytics.bottlenecks.length > 0 && (
+                        <div className="rounded-xl bg-amber-50/90 p-2.5 text-[11px] text-amber-900 space-y-0.5">
+                          {plan.analytics.bottlenecks.map((b, i) => (
+                            <div key={i}>• {b}</div>
+                          ))}
                         </div>
                       )}
-
-                    {plan.analytics.bottlenecks.length > 0 && (
-                      <div className="space-y-1 rounded-xl border border-amber-400 bg-amber-50 p-3 text-xs text-amber-950">
-                        <div className="font-black uppercase text-[10px]">
-                          Detected Bottlenecks
-                        </div>
-                        {plan.analytics.bottlenecks.map((b, i) => (
-                          <div key={i}>• {b}</div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Candidate Comparison Cards */}
-                {plan?.comparison && plan.comparison.length > 0 && (
-                  <div className="space-y-2.5">
-                    <div className="text-[11px] font-black uppercase tracking-wider text-[#240747]">
-                      Side-by-Side Candidate Comparison ({plan.comparison.length})
                     </div>
-                    <div className="grid grid-cols-1 gap-3">
+                  )}
+
+                  {/* Compact Comparison Cards */}
+                  {plan?.comparison && plan.comparison.length > 0 && (
+                    <div className="space-y-2">
                       {plan.comparison.map((row) => (
                         <div
                           key={row.applicationId}
-                          className="rounded-2xl border-2 border-[#240747] bg-white p-4 shadow-[4px_4px_0_#240747] space-y-2"
+                          className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-[#240747]/10 space-y-2"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <div className="text-sm font-black text-[#240747]">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-extrabold text-[#240747]">
                                 {row.fullName}
                               </div>
-                              <div className="text-[11px] font-semibold text-[#5C5266]">
+                              <div className="truncate text-[10px] text-[#5C5266]">
                                 {row.jobTitle}
                                 {row.location ? ` · ${row.location}` : ""} ·{" "}
-                                {row.status} · Score:{" "}
-                                <span className="font-black text-[#240747]">
-                                  {row.aiScore ?? "N/A"}
+                                <span className="font-bold text-[#240747]">
+                                  {row.aiScore ?? "N/A"}%
                                 </span>
                               </div>
                             </div>
                             <button
                               type="button"
                               onClick={() => onOpenCandidate(row.applicationId)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#240747] bg-[#F9EFE9] px-2.5 py-1 text-[11px] font-bold text-[#240747] hover:bg-[#F6851B]"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FAF7F4] px-2.5 py-1 text-[10px] font-bold text-[#240747] ring-1 ring-[#240747]/15 hover:bg-[#F6851B] hover:text-[#1E1926]"
                             >
                               <Eye className="h-3 w-3" />
-                              Inspect
+                              View
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
-                            <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-2.5">
-                              <div className="text-[10px] font-black uppercase text-emerald-800 mb-1">
-                                Reasons to Select
-                              </div>
-                              <ul className="space-y-0.5 text-emerald-950">
-                                {row.strengths.map((s, idx) => (
-                                  <li key={idx}>+ {s}</li>
-                                ))}
-                              </ul>
+                          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                            <div className="rounded-xl bg-emerald-50/70 p-2 text-emerald-950">
+                              {row.strengths.map((s, idx) => (
+                                <div key={idx}>+ {s}</div>
+                              ))}
                             </div>
-                            <div className="rounded-xl border border-red-300 bg-red-50/80 p-2.5">
-                              <div className="text-[10px] font-black uppercase text-red-800 mb-1">
-                                Risks / Red Flags
-                              </div>
-                              <ul className="space-y-0.5 text-red-950">
-                                {row.redFlags.map((r, idx) => (
-                                  <li key={idx}>- {r}</li>
-                                ))}
-                              </ul>
+                            <div className="rounded-xl bg-red-50/70 p-2 text-red-950">
+                              {row.redFlags.map((r, idx) => (
+                                <div key={idx}>- {r}</div>
+                              ))}
                             </div>
                           </div>
 
-                          <div className="text-xs font-bold text-[#240747]">
-                            Verdict:{" "}
-                            <span className="font-semibold text-[#5C5266]">
-                              {row.verdict}
-                            </span>
+                          <div className="text-[11px] font-semibold text-[#433A4D]">
+                            {row.verdict}
                           </div>
                         </div>
                       ))}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Interview Questions Card */}
-                {plan?.interviewQuestions && (
-                  <div className="rounded-2xl border-2 border-[#240747] bg-white p-4 shadow-[4px_4px_0_#240747] space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-black uppercase text-[#240747]">
-                          Targeted Interview Questions:{" "}
-                          {plan.interviewQuestions.candidateName}
+                  {/* Compact Interview Questions */}
+                  {plan?.interviewQuestions && (
+                    <div className="rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-[#240747]/10 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-extrabold text-[#240747]">
+                          Questions · {plan.interviewQuestions.candidateName}
                         </div>
-                        <div className="text-[11px] font-semibold text-[#5C5266]">
-                          {plan.interviewQuestions.roleTitle}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const text = plan
-                            .interviewQuestions!.questions.map(
-                              (q, i) =>
-                                `${i + 1}. ${q.question}\n   Why: ${q.whyAsk}\n   Look for: ${q.whatToLookFor}`
-                            )
-                            .join("\n\n");
-                          void copyQuestions(msg.id, text);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#240747] bg-[#F9EFE9] px-2.5 py-1 text-[11px] font-bold text-[#240747]"
-                      >
-                        {copiedId === msg.id ? (
-                          <Check className="h-3 w-3 text-emerald-700" />
-                        ) : (
-                          <Clipboard className="h-3 w-3" />
-                        )}
-                        {copiedId === msg.id ? "Copied" : "Copy All"}
-                      </button>
-                    </div>
-                    <div className="space-y-2">
-                      {plan.interviewQuestions.questions.map((q, idx) => (
-                        <div
-                          key={idx}
-                          className="rounded-xl border border-[#240747]/20 bg-[#FAF7F4] p-3 text-xs space-y-1"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const text = plan
+                              .interviewQuestions!.questions.map(
+                                (q, i) =>
+                                  `${i + 1}. ${q.question}\n   Why: ${q.whyAsk}\n   Look for: ${q.whatToLookFor}`
+                              )
+                              .join("\n\n");
+                            void copyQuestions(msg.id, text);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full bg-[#FAF7F4] px-2.5 py-1 text-[10px] font-bold text-[#240747] ring-1 ring-[#240747]/12"
                         >
-                          <div className="font-black text-[#240747]">
-                            Q{idx + 1}. {q.question}
+                          {copiedId === msg.id ? (
+                            <Check className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <Clipboard className="h-3 w-3" />
+                          )}
+                          {copiedId === msg.id ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {plan.interviewQuestions.questions.map((q, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-xl bg-[#FAF7F4] p-2.5 text-[11px] space-y-0.5"
+                          >
+                            <div className="font-bold text-[#240747]">
+                              {idx + 1}. {q.question}
+                            </div>
+                            <div className="text-[#5C5266]">{q.whyAsk}</div>
                           </div>
-                          <div className="text-[#5C5266]">
-                            <span className="font-bold">Why ask:</span>{" "}
-                            {q.whyAsk}
-                          </div>
-                          <div className="text-emerald-900">
-                            <span className="font-bold">Look for:</span>{" "}
-                            {q.whatToLookFor}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Proposed Action Preview & Confirmation Cards */}
-                {plan?.proposals && plan.proposals.length > 0 && !hasExecuted && (
-                  <div className="rounded-2xl border-2 border-[#240747] bg-[#FFF8F2] p-4 shadow-[5px_5px_0_#F6851B] space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase text-[#240747]">
-                        <ShieldAlert className="h-4 w-4 text-[#F6851B]" />
-                        Action Preview — Review &amp; Approve (
-                        {plan.proposals.length})
+                        ))}
                       </div>
                     </div>
+                  )}
 
-                    <div className="space-y-3">
-                      {plan.proposals.map((prop) => {
-                        const excludedSet =
-                          excludedCandidateMap[prop.id] ?? new Set<string>();
-                        const editState = proposalEdits[prop.id] ?? {};
+                  {/* Sleek Action Preview Card */}
+                  {plan?.proposals &&
+                    plan.proposals.length > 0 &&
+                    !hasExecuted && (
+                      <div className="rounded-2xl bg-white p-3.5 shadow-md ring-1 ring-[#F6851B]/40 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#F6851B]">
+                            Confirm Action ({plan.proposals.length})
+                          </span>
+                        </div>
 
-                        return (
-                          <div
-                            key={prop.id}
-                            className="rounded-xl border-2 border-[#240747] bg-white p-3.5 space-y-2.5"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-sm font-black text-[#240747]">
-                                {prop.title}
-                              </div>
-                              <span
-                                className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${
-                                  RISK_STYLE[prop.riskLevel] || RISK_STYLE.medium
-                                }`}
+                        <div className="space-y-2.5">
+                          {plan.proposals.map((prop) => {
+                            const excludedSet =
+                              excludedCandidateMap[prop.id] ??
+                              new Set<string>();
+                            const editState = proposalEdits[prop.id] ?? {};
+
+                            return (
+                              <div
+                                key={prop.id}
+                                className="rounded-xl bg-[#FAF7F4] p-2.5 space-y-2"
                               >
-                                {prop.riskLevel} risk
-                              </span>
-                            </div>
-
-                            <p className="text-xs text-[#5C5266]">
-                              {prop.description}
-                            </p>
-
-                            {"candidatesPreview" in prop &&
-                              prop.candidatesPreview.length > 0 && (
-                                <div className="space-y-1 max-h-40 overflow-y-auto rounded-lg border border-[#240747]/20 bg-[#FAF7F4] p-2">
-                                  <div className="text-[10px] font-black uppercase text-[#5C5266]">
-                                    Target Candidates (
-                                    {prop.candidatesPreview.length -
-                                      excludedSet.size}
-                                    /{prop.candidatesPreview.length} selected)
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="text-xs font-extrabold text-[#240747]">
+                                    {prop.title}
                                   </div>
-                                  {prop.candidatesPreview.map((cand) => {
-                                    const included = !excludedSet.has(cand.id);
-                                    return (
-                                      <label
-                                        key={cand.id}
-                                        className="flex cursor-pointer items-center justify-between gap-2 rounded bg-white px-2.5 py-1.5 text-xs"
-                                      >
-                                        <span className="flex items-center gap-2 font-bold text-[#240747]">
-                                          <input
-                                            type="checkbox"
-                                            checked={included}
-                                            onChange={() =>
-                                              toggleCandidateInProposal(
-                                                prop.id,
-                                                cand.id
-                                              )
-                                            }
-                                            className="h-3.5 w-3.5 accent-[#240747]"
-                                          />
-                                          {cand.fullName}
-                                          <span className="font-normal text-[#5C5266]">
-                                            ({cand.jobTitle}
-                                            {cand.location
-                                              ? ` · ${cand.location}`
-                                              : ""}
-                                            )
-                                          </span>
-                                        </span>
-                                        <span className="text-[11px] font-semibold text-[#5C5266]">
-                                          {cand.currentStatus} ·{" "}
-                                          {cand.aiScore ?? "—"}
-                                        </span>
-                                      </label>
-                                    );
-                                  })}
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
+                                      RISK_STYLE[prop.riskLevel] ||
+                                      RISK_STYLE.medium
+                                    }`}
+                                  >
+                                    {prop.riskLevel}
+                                  </span>
                                 </div>
-                              )}
 
-                            {(prop.actionType === "bulk_email" ||
-                              prop.actionType === "bulk_reject" ||
-                              prop.actionType === "schedule_final_interview" ||
-                              prop.actionType ===
-                                "assign_technical_assessment") && (
-                              <div className="space-y-2 rounded-lg border border-[#240747]/20 bg-[#FAF7F4] p-2.5">
-                                <div className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-[#240747]">
-                                  <Mail className="h-3 w-3 text-[#F6851B]" />
-                                  Editable Email Template
-                                </div>
-                                <input
-                                  type="text"
-                                  aria-label="Email subject template"
-                                  value={
-                                    editState.subjectTemplate ??
-                                    prop.subjectTemplate
-                                  }
-                                  onChange={(e) =>
-                                    setProposalEdits((prev) => ({
-                                      ...prev,
-                                      [prop.id]: {
-                                        ...prev[prop.id],
-                                        subjectTemplate: e.target.value,
-                                      },
-                                    }))
-                                  }
-                                  className="w-full rounded-lg border border-[#240747]/40 bg-white px-2.5 py-1.5 text-xs font-bold text-[#240747]"
-                                />
-                                <textarea
-                                  rows={4}
-                                  aria-label="Email body template"
-                                  value={
-                                    editState.bodyTemplate ?? prop.bodyTemplate
-                                  }
-                                  onChange={(e) =>
-                                    setProposalEdits((prev) => ({
-                                      ...prev,
-                                      [prop.id]: {
-                                        ...prev[prop.id],
-                                        bodyTemplate: e.target.value,
-                                      },
-                                    }))
-                                  }
-                                  className="w-full rounded-lg border border-[#240747]/40 bg-white p-2 text-xs text-[#240747]"
-                                />
-                              </div>
-                            )}
+                                {"candidatesPreview" in prop &&
+                                  prop.candidatesPreview.length > 0 && (
+                                    <div className="max-h-32 overflow-y-auto space-y-1">
+                                      {prop.candidatesPreview.map((cand) => {
+                                        const included = !excludedSet.has(
+                                          cand.id
+                                        );
+                                        return (
+                                          <label
+                                            key={cand.id}
+                                            className="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1 text-[11px]"
+                                          >
+                                            <span className="flex items-center gap-1.5 font-semibold text-[#240747] truncate">
+                                              <input
+                                                type="checkbox"
+                                                checked={included}
+                                                onChange={() =>
+                                                  toggleCandidateInProposal(
+                                                    prop.id,
+                                                    cand.id
+                                                  )
+                                                }
+                                                className="h-3.5 w-3.5 accent-[#240747]"
+                                              />
+                                              <span className="truncate">
+                                                {cand.fullName}
+                                              </span>
+                                              {cand.location && (
+                                                <span className="text-[10px] font-normal text-[#5C5266]">
+                                                  · {cand.location}
+                                                </span>
+                                              )}
+                                            </span>
+                                            <span className="shrink-0 text-[10px] text-[#5C5266]">
+                                              {cand.aiScore ?? "—"}
+                                            </span>
+                                          </label>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
 
-                            {prop.actionType === "create_job" && (
-                              <div className="rounded-lg border border-[#240747]/20 bg-[#FAF7F4] p-2.5 text-xs space-y-1">
-                                <div className="inline-flex items-center gap-1 font-black text-[#240747]">
-                                  <Briefcase className="h-3.5 w-3.5 text-[#F6851B]" />
-                                  {prop.job.title} ({prop.job.type} ·{" "}
-                                  {prop.job.location})
-                                </div>
-                                {prop.job.salaryRange && (
-                                  <div className="text-[#5C5266]">
-                                    Salary: {prop.job.salaryRange}
+                                {(prop.actionType === "bulk_email" ||
+                                  prop.actionType === "bulk_reject" ||
+                                  prop.actionType ===
+                                    "schedule_final_interview" ||
+                                  prop.actionType ===
+                                    "assign_technical_assessment") && (
+                                  <div className="space-y-1.5">
+                                    <div className="inline-flex items-center gap-1 text-[10px] font-bold text-[#5C5266]">
+                                      <Mail className="h-3 w-3 text-[#F6851B]" />
+                                      Email Preview
+                                    </div>
+                                    <input
+                                      type="text"
+                                      aria-label="Email subject template"
+                                      value={
+                                        editState.subjectTemplate ??
+                                        prop.subjectTemplate
+                                      }
+                                      onChange={(e) =>
+                                        setProposalEdits((prev) => ({
+                                          ...prev,
+                                          [prop.id]: {
+                                            ...prev[prop.id],
+                                            subjectTemplate: e.target.value,
+                                          },
+                                        }))
+                                      }
+                                      className="w-full rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#240747] ring-1 ring-[#240747]/12 focus:outline-none focus:ring-[#F6851B]"
+                                    />
+                                    <textarea
+                                      rows={3}
+                                      aria-label="Email body template"
+                                      value={
+                                        editState.bodyTemplate ??
+                                        prop.bodyTemplate
+                                      }
+                                      onChange={(e) =>
+                                        setProposalEdits((prev) => ({
+                                          ...prev,
+                                          [prop.id]: {
+                                            ...prev[prop.id],
+                                            bodyTemplate: e.target.value,
+                                          },
+                                        }))
+                                      }
+                                      className="w-full rounded-lg bg-white p-2 text-[11px] text-[#240747] ring-1 ring-[#240747]/12 focus:outline-none focus:ring-[#F6851B]"
+                                    />
                                   </div>
                                 )}
-                                <div className="line-clamp-3 text-[#240747]/80">
-                                  {prop.job.description}
-                                </div>
+
+                                {prop.actionType === "create_job" && (
+                                  <div className="rounded-lg bg-white p-2 text-[11px]">
+                                    <div className="inline-flex items-center gap-1 font-bold text-[#240747]">
+                                      <Briefcase className="h-3 w-3 text-[#F6851B]" />
+                                      {prop.job.title} · {prop.job.type} ·{" "}
+                                      {prop.job.location}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {prop.actionType === "delete_applications" && (
+                                  <div className="flex items-center gap-1.5 rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-800">
+                                    <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                                    Permanent deletion cannot be undone.
+                                  </div>
+                                )}
                               </div>
-                            )}
+                            );
+                          })}
+                        </div>
 
-                            {prop.actionType === "delete_applications" && (
-                              <div className="flex items-center gap-2 rounded-lg border border-red-400 bg-red-50 px-3 py-2 text-xs font-bold text-red-900">
-                                <Trash2 className="h-4 w-4 shrink-0" />
-                                Permanent deletion cannot be undone.
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        disabled={executingMsgId === msg.id}
-                        onClick={() =>
-                          void handleExecuteProposals(msg.id, plan.proposals)
-                        }
-                        className="inline-flex items-center gap-2 rounded-xl border-2 border-[#240747] bg-[#F6851B] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-[#1E1926] shadow-[3px_3px_0_#240747] transition hover:translate-y-[-1px] disabled:opacity-60"
-                      >
-                        {executingMsgId === msg.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <UserCheck className="h-4 w-4" />
-                        )}
-                        Approve &amp; Execute
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Execution Results & Rollback Banner */}
-                {hasExecuted && msg.executedResults && (
-                  <div className="rounded-2xl border-2 border-emerald-700 bg-emerald-50 p-4 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase text-emerald-900">
-                        <CheckCircle2 className="h-4 w-4" />
-                        Executed Successfully
-                      </div>
-                      {msg.rollbackStatusUpdates &&
-                        msg.rollbackStatusUpdates.length > 0 &&
-                        !msg.undone && (
-                          <button
+                        <div className="flex justify-end">
+                          <motion.button
                             type="button"
+                            whileHover={{ scale: 1.02 }}
+                            whileTap={{ scale: 0.98 }}
                             disabled={executingMsgId === msg.id}
                             onClick={() =>
-                              void handleUndo(
+                              void handleExecuteProposals(
                                 msg.id,
-                                msg.rollbackStatusUpdates!
+                                plan.proposals
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#240747] bg-white px-2.5 py-1 text-[11px] font-bold text-[#240747] hover:bg-[#FAF7F4]"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#F6851B] to-[#FF9F43] px-4 py-2 text-xs font-extrabold text-[#1E1926] shadow-md shadow-[#F6851B]/25 disabled:opacity-60"
                           >
-                            <RotateCcw className="h-3 w-3" />
-                            Undo Status Changes
-                          </button>
-                        )}
-                      {msg.undone && (
-                        <span className="text-[11px] font-bold text-emerald-800">
-                          Reverted
-                        </span>
-                      )}
-                    </div>
-                    {msg.executedResults.map((res) => (
-                      <div
-                        key={res.proposalId}
-                        className="rounded-lg border border-emerald-300 bg-white p-2.5 text-xs"
-                      >
-                        <div className="font-bold text-[#240747]">
-                          {res.title}: {res.summary}
+                            {executingMsgId === msg.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <UserCheck className="h-3.5 w-3.5" />
+                            )}
+                            Approve &amp; Execute
+                          </motion.button>
                         </div>
-                        {res.details.length > 0 && (
-                          <div className="mt-1 space-y-0.5 text-[11px] text-[#5C5266]">
-                            {res.details.slice(0, 8).map((d, idx) => (
-                              <div key={idx}>• {d}</div>
-                            ))}
-                            {res.details.length > 8 && (
-                              <div>
-                                …and {res.details.length - 8} more item(s)
-                              </div>
+                      </div>
+                    )}
+
+                  {/* Execution Result */}
+                  {hasExecuted &&
+                    msg.executedResults &&
+                    (() => {
+                      const hasFailed = msg.executedResults.some(
+                        (r) => r.status === "failed"
+                      );
+                      const hasPartial = msg.executedResults.some(
+                        (r) => r.status === "partial"
+                      );
+                      const boxTone = hasFailed
+                        ? "bg-red-50 ring-red-200"
+                        : hasPartial
+                        ? "bg-amber-50 ring-amber-200"
+                        : "bg-emerald-50 ring-emerald-200";
+                      const headerTone = hasFailed
+                        ? "text-red-800"
+                        : hasPartial
+                        ? "text-amber-800"
+                        : "text-emerald-800";
+
+                      return (
+                        <div
+                          className={`rounded-2xl p-3 ring-1 space-y-1.5 ${boxTone}`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div
+                              className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase ${headerTone}`}
+                            >
+                              {hasFailed || hasPartial ? (
+                                <AlertTriangle className="h-3.5 w-3.5" />
+                              ) : (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              )}
+                              {hasFailed
+                                ? "Failed"
+                                : hasPartial
+                                ? "Partial"
+                                : "Done"}
+                            </div>
+                            {msg.rollbackStatusUpdates &&
+                              msg.rollbackStatusUpdates.length > 0 &&
+                              !msg.undone && (
+                                <button
+                                  type="button"
+                                  disabled={executingMsgId === msg.id}
+                                  onClick={() =>
+                                    void handleUndo(
+                                      msg.id,
+                                      msg.rollbackStatusUpdates!
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#240747] ring-1 ring-[#240747]/15"
+                                >
+                                  <RotateCcw className="h-2.5 w-2.5" />
+                                  Undo
+                                </button>
+                              )}
+                            {msg.undone && (
+                              <span className="text-[10px] font-bold text-emerald-700">
+                                Reverted
+                              </span>
                             )}
                           </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                          {msg.executedResults.map((res) => (
+                            <div
+                              key={res.proposalId}
+                              className="rounded-xl bg-white/90 p-2 text-[11px]"
+                            >
+                              <div className="font-bold text-[#240747]">
+                                {res.summary}
+                              </div>
+                              {res.details.length > 0 && (
+                                <div className="mt-0.5 space-y-0.5 text-[10px] text-[#5C5266]">
+                                  {res.details.slice(0, 6).map((d, idx) => (
+                                    <div key={idx}>• {d}</div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                </motion.div>
+              );
+            })}
+
+            {planning && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="inline-flex items-center gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-xs font-semibold text-[#240747] shadow-sm ring-1 ring-[#240747]/10"
+              >
+                <span className="flex gap-1">
+                  {[0, 1, 2].map((dot) => (
+                    <motion.span
+                      key={dot}
+                      animate={{ y: [0, -4, 0] }}
+                      transition={{
+                        repeat: Infinity,
+                        duration: 0.7,
+                        delay: dot * 0.14,
+                      }}
+                      className="h-1.5 w-1.5 rounded-full bg-[#F6851B]"
+                    />
+                  ))}
+                </span>
+                Lilly is thinking...
+              </motion.div>
+            )}
+
+            <div ref={bottomRef} />
+          </div>
+
+          {/* Sleek Composer */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runPrompt();
+            }}
+            className="border-t border-[#240747]/10 bg-white/90 p-3"
+          >
+            <div className="flex items-center gap-2 rounded-2xl bg-[#FAF7F4] px-3 py-1.5 ring-1 ring-[#240747]/12 focus-within:ring-2 focus-within:ring-[#F6851B]/60">
+              <textarea
+                rows={1}
+                value={promptInput}
+                onChange={(e) => setPromptInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void runPrompt();
+                  }
+                }}
+                placeholder="Ask Lilly anything... (⌘K)"
+                className="max-h-24 flex-1 resize-none bg-transparent py-1.5 text-xs font-medium text-[#240747] placeholder:text-[#5C5266]/70 focus:outline-none"
+              />
+              <motion.button
+                type="submit"
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.94 }}
+                disabled={planning || !promptInput.trim()}
+                aria-label="Send command to Lilly"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#F6851B] to-[#FF9F43] text-[#1E1926] shadow-sm disabled:opacity-40"
+              >
+                {planning ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
                 )}
-              </div>
-            );
-          })}
-
-          {planning && (
-            <div className="flex items-center gap-2 rounded-2xl border-2 border-[#240747] bg-white px-4 py-3 text-xs font-black uppercase text-[#240747] shadow-[4px_4px_0_#240747]">
-              <Loader2 className="h-4 w-4 animate-spin text-[#F6851B]" />
-              Planning hiring actions from live pipeline data...
+              </motion.button>
             </div>
-          )}
-
-          <div ref={bottomRef} />
-        </div>
-
-        {/* Bottom Command Input */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void runPrompt();
-          }}
-          className="border-t-4 border-[#240747] bg-white p-4 space-y-2"
-        >
-          <div className="flex items-end gap-2">
-            <textarea
-              rows={2}
-              value={promptInput}
-              onChange={(e) => setPromptInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void runPrompt();
-                }
-              }}
-              placeholder="Ask anything: e.g. 'Compare top 3 AI Engineer candidates' or 'Move everyone above 80 to Technical Round and reject below 40'..."
-              className="flex-1 resize-none rounded-xl border-2 border-[#240747] bg-[#FAF7F4] p-3 text-xs font-semibold text-[#240747] focus:outline-none focus:ring-2 focus:ring-[#F6851B]"
-            />
-            <button
-              type="submit"
-              disabled={planning || !promptInput.trim()}
-              className="inline-flex h-11 items-center gap-1.5 rounded-xl border-2 border-[#240747] bg-[#F6851B] px-4 text-xs font-black uppercase text-[#1E1926] shadow-[3px_3px_0_#240747] disabled:opacity-50"
-            >
-              {planning ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
-              Run
-            </button>
-          </div>
-          <div className="flex items-center justify-between text-[10px] font-bold text-[#5C5266]">
-            <span className="inline-flex items-center gap-1">
-              <Command className="h-3 w-3" />K to toggle · Enter to send ·
-              Shift+Enter for newline
-            </span>
-            <span>All mutations require preview confirmation</span>
-          </div>
-        </form>
-      </div>
-    </div>
+          </form>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

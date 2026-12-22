@@ -402,7 +402,7 @@ function summarizeFeedbackSnippet(raw: string | null): string {
     .replace(/[#*_`>|]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return compact.slice(0, 260);
+  return compact.slice(0, 120);
 }
 
 function sanitizeArrayOfStrings(value: unknown): string[] {
@@ -486,7 +486,7 @@ export async function planHiringAgentCommand(
     requirements: (j.requirements || []).slice(0, 8),
   }));
 
-  const compactApps = apps.slice(0, 120).map((a) => ({
+  const compactApps = apps.slice(0, 80).map((a) => ({
     id: a.id,
     job_id: a.job_id,
     role: getJobTitle(a),
@@ -504,7 +504,7 @@ export async function planHiringAgentCommand(
     notes: summarizeFeedbackSnippet(a.ai_feedback),
   }));
 
-  const systemPrompt = `You are RootedAI's autonomous Senior Recruiter Copilot inside /admin-hiring.
+  const systemPrompt = `You are Lilly, RootedAI's autonomous Senior Recruiter Agent inside /admin-hiring.
 You receive natural-language commands from the hiring manager plus the live database snapshot of jobs and applications.
 You MUST respond with valid JSON ONLY (no markdown fences) matching this exact contract:
 
@@ -556,10 +556,10 @@ You MUST respond with valid JSON ONLY (no markdown fences) matching this exact c
 
 CRITICAL RULES:
 - ONLY reference real UUIDs from LIVE_JOBS and LIVE_APPLICATIONS. Never invent UUIDs.
-- Valid statuses: ${APPLICATION_STATUSES.join(", ")}.
+- Valid statuses: Applied, AI Assessed, Final Interview, Offer Sent, Hired, Rejected. (Do NOT propose Communication Round or Technical Round; candidates move directly to Final Interview.)
 - If the user asks a pure question, filter, analytics, comparison, or interview-question generation, set "proposals": [].
 - If the user asks to filter or view candidates in the dashboard table, populate "uiCommand".
-- If the user asks a multi-step command (e.g. "move top 2 to Technical Round and reject < 40"), output MULTIPLE entries in "proposals" in logical order.
+- If the user asks a multi-step command (e.g. "move top 2 to Final Interview and reject < 40"), output MULTIPLE entries in "proposals" in logical order.
 - If the user asks for analytics/pipeline summary/bottlenecks, set "includeAnalytics": true.
 - Never omit required template fields on email/reject/schedule proposals; draft polished, human-sounding RootedAI communications.
 - Current ISO date-time (UTC): ${new Date().toISOString()}`;
@@ -754,6 +754,33 @@ ${input.prompt}`;
           return;
         }
         p.jobTitle = existingJob.title;
+      }
+
+      // Normalize LLM null / empty optional fields before strict Zod validation
+      if (p.replyTo === null || p.replyTo === undefined) {
+        delete p.replyTo;
+      }
+      if (p.reason === null || p.reason === undefined) {
+        delete p.reason;
+      }
+      if (typeof p.alsoUpdateStatus === "string") {
+        const trimmedStatus = p.alsoUpdateStatus.trim();
+        if (!trimmedStatus) {
+          p.alsoUpdateStatus = null;
+        } else {
+          const matchedStatus = APPLICATION_STATUSES.find(
+            (st) => st.toLowerCase() === trimmedStatus.toLowerCase()
+          );
+          p.alsoUpdateStatus = matchedStatus ?? null;
+        }
+      }
+      if (p.actionType === "create_job" && p.job && typeof p.job === "object") {
+        const j = { ...(p.job as Record<string, unknown>) };
+        if (j.salaryRange === null) j.salaryRange = "";
+        if (j.department === null || !String(j.department || "").trim()) {
+          j.department = "Engineering";
+        }
+        p.job = j;
       }
 
       const parsed = AgentProposalSchema.safeParse(p);

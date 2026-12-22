@@ -48,10 +48,17 @@ function getSmtpCredentials(): SmtpCredentials {
     ? rawLegacyPass.replace(/\s+/g, "")
     : rawLegacyPass.trim();
 
-  const host = (
-    process.env.SMTP_HOST ||
-    (isGmail ? "smtp.gmail.com" : "smtpout.secureserver.net")
-  ).trim();
+  const configuredHost = (process.env.SMTP_HOST || "").trim();
+  const host =
+    configuredHost &&
+    !(
+      configuredHost.toLowerCase() === "smtp.titan.email" &&
+      email.toLowerCase().endsWith("@rootedai.co.in")
+    )
+      ? configuredHost
+      : isGmail
+      ? "smtp.gmail.com"
+      : "smtpout.secureserver.net";
 
   const parsedPort = Number(process.env.SMTP_PORT || "465");
   const port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 465;

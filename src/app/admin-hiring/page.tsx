@@ -361,7 +361,7 @@ export default function AdminHiringDashboardPage() {
                             className="nb-btn bg-[#F6851B] text-[#1E1926] border-2 border-[#240747] font-black shadow-[4px_4px_0_#F9EFE9] hover:translate-y-[-1px]"
                         >
                             <Bot className="w-4 h-4 mr-2" />
-                            AI Copilot (⌘K)
+                            AI Agent Lilly (⌘K)
                         </button>
                         <Link
                             href="/lead-pipeline"
@@ -562,10 +562,14 @@ export default function AdminHiringDashboardPage() {
                 <button
                     type="button"
                     onClick={() => setIsCopilotOpen(true)}
-                    className="fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-2xl border-4 border-[#240747] bg-[#F6851B] px-5 py-3 text-xs font-black uppercase tracking-wider text-[#1E1926] shadow-[6px_6px_0_#240747] transition hover:translate-y-[-2px]"
+                    className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#240747] to-[#3B126E] px-4 py-2.5 text-xs font-extrabold tracking-wide text-white shadow-[0_12px_28px_rgba(36,7,71,0.35)] ring-2 ring-[#F6851B]/60 transition hover:scale-105 hover:ring-[#F6851B]"
                 >
-                    <Bot className="h-4 w-4" />
-                    AI Copilot (⌘K)
+                    <span className="relative flex h-2.5 w-2.5">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#F6851B] opacity-75" />
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#F6851B]" />
+                    </span>
+                    <Sparkles className="h-3.5 w-3.5 text-[#FFB347]" />
+                    Ask Lilly (⌘K)
                 </button>
             )}
         </div>
