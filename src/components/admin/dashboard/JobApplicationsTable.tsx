@@ -631,10 +631,10 @@ export const JobApplicationsTable = ({
                 key={chip.id}
                 type="button"
                 onClick={() => applyScorePreset(chip.id)}
-                className={`px-2.5 py-1 rounded-lg border-2 text-[0.65rem] font-black transition-all ${
+                className={`px-2.5 py-1 rounded-lg text-[0.65rem] font-black transition-all ${
                   scorePreset === chip.id
-                    ? "bg-[#240747] text-[#F9EFE9] border-[#240747]"
-                    : "bg-white text-[#240747] border-[#240747]/25 hover:border-[#240747]"
+                    ? "ai-glossy-btn"
+                    : "ai-glossy-chip"
                 }`}
               >
                 {chip.label}
@@ -751,7 +751,7 @@ export const JobApplicationsTable = ({
                   <TableHead className="text-[#240747] font-black uppercase tracking-widest text-[0.65rem] py-6">
                     Location
                   </TableHead>
-                  <TableHead className="text-[#240747] font-black uppercase tracking-widest text-[0.65rem] py-6">
+                  <TableHead className="min-w-[160px] whitespace-nowrap text-[#240747] font-black uppercase tracking-widest text-[0.65rem] py-6">
                     Status
                   </TableHead>
                   <TableHead className="text-[#240747] font-black uppercase tracking-widest text-[0.65rem] py-6">
@@ -810,7 +810,7 @@ export const JobApplicationsTable = ({
                           );
                         })()}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="min-w-[160px] whitespace-nowrap">
                         <span className={getStatusColor(app.status)}>
                           {app.status}
                         </span>
@@ -1044,12 +1044,12 @@ export const JobApplicationsTable = ({
                 type="button"
                 disabled={isGeneratingTemplate}
                 onClick={handleAiPolishRejectionTemplate}
-                className="nb-btn bg-[#240747] text-[#F9EFE9] py-3 px-4 text-xs h-auto flex items-center justify-center gap-2 disabled:opacity-50"
+                className="ai-glossy-btn rounded-xl py-3 px-4 text-xs font-black uppercase tracking-wider disabled:opacity-50"
               >
                 {isGeneratingTemplate ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FFB347]" />
                 ) : (
-                  <Sparkles className="w-3.5 h-3.5 text-[#F6851B]" />
+                  <Sparkles className="w-3.5 h-3.5 text-[#FFB347]" />
                 )}
                 AI Polish Template
               </button>

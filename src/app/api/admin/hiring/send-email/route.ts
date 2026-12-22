@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { to, subject, body, jobTitle, replyTo } = parsed.data;
+    const { to, cc, subject, body, jobTitle, replyTo } = parsed.data;
     const html = buildBrandedHiringEmailHtml({
       subject,
       body,
@@ -41,6 +41,7 @@ export async function POST(request: NextRequest) {
 
     const result = await sendGmail({
       to,
+      cc,
       subject,
       text: body,
       html,
@@ -52,6 +53,7 @@ export async function POST(request: NextRequest) {
       success: true,
       from: result.from,
       to: result.to,
+      cc: result.cc,
       messageId: result.messageId,
       sentAt: new Date().toISOString(),
     });

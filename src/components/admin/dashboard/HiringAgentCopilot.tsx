@@ -122,6 +122,7 @@ export function HiringAgentCopilot({
       {
         subjectTemplate?: string;
         bodyTemplate?: string;
+        ccText?: string;
         reason?: string;
       }
     >
@@ -171,10 +172,46 @@ export function HiringAgentCopilot({
       content: text,
     };
 
-    const historyPayload = messages.slice(-6).map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
+    const historyPayload = messages.slice(-8).map((m) => {
+      if (m.role !== "assistant" || !m.plan) {
+        return { role: m.role, content: m.content };
+      }
+      const contextNotes: string[] = [];
+      if (m.plan.comparison?.length) {
+        contextNotes.push(
+          `Compared: ${m.plan.comparison
+            .map((c) => `${c.fullName} (id:${c.applicationId}, score:${c.aiScore ?? "N/A"})`)
+            .join("; ")}`
+        );
+      }
+      if (m.plan.proposals?.length) {
+        contextNotes.push(
+          `Proposed: ${m.plan.proposals
+            .map((p) => {
+              const cands =
+                "candidatesPreview" in p && p.candidatesPreview.length > 0
+                  ? p.candidatesPreview.map((c) => `${c.fullName}(${c.id})`).join(", ")
+                  : "";
+              const cc =
+                "cc" in p && Array.isArray(p.cc) && p.cc.length > 0
+                  ? ` CC:[${p.cc.join(", ")}]`
+                  : "";
+              return `${p.actionType}${cands ? ` [${cands}]` : ""}${cc}`;
+            })
+            .join(" | ")}`
+        );
+      }
+      if (m.executedResults?.length) {
+        contextNotes.push(
+          `Executed: ${m.executedResults.map((r) => r.summary).join("; ")}`
+        );
+      }
+      const enriched =
+        contextNotes.length > 0
+          ? `${m.content}\n[CONTEXT: ${contextNotes.join(" || ")}]`
+          : m.content;
+      return { role: m.role, content: enriched.slice(0, 5800) };
+    });
 
     setMessages((prev) => [...prev, userMsg]);
     if (!customPrompt) setPromptInput("");
@@ -278,6 +315,13 @@ export function HiringAgentCopilot({
         updated.actionType === "schedule_final_interview" ||
         updated.actionType === "assign_technical_assessment")
     ) {
+      const parsedCc =
+        edit.ccText !== undefined
+          ? edit.ccText
+              .split(/[,;]+/)
+              .map((s) => s.trim())
+              .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))
+          : undefined;
       updated = {
         ...updated,
         ...(edit.subjectTemplate !== undefined
@@ -285,6 +329,12 @@ export function HiringAgentCopilot({
           : {}),
         ...(edit.bodyTemplate !== undefined
           ? { bodyTemplate: edit.bodyTemplate }
+          : {}),
+        ...(parsedCc !== undefined &&
+        (updated.actionType === "bulk_email" ||
+          updated.actionType === "bulk_reject" ||
+          updated.actionType === "schedule_final_interview")
+          ? { cc: parsedCc }
           : {}),
         ...(updated.actionType === "bulk_reject" && edit.reason !== undefined
           ? { reason: edit.reason }
@@ -326,14 +376,25 @@ export function HiringAgentCopilot({
       });
 
       const raw = await res.text();
-      const data = JSON.parse(raw) as {
+      let data: {
         error?: string;
         results?: ExecutedActionResult[];
         rollbackStatusUpdates?: RollbackStatusEntry[];
-      };
+      } | null = null;
+      try {
+        data = JSON.parse(raw) as {
+          error?: string;
+          results?: ExecutedActionResult[];
+          rollbackStatusUpdates?: RollbackStatusEntry[];
+        };
+      } catch {
+        throw new Error(
+          `Server returned unexpected response (${res.status}).`
+        );
+      }
 
-      if (!res.ok || !data.results) {
-        throw new Error(data.error || "Execution failed.");
+      if (!res.ok || !data?.results) {
+        throw new Error(data?.error || "Execution failed.");
       }
 
       const anyFailed = data.results.some((r) => r.status === "failed");
@@ -540,7 +601,7 @@ export function HiringAgentCopilot({
                       whileHover={{ scale: 1.03, y: -1 }}
                       whileTap={{ scale: 0.97 }}
                       onClick={() => void runPrompt(cmd.prompt)}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#240747] shadow-sm ring-1 ring-[#240747]/12 transition hover:bg-[#FFF4EA] hover:ring-[#F6851B]/50"
+                      className="ai-glossy-chip rounded-full px-3 py-1.5 text-xs font-semibold"
                     >
                       <Sparkles className="h-3 w-3 text-[#F6851B]" />
                       {cmd.label}
@@ -886,6 +947,30 @@ export function HiringAgentCopilot({
                                       <Mail className="h-3 w-3 text-[#F6851B]" />
                                       Email Preview
                                     </div>
+                                    {(prop.actionType === "bulk_email" ||
+                                      prop.actionType === "bulk_reject" ||
+                                      prop.actionType ===
+                                        "schedule_final_interview") && (
+                                      <input
+                                        type="text"
+                                        aria-label="CC email addresses"
+                                        placeholder="CC emails (optional, comma-separated) e.g. founder@rootedai.co.in"
+                                        value={
+                                          editState.ccText ??
+                                          (prop.cc || []).join(", ")
+                                        }
+                                        onChange={(e) =>
+                                          setProposalEdits((prev) => ({
+                                            ...prev,
+                                            [prop.id]: {
+                                              ...prev[prop.id],
+                                              ccText: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#240747] ring-1 ring-[#240747]/12 placeholder:text-[#5C5266]/60 focus:outline-none focus:ring-[#F6851B]"
+                                      />
+                                    )}
                                     <input
                                       type="text"
                                       aria-label="Email subject template"
@@ -1011,6 +1096,24 @@ export function HiringAgentCopilot({
                                 ? "Partial"
                                 : "Done"}
                             </div>
+                            {(hasFailed || hasPartial) &&
+                              plan?.proposals &&
+                              plan.proposals.length > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={executingMsgId === msg.id}
+                                  onClick={() =>
+                                    void handleExecuteProposals(
+                                      msg.id,
+                                      plan.proposals
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#240747] ring-1 ring-[#240747]/15 hover:bg-[#FAF7F4]"
+                                >
+                                  <RotateCcw className="h-2.5 w-2.5" />
+                                  Retry
+                                </button>
+                              )}
                             {msg.rollbackStatusUpdates &&
                               msg.rollbackStatusUpdates.length > 0 &&
                               !msg.undone && (
@@ -1045,8 +1148,20 @@ export function HiringAgentCopilot({
                               </div>
                               {res.details.length > 0 && (
                                 <div className="mt-0.5 space-y-0.5 text-[10px] text-[#5C5266]">
-                                  {res.details.slice(0, 6).map((d, idx) => (
-                                    <div key={idx}>• {d}</div>
+                                  {(hasFailed || hasPartial
+                                    ? res.details
+                                    : res.details.slice(0, 6)
+                                  ).map((d, idx) => (
+                                    <div
+                                      key={idx}
+                                      className={
+                                        d.includes("FAILED")
+                                          ? "font-semibold text-red-700"
+                                          : undefined
+                                      }
+                                    >
+                                      • {d}
+                                    </div>
                                   ))}
                                 </div>
                               )}

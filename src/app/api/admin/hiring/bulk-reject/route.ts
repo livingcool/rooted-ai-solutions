@@ -25,6 +25,12 @@ const BulkRejectSchema = z.object({
   reason: z.string().trim().max(1000).optional(),
   skipAlreadyRejected: z.boolean().optional().default(true),
   replyTo: z.string().trim().email().optional().or(z.literal("")),
+  cc: z
+    .union([
+      z.array(z.string().trim().email("Invalid CC email address")).max(20),
+      z.string().trim().max(1000),
+    ])
+    .optional(),
 });
 
 interface ApplicationWithJobRow {
@@ -80,6 +86,7 @@ export async function POST(request: NextRequest) {
       reason,
       skipAlreadyRejected,
       replyTo,
+      cc,
     } = parsed.data;
 
     const supabase = getSupabaseAdmin();
@@ -140,6 +147,7 @@ export async function POST(request: NextRequest) {
       try {
         await sendGmail({
           to: app.email,
+          cc,
           subject,
           text: textBody,
           html: htmlBody,

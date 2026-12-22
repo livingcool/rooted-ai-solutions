@@ -100,12 +100,12 @@ export const JobPostingDialog = ({
                                 type="button"
                                 onClick={handleEnhanceDescription}
                                 disabled={enhancing}
-                                className="nb-btn nb-btn-ghost py-1 px-3 text-[0.6rem] h-auto flex items-center gap-2 border-[#F6851B]/20 text-[#F6851B]"
+                                className="ai-glossy-btn rounded-xl py-1.5 px-3 text-[0.65rem] font-extrabold uppercase tracking-wider disabled:opacity-60"
                             >
                                 {enhancing ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                    <Loader2 className="w-3 h-3 animate-spin text-[#FFB347]" />
                                 ) : (
-                                    <Sparkles className="w-3 h-3" />
+                                    <Sparkles className="w-3 h-3 text-[#FFB347]" />
                                 )}
                                 AI Enhance
                             </button>

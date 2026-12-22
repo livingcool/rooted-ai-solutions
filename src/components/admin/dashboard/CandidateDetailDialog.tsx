@@ -273,7 +273,7 @@ export const CandidateDetailDialog = ({
                                         })()}
                                     </div>
                                     <div className="flex flex-col items-start gap-3 mt-4">
-                                        <span className={`nb-tag-orange text-sm px-4 py-1`}>
+                                        <span className={selectedApp.status === 'AI Assessed' ? "ai-glossy-badge text-xs px-4 py-1.5" : "nb-tag-orange text-sm px-4 py-1"}>
                                             {selectedApp.status}
                                         </span>
                                     </div>
@@ -473,10 +473,9 @@ export const CandidateDetailDialog = ({
                                                     <LillyLogo size={20} variant="bare" />
                                                     AI Resume Analysis
                                                 </h4>
-                                                <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    className="h-7 text-xs border border-[#240747]/20 text-[#240747] hover:bg-[#FAF7F4] bg-white/80 backdrop-blur-sm font-bold"
+                                                <button
+                                                    type="button"
+                                                    className="ai-glossy-btn h-8 px-3 rounded-lg text-xs font-bold disabled:opacity-60"
                                                     disabled={loading}
                                                     onClick={async () => {
                                                         if (!confirm("Re-run the entire AI analysis process for this candidate?")) return;
@@ -496,8 +495,8 @@ export const CandidateDetailDialog = ({
                                                         }
                                                     }}
                                                 >
-                                                    {loading ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCcw className="w-3 h-3 mr-1" />} Re-run Analysis
-                                                </Button>
+                                                    {loading ? <Loader2 className="w-3 h-3 animate-spin text-[#FFB347]" /> : <RefreshCcw className="w-3 h-3 text-[#FFB347]" />} Re-run AI Analysis
+                                                </button>
                                             </div>
                                             {selectedApp.ai_score && (
                                                 <div className="flex items-center gap-2 mb-2">
@@ -562,10 +561,9 @@ export const CandidateDetailDialog = ({
                                                         Interview Session
                                                     </CardTitle>
                                                     <div className="flex gap-2 items-center">
-                                                        <Button
-                                                            size="sm"
-                                                            variant="outline"
-                                                            className="text-[#240747] hover:bg-[#FAF7F4] border border-[#240747]/20 bg-white/80 backdrop-blur-sm font-bold text-xs h-7"
+                                                        <button
+                                                            type="button"
+                                                            className="ai-glossy-btn h-8 px-3 rounded-lg font-bold text-xs disabled:opacity-60"
                                                             disabled={loading}
                                                             onClick={async (e) => {
                                                                 e.stopPropagation();
@@ -586,8 +584,8 @@ export const CandidateDetailDialog = ({
                                                                 }
                                                             }}
                                                         >
-                                                            {loading ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <LillyLogo size={14} variant="bare" className="mr-1" />} Retry AI
-                                                        </Button>
+                                                            {loading ? <Loader2 className="w-3 h-3 animate-spin text-[#FFB347]" /> : <LillyLogo size={14} variant="bare" />} Retry AI
+                                                        </button>
                                                         <Badge variant="outline" className={`${getStatusColor(interview.status)}`}>{interview.status}</Badge>
                                                     </div>
                                                 </CardHeader>
@@ -731,15 +729,15 @@ export const CandidateDetailDialog = ({
                             />
                         </div>
 
-                        <Button
+                        <button
                             type="button"
-                            className="w-full border border-white/25 bg-gradient-to-r from-[#240747] to-[#3A146C] hover:brightness-110 text-white font-bold shadow-[0_10px_24px_-8px_rgba(36,7,71,0.4)] ring-1 ring-[#F6851B]/45 backdrop-blur-md"
+                            className="ai-glossy-btn w-full py-2.5 px-4 rounded-xl text-sm font-bold disabled:opacity-60"
                             onClick={handleGenerateRejection}
                             disabled={generatingRejection}
                         >
-                            {generatingRejection ? <Loader2 className="w-4 h-4 animate-spin mr-2 text-[#FFB347]" /> : <LillyLogo size={18} variant="bare" className="mr-2" />}
+                            {generatingRejection ? <Loader2 className="w-4 h-4 animate-spin text-[#FFB347]" /> : <LillyLogo size={18} variant="bare" />}
                             Generate Rejection Email with AI
-                        </Button>
+                        </button>
 
                         {rejectionEmail.body && (
                             <div className="space-y-2 bg-white/80 backdrop-blur-md p-4 rounded-xl border border-[#240747]/15 shadow-sm">

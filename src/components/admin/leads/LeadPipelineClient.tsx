@@ -947,12 +947,12 @@ export default function LeadPipelineClient() {
                 type="button"
                 onClick={() => void handleSync(false)}
                 disabled={syncing || sendingDigest}
-                className="inline-flex items-center gap-2 rounded-xl border border-[#F9EFE9]/30 bg-[#F9EFE9]/12 backdrop-blur-md px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#F9EFE9] transition hover:bg-[#F9EFE9]/20 disabled:opacity-60"
+                className="ai-glossy-btn rounded-xl px-4 py-2.5 text-xs font-bold uppercase tracking-wider disabled:opacity-60"
               >
                 {syncing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin text-[#FFB347]" />
                 ) : (
-                  <RefreshCw className="h-4 w-4" />
+                  <RefreshCw className="h-4 w-4 text-[#FFB347]" />
                 )}
                 Sync &amp; Analyze
               </button>
@@ -1613,7 +1613,7 @@ export default function LeadPipelineClient() {
                           disabled={
                             rewritingDraft || savingDraft || sendingEmail
                           }
-                          className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-gradient-to-r from-[#240747] to-[#3A146C] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[0_10px_24px_-8px_rgba(36,7,71,0.45)] ring-1 ring-[#F6851B]/45 backdrop-blur-md transition hover:brightness-110 disabled:opacity-60"
+                          className="ai-glossy-btn rounded-xl px-4 py-2.5 text-xs font-black uppercase tracking-wider disabled:opacity-60"
                         >
                           {rewritingDraft ? (
                             <Loader2 className="h-4 w-4 animate-spin text-[#FFB347]" />

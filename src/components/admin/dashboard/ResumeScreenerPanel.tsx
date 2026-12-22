@@ -1410,7 +1410,7 @@ export const ResumeScreenerPanel = ({
                   type="button"
                   onClick={() => handleAnalyzeBatch("queued")}
                   disabled={isBatchRunning || stats.queued === 0 || !selectedJobId}
-                  className="w-full md:w-auto px-7 py-3 rounded-2xl bg-gradient-to-r from-[#240747] to-[#3A146C] text-white font-bold text-xs uppercase tracking-wider shadow-[0_10px_28px_-8px_rgba(36,7,71,0.45)] ring-1 ring-[#F6851B]/40 flex items-center justify-center gap-2 transition hover:-translate-y-0.5 disabled:opacity-50"
+                  className="ai-glossy-btn w-full md:w-auto px-7 py-3 rounded-2xl font-bold text-xs uppercase tracking-wider disabled:opacity-50"
                 >
                   {isBatchRunning ? (
                     <>
@@ -2152,7 +2152,7 @@ export const ResumeScreenerPanel = ({
                           type="button"
                           disabled={isDraftingEmail}
                           onClick={() => handleRegenerateDraft(preset.intent)}
-                          className="px-2.5 py-1 rounded-lg bg-white/90 border border-[#240747]/15 text-[0.65rem] font-bold text-[#240747] hover:bg-[#FFF0E0] hover:border-[#F6851B]/50 transition-colors disabled:opacity-50"
+                          className="ai-glossy-chip px-2.5 py-1 rounded-lg text-[0.65rem] font-bold disabled:opacity-50"
                         >
                           {preset.label}
                         </button>
@@ -2175,7 +2175,7 @@ export const ResumeScreenerPanel = ({
                             customDraftPrompt.trim()
                           )
                         }
-                        className="px-3 py-1.5 rounded-lg bg-[#240747] text-[#F9EFE9] text-[0.65rem] font-black uppercase tracking-wider flex items-center gap-1.5 disabled:opacity-40"
+                        className="ai-glossy-btn px-3 py-1.5 rounded-lg text-[0.65rem] font-black uppercase tracking-wider disabled:opacity-40"
                       >
                         {isDraftingEmail ? (
                           <Loader2 className="w-3 h-3 animate-spin text-[#FFB347]" />

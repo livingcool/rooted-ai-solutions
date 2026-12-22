@@ -3,6 +3,7 @@ import tls from "node:tls";
 
 export interface SendGmailOptions {
   to: string;
+  cc?: string | string[];
   subject: string;
   text: string;
   html?: string;
@@ -14,7 +15,32 @@ export interface SendGmailResult {
   success: boolean;
   from: string;
   to: string;
+  cc?: string[];
   messageId: string;
+}
+
+const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function normalizeEmailRecipients(
+  input?: string | string[] | null,
+  excludeEmail?: string
+): string[] {
+  if (!input) return [];
+  const rawList = Array.isArray(input) ? input : input.split(/[,;]+/);
+  const excludeLower = excludeEmail?.trim().toLowerCase();
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  for (const raw of rawList) {
+    const cleaned = String(raw || "").trim().replace(/^<|>$/g, "");
+    if (!cleaned || !BASIC_EMAIL_REGEX.test(cleaned)) continue;
+    const lower = cleaned.toLowerCase();
+    if (excludeLower && lower === excludeLower) continue;
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(cleaned);
+  }
+  return out;
 }
 
 export const DEFAULT_SENDER_EMAIL = "info@rootedai.co.in";
@@ -72,6 +98,19 @@ function getSmtpCredentials(): SmtpCredentials {
   return { email, password, host, port };
 }
 
+function getGmailFallbackCredentials(primaryEmail: string): SmtpCredentials | null {
+  const gmailEmail = (process.env.GMAIL_EMAIL || "").trim();
+  const gmailPass = (process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
+  if (!gmailEmail || !gmailPass) return null;
+  if (gmailEmail.toLowerCase() === primaryEmail.toLowerCase()) return null;
+  return {
+    email: gmailEmail,
+    password: gmailPass,
+    host: "smtp.gmail.com",
+    port: 465,
+  };
+}
+
 function encodeMimeHeader(value: string): string {
   if (/^[\x20-\x7E]*$/.test(value)) {
     return value;
@@ -88,7 +127,10 @@ function buildMimeMessage(
   fromEmail: string,
   fromName: string,
   options: SendGmailOptions,
-  messageId: string
+  messageId: string,
+  toEmail: string,
+  ccList: string[],
+  replyToEmail: string
 ): string {
   const boundary = `----=_RootedAI_${Date.now()}_${Math.random()
     .toString(36)
@@ -96,9 +138,12 @@ function buildMimeMessage(
 
   const headers = [
     `From: ${encodeMimeHeader(fromName)} <${fromEmail}>`,
-    `To: <${options.to}>`,
+    `To: <${toEmail}>`,
+    ...(ccList.length > 0
+      ? [`Cc: ${ccList.map((addr) => `<${addr}>`).join(", ")}`]
+      : []),
     `Subject: ${encodeMimeHeader(options.subject)}`,
-    `Reply-To: <${options.replyTo || fromEmail}>`,
+    `Reply-To: <${replyToEmail}>`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: ${messageId}`,
     `MIME-Version: 1.0`,
@@ -128,19 +173,19 @@ function buildMimeMessage(
   return `${headers.join("\r\n")}\r\n\r\n${parts.join("\r\n")}`;
 }
 
-/**
- * Sends an email via GoDaddy / Titan / SMTP (smtpout.secureserver.net:465 over TLS by default,
- * or configurable SMTP_HOST/SMTP_PORT / Gmail fallback) using info@rootedai.co.in.
- */
-export async function sendGmail(
-  options: SendGmailOptions
+async function sendViaSmtp(
+  creds: SmtpCredentials,
+  options: SendGmailOptions,
+  defaultReplyTo?: string
 ): Promise<SendGmailResult> {
-  const {
-    email: fromEmail,
-    password: smtpPassword,
-    host: smtpHost,
-    port: smtpPort,
-  } = getSmtpCredentials();
+  const { email: fromEmail, password: smtpPassword, host: smtpHost, port: smtpPort } = creds;
+  const toEmail = options.to.trim();
+  if (!toEmail || !toEmail.includes("@")) {
+    throw new Error(`Invalid recipient email address: "${options.to}"`);
+  }
+  const ccList = normalizeEmailRecipients(options.cc, toEmail);
+  const allRecipients = [toEmail, ...ccList];
+  const replyToEmail = (options.replyTo || defaultReplyTo || fromEmail).trim();
   const fromName = options.fromName || "RootedAI Solutions";
   const fromDomain = fromEmail.includes("@")
     ? fromEmail.split("@")[1]
@@ -148,35 +193,44 @@ export async function sendGmail(
   const messageId = `<${Date.now()}.${Math.random()
     .toString(36)
     .slice(2, 10)}@${fromDomain}>`;
-  const mimePayload = buildMimeMessage(fromEmail, fromName, options, messageId);
+  const mimePayload = buildMimeMessage(
+    fromEmail,
+    fromName,
+    options,
+    messageId,
+    toEmail,
+    ccList,
+    replyToEmail
+  );
 
   return new Promise<SendGmailResult>((resolve, reject) => {
     let settled = false;
     let buffer = "";
     let step = 0;
+    let rcptIndex = 0;
 
     const useImplicitTls = smtpPort === 465;
+    const rawTcpSock = net.connect({
+      host: smtpHost,
+      port: smtpPort,
+      family: 4,
+    });
     let activeSock: net.Socket | tls.TLSSocket = useImplicitTls
       ? tls.connect({
-          socket: net.connect({
-            host: smtpHost,
-            port: smtpPort,
-            autoSelectFamily: true,
-          }),
+          socket: rawTcpSock,
           servername: smtpHost,
         })
-      : net.connect({
-          host: smtpHost,
-          port: smtpPort,
-          autoSelectFamily: true,
-        });
+      : rawTcpSock;
 
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
-      activeSock.destroy();
+      if (!rawTcpSock.destroyed) rawTcpSock.destroy();
+      if (!activeSock.destroyed) activeSock.destroy();
       reject(err);
     };
+
+    rawTcpSock.on("error", (err) => fail(err));
 
     const sendLine = (line: string) => {
       if (!activeSock.destroyed && activeSock.writable) {
@@ -186,7 +240,7 @@ export async function sendGmail(
 
     const attachListeners = (sock: net.Socket | tls.TLSSocket) => {
       sock.setTimeout(25000);
-      sock.on("timeout", () => fail(new Error("SMTP connection timed out.")));
+      sock.on("timeout", () => fail(new Error(`SMTP connection timed out (${smtpHost}:${smtpPort}).`)));
       sock.on("error", (err) => fail(err));
 
       sock.on("data", (chunk: Buffer) => {
@@ -235,10 +289,16 @@ export async function sendGmail(
           sendLine(`MAIL FROM:<${fromEmail}>`);
         } else if (step === 5 && code === "250") {
           step = 6;
-          sendLine(`RCPT TO:<${options.to}>`);
-        } else if (step === 6 && code === "250") {
-          step = 7;
-          sendLine("DATA");
+          rcptIndex = 0;
+          sendLine(`RCPT TO:<${allRecipients[rcptIndex]}>`);
+        } else if (step === 6 && (code === "250" || code === "251")) {
+          rcptIndex += 1;
+          if (rcptIndex < allRecipients.length) {
+            sendLine(`RCPT TO:<${allRecipients[rcptIndex]}>`);
+          } else {
+            step = 7;
+            sendLine("DATA");
+          }
         } else if (step === 7 && code === "354") {
           step = 8;
           if (!activeSock.destroyed && activeSock.writable) {
@@ -252,17 +312,50 @@ export async function sendGmail(
           resolve({
             success: true,
             from: fromEmail,
-            to: options.to,
+            to: toEmail,
+            cc: ccList.length > 0 ? ccList : undefined,
             messageId,
           });
         } else if (step === 9) {
           // Ignore post-QUIT close banner
         } else {
-          fail(new Error(`SMTP error at step ${step}: ${lastLine}`));
+          fail(new Error(`SMTP error at step ${step} (${smtpHost}:${smtpPort}): ${lastLine}`));
         }
       });
     };
 
     attachListeners(activeSock);
   });
+}
+
+/**
+ * Sends an email via GoDaddy / Titan / SMTP (smtpout.secureserver.net:465 over IPv4 TLS by default,
+ * or configurable SMTP_HOST/SMTP_PORT), automatically falling back to Gmail SMTP if configured and primary fails.
+ */
+export async function sendGmail(
+  options: SendGmailOptions
+): Promise<SendGmailResult> {
+  const primary = getSmtpCredentials();
+  try {
+    return await sendViaSmtp(primary, options);
+  } catch (primaryErr) {
+    const primaryMsg =
+      primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+    const fallback = getGmailFallbackCredentials(primary.email);
+    if (!fallback) {
+      throw primaryErr;
+    }
+    console.warn(
+      `Primary SMTP (${primary.host}:${primary.port} as ${primary.email}) failed: ${primaryMsg}. Falling back to Gmail SMTP (${fallback.email}).`
+    );
+    try {
+      return await sendViaSmtp(fallback, options, primary.email);
+    } catch (fallbackErr) {
+      const fallbackMsg =
+        fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+      throw new Error(
+        `Primary SMTP failed (${primaryMsg}); Gmail fallback failed (${fallbackMsg})`
+      );
+    }
+  }
 }

@@ -126,6 +126,12 @@ export type ResumeInsight = z.infer<typeof ResumeInsightSchema>;
 
 export const SendCandidateEmailSchema = z.object({
   to: z.string().trim().email("Please enter a valid recipient email address"),
+  cc: z
+    .union([
+      z.array(z.string().trim().email("Invalid CC email address")).max(20),
+      z.string().trim().max(1000),
+    ])
+    .optional(),
   subject: z.string().trim().min(1, "Subject is required").max(300),
   body: z.string().trim().min(5, "Email body is required").max(15000),
   candidateName: z.string().trim().max(150).optional(),
@@ -539,10 +545,16 @@ export class GroqRateLimitError extends Error {
 }
 
 export const GROQ_SCREENING_MODELS = [
-  "openai/gpt-oss-120b",
   "llama-3.3-70b-versatile",
+  "openai/gpt-oss-120b",
   "openai/gpt-oss-20b",
   "llama-3.1-8b-instant",
+] as const;
+
+export const GROQ_AGENT_MODELS = [
+  "llama-3.3-70b-versatile",
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
 ] as const;
 
 function parseRetrySeconds(rawError: string, retryHeader: string | null): number {
@@ -597,10 +609,11 @@ async function callSingleGroqModel(params: {
   userPrompt: string;
   maxTokens: number;
   functionName: string;
+  reasoningEffort?: "low" | "medium" | "high";
 }): Promise<Record<string, unknown>> {
   const estimatedTokens =
     Math.ceil((params.systemPrompt.length + params.userPrompt.length) / 4) +
-    Math.min(params.maxTokens, 1000);
+    Math.min(params.maxTokens, 800);
   const slot = await reserveServerGroqSlot(params.model, estimatedTokens);
   if (!slot.allowed) {
     if (slot.blockedReason === "rpd_exhausted") {
@@ -627,7 +640,7 @@ async function callSingleGroqModel(params: {
   };
 
   if (params.model.startsWith("openai/gpt-oss")) {
-    payload.reasoning_effort = "low";
+    payload.reasoning_effort = params.reasoningEffort || "medium";
     payload.include_reasoning = false;
   }
 
@@ -708,6 +721,7 @@ export async function callGroqJson(params: {
   maxTokens: number;
   functionName: string;
   fallbackModels?: readonly string[];
+  reasoningEffort?: "low" | "medium" | "high";
 }): Promise<Record<string, unknown>> {
   const groqKey = process.env.GROQ_API_KEY;
   if (!groqKey) {
@@ -729,6 +743,7 @@ export async function callGroqJson(params: {
         userPrompt: params.userPrompt,
         maxTokens: params.maxTokens,
         functionName: params.functionName,
+        reasoningEffort: params.reasoningEffort,
       });
     } catch (err) {
       if (err instanceof GroqRateLimitError) {

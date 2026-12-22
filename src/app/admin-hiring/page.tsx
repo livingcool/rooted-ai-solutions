@@ -359,7 +359,7 @@ export default function AdminHiringDashboardPage() {
                     <div className="flex flex-wrap gap-4">
                         <button
                             onClick={() => setIsCopilotOpen(true)}
-                            className="inline-flex items-center gap-2 rounded-2xl border border-white/25 bg-gradient-to-r from-[#240747]/80 via-[#381068]/75 to-[#F6851B]/30 px-4 py-2.5 text-sm font-bold text-[#F9EFE9] shadow-[0_10px_28px_-6px_rgba(246,133,27,0.45)] backdrop-blur-xl ring-1 ring-[#F6851B]/45 transition hover:-translate-y-0.5 hover:ring-[#FFB347]"
+                            className="ai-glossy-btn rounded-2xl px-4 py-2.5 text-sm font-bold"
                         >
                             <LillyLogo size={20} variant="bare" />
                             AI Agent Lilly (⌘K)
@@ -374,9 +374,9 @@ export default function AdminHiringDashboardPage() {
                         <button 
                             onClick={handleGenerateReport} 
                             disabled={isGeneratingReport}
-                            className="nb-btn nb-btn-ghost"
+                            className="ai-glossy-btn rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-60"
                         >
-                            {isGeneratingReport ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileText className="w-4 h-4 mr-2" />}
+                            {isGeneratingReport ? <Loader2 className="w-4 h-4 animate-spin text-[#FFB347]" /> : <FileText className="w-4 h-4 text-[#FFB347]" />}
                             AI Mission Report
                         </button>
                         <button 
@@ -424,7 +424,7 @@ export default function AdminHiringDashboardPage() {
                         </TabsTrigger>
                         <TabsTrigger 
                             value="usage" 
-                            className="data-[state=active]:bg-[#240747] data-[state=active]:text-[#F9EFE9] border-t-4 border-x-4 border-transparent data-[state=active]:border-[#240747] rounded-t-2xl px-8 py-4 font-black uppercase tracking-widest text-[0.7rem] transition-all"
+                            className="ai-glossy-tab border-t-4 border-x-4 border-transparent rounded-t-2xl px-8 py-4 font-black uppercase tracking-widest text-[0.7rem] transition-all"
                         >
                             <Sparkles className="w-4 h-4 mr-2" />
                             Intelligence
@@ -568,7 +568,7 @@ export default function AdminHiringDashboardPage() {
                 <button
                     type="button"
                     onClick={() => setIsCopilotOpen(true)}
-                    className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2.5 rounded-full border border-white/20 bg-gradient-to-r from-[#240747]/88 to-[#3B126E]/88 px-4 py-2 text-xs font-extrabold tracking-wide text-white shadow-[0_14px_34px_rgba(36,7,71,0.38)] backdrop-blur-xl ring-1 ring-[#F6851B]/55 transition hover:scale-105 hover:ring-[#FFB347]"
+                    className="ai-glossy-btn fixed bottom-5 right-5 z-40 rounded-full px-4 py-2.5 text-xs font-extrabold tracking-wide shadow-[0_16px_36px_rgba(23,3,48,0.55)]"
                 >
                     <LillyLogo size={24} variant="bare" />
                     <span>Ask Lilly (⌘K)</span>

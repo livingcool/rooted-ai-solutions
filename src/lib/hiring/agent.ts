@@ -1,10 +1,10 @@
 import crypto from "node:crypto";
 import { z } from "zod";
-import { sendGmail } from "@/lib/email/gmail";
+import { normalizeEmailRecipients, sendGmail } from "@/lib/email/gmail";
 import {
   buildBrandedHiringEmailHtml,
   callGroqJson,
-  GROQ_SCREENING_MODELS,
+  GROQ_AGENT_MODELS,
 } from "@/lib/hiring/resume-analyzer";
 import { getSupabaseAdmin } from "@/lib/leads/pipeline";
 import { extractCandidateLocation } from "@/types/hiring";
@@ -41,10 +41,10 @@ export const AgentPlanRequestSchema = z.object({
     .array(
       z.object({
         role: z.enum(["user", "assistant"]),
-        content: z.string().max(4000),
+        content: z.string().max(6000),
       })
     )
-    .max(12)
+    .max(16)
     .optional()
     .default([]),
   activeJobId: z.string().uuid().optional().or(z.literal("")),
@@ -86,6 +86,7 @@ export const AgentProposalSchema = z.discriminatedUnion("actionType", [
     bodyTemplate: z.string().trim().min(10).max(15000),
     alsoUpdateStatus: z.enum(APPLICATION_STATUSES).nullable().optional(),
     replyTo: z.string().trim().email().optional().or(z.literal("")),
+    cc: z.array(z.string().trim().email()).max(20).optional().default([]),
     candidatesPreview: z.array(CandidatePreviewSchema).default([]),
   }),
   z.object({
@@ -100,6 +101,7 @@ export const AgentProposalSchema = z.discriminatedUnion("actionType", [
     reason: z.string().trim().max(1000).optional(),
     skipAlreadyRejected: z.boolean().default(true),
     replyTo: z.string().trim().email().optional().or(z.literal("")),
+    cc: z.array(z.string().trim().email()).max(20).optional().default([]),
     candidatesPreview: z.array(CandidatePreviewSchema).default([]),
   }),
   z.object({
@@ -112,6 +114,7 @@ export const AgentProposalSchema = z.discriminatedUnion("actionType", [
     scheduledAtIso: z.string().min(1),
     subjectTemplate: z.string().trim().min(1).max(300),
     bodyTemplate: z.string().trim().min(10).max(15000),
+    cc: z.array(z.string().trim().email()).max(20).optional().default([]),
     candidatesPreview: z.array(CandidatePreviewSchema).default([]),
   }),
   z.object({
@@ -287,7 +290,10 @@ interface RawApplicationRow {
   technical_assessments?: Array<{ status?: string; ai_score?: number | null }>;
   final_interviews?: Array<{
     status?: string;
+    ai_confidence_score?: number | null;
+    ai_role_fit_score?: number | null;
     ai_recommendation?: string | null;
+    ai_feedback?: string | null;
     scheduled_at?: string | null;
   }>;
 }
@@ -396,13 +402,188 @@ function buildAnalyticsSnapshot(
   };
 }
 
-function summarizeFeedbackSnippet(raw: string | null): string {
+function summarizeFeedbackSnippet(raw: string | null, maxLen = 700): string {
   if (!raw) return "";
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed && typeof parsed === "object") {
+      const parts: string[] = [];
+      if (parsed.executiveSummary) parts.push(`Summary: ${String(parsed.executiveSummary)}`);
+      if (parsed.recommendation) parts.push(`Rec: ${String(parsed.recommendation)}`);
+      if (Array.isArray(parsed.reasonsToSelect) && parsed.reasonsToSelect.length > 0) {
+        parts.push(
+          `Strengths: ${parsed.reasonsToSelect
+            .slice(0, 3)
+            .map((r: unknown) => {
+              if (typeof r === "string") return r;
+              const obj = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+              return `${String(obj.point || "")}${obj.proof ? ` (${String(obj.proof)})` : ""}`;
+            })
+            .join("; ")}`
+        );
+      }
+      if (Array.isArray(parsed.reasonsToReject) && parsed.reasonsToReject.length > 0) {
+        parts.push(
+          `Risks: ${parsed.reasonsToReject
+            .slice(0, 3)
+            .map((r: unknown) => {
+              if (typeof r === "string") return r;
+              const obj = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+              return `${String(obj.point || "")}${obj.severity ? ` [${String(obj.severity)}]` : ""}`;
+            })
+            .join("; ")}`
+        );
+      }
+      if (Array.isArray(parsed.reasoning_summary) && parsed.reasoning_summary.length > 0) {
+        parts.push(`Notes: ${parsed.reasoning_summary.slice(0, 4).join("; ")}`);
+      }
+      const joined = parts.join(" | ").replace(/\s+/g, " ").trim();
+      if (joined) return joined.slice(0, maxLen);
+    }
+  } catch {
+    // Plain markdown or text feedback
+  }
   const compact = raw
     .replace(/[#*_`>|]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return compact.slice(0, 120);
+  return compact.slice(0, maxLen);
+}
+
+function appsCountBy(apps: RawApplicationRow[], pred: (a: RawApplicationRow) => boolean): number {
+  let count = 0;
+  for (const a of apps) if (pred(a)) count += 1;
+  return count;
+}
+
+function buildSmartCandidateContext(params: {
+  apps: RawApplicationRow[];
+  jobs: RawJobRow[];
+  prompt: string;
+  history: Array<{ role?: "user" | "assistant"; content?: string }>;
+  activeJobId?: string;
+}) {
+  const combinedText = `${params.prompt}\n${params.history.map((h) => h.content || "").join("\n")}`.toLowerCase();
+
+  const mentionedJobIds = new Set<string>();
+  if (params.activeJobId) mentionedJobIds.add(params.activeJobId);
+  for (const job of params.jobs) {
+    const titleWords = job.title.toLowerCase().split(/\s+/).filter((w) => w.length >= 4);
+    if (
+      combinedText.includes(job.id.toLowerCase()) ||
+      combinedText.includes(job.title.toLowerCase()) ||
+      (titleWords.length > 0 && titleWords.filter((w) => combinedText.includes(w)).length >= 2)
+    ) {
+      mentionedJobIds.add(job.id);
+    }
+  }
+
+  const scoredApps = params.apps
+    .filter((a) => typeof a.ai_score === "number")
+    .slice()
+    .sort((a, b) => (b.ai_score ?? 0) - (a.ai_score ?? 0));
+  const topIds = new Set(scoredApps.slice(0, 8).map((a) => a.id));
+  const lowUnrejectedIds = new Set(
+    scoredApps
+      .filter((a) => a.status !== "Rejected" && (a.ai_score ?? 0) < 55)
+      .slice(-10)
+      .map((a) => a.id)
+  );
+
+  const ranked = params.apps.map((app) => {
+    let relevance = 0;
+    const lowerName = (app.full_name || "").toLowerCase();
+    const lowerEmail = (app.email || "").toLowerCase();
+    const loc = extractCandidateLocation(app);
+
+    if (combinedText.includes(app.id.toLowerCase())) relevance += 120;
+    if (lowerEmail && combinedText.includes(lowerEmail)) relevance += 120;
+    if (lowerName && combinedText.includes(lowerName)) {
+      relevance += 110;
+    } else {
+      const nameParts = lowerName.split(/\s+/).filter((p) => p.length >= 3);
+      if (nameParts.some((part) => new RegExp(`\\b${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(combinedText))) {
+        relevance += 85;
+      }
+    }
+
+    if (mentionedJobIds.has(app.job_id)) relevance += 40;
+    if (loc && combinedText.includes(loc.toLowerCase())) relevance += 35;
+    if (combinedText.includes(app.status.toLowerCase())) relevance += 30;
+    if (app.status === "Final Interview" || app.status === "Offer Sent" || app.status === "Hired") relevance += 25;
+    else if (app.status === "AI Assessed" || app.status === "Applied") relevance += 18;
+    if (topIds.has(app.id)) relevance += 22;
+    if (lowUnrejectedIds.has(app.id)) relevance += 18;
+    if ((app.final_interviews?.length ?? 0) > 0) relevance += 15;
+
+    return { app, relevance, loc };
+  });
+
+  ranked.sort((a, b) => {
+    if (b.relevance !== a.relevance) return b.relevance - a.relevance;
+    return (b.app.ai_score ?? -1) - (a.app.ai_score ?? -1);
+  });
+
+  const focusRows = ranked.slice(0, 14);
+  const rosterRows = ranked.slice(0, 65);
+
+  const focusDossiers = focusRows.map(({ app, loc }) => {
+    const latestFinal = (app.final_interviews || [])[0];
+    return {
+      id: app.id,
+      name: app.full_name,
+      email: app.email,
+      phone: app.phone || null,
+      role: getJobTitle(app),
+      location: loc,
+      status: app.status,
+      score: app.ai_score,
+      appliedAt: app.created_at.slice(0, 10),
+      evaluation: summarizeFeedbackSnippet(app.ai_feedback, 750),
+      coverNote: app.cover_letter ? app.cover_letter.replace(/\s+/g, " ").trim().slice(0, 180) : null,
+      finalInterview: latestFinal
+        ? {
+            status: latestFinal.status || null,
+            scheduledAt: latestFinal.scheduled_at || null,
+            confidencePct:
+              typeof latestFinal.ai_confidence_score === "number"
+                ? Math.round(latestFinal.ai_confidence_score * 100)
+                : null,
+            roleFitOutOf10: latestFinal.ai_role_fit_score ?? null,
+            recommendation: latestFinal.ai_recommendation || null,
+            feedback: summarizeFeedbackSnippet(latestFinal.ai_feedback || null, 350),
+          }
+        : null,
+    };
+  });
+
+  const compactRoster = rosterRows.map(({ app, loc }) => {
+    const latestFinal = (app.final_interviews || [])[0];
+    return {
+      id: app.id,
+      job_id: app.job_id,
+      role: getJobTitle(app),
+      name: app.full_name,
+      email: app.email,
+      loc,
+      status: app.status,
+      score: app.ai_score,
+      date: app.created_at.slice(0, 10),
+      finalStatus: latestFinal?.status || null,
+      finalFit: latestFinal?.ai_role_fit_score ?? null,
+    };
+  });
+
+  const scoreBuckets = {
+    gte80: appsCountBy(params.apps, (a) => typeof a.ai_score === "number" && a.ai_score >= 80),
+    from70to79: appsCountBy(params.apps, (a) => typeof a.ai_score === "number" && a.ai_score >= 70 && a.ai_score < 80),
+    from50to69: appsCountBy(params.apps, (a) => typeof a.ai_score === "number" && a.ai_score >= 50 && a.ai_score < 70),
+    from40to49: appsCountBy(params.apps, (a) => typeof a.ai_score === "number" && a.ai_score >= 40 && a.ai_score < 50),
+    lt40: appsCountBy(params.apps, (a) => typeof a.ai_score === "number" && a.ai_score < 40),
+    noScore: appsCountBy(params.apps, (a) => typeof a.ai_score !== "number"),
+  };
+
+  return { focusDossiers, compactRoster, scoreBuckets };
 }
 
 function sanitizeArrayOfStrings(value: unknown): string[] {
@@ -448,10 +629,10 @@ export async function planHiringAgentCommand(
     supabase
       .from("applications")
       .select(
-        "id, job_id, full_name, email, phone, cover_letter, status, ai_score, ai_feedback, created_at, jobs(id, title), interviews(ai_score), technical_assessments(status, ai_score), final_interviews(status, ai_recommendation, scheduled_at)"
+        "id, job_id, full_name, email, phone, cover_letter, status, ai_score, ai_feedback, created_at, jobs(id, title), final_interviews(status, ai_confidence_score, ai_role_fit_score, ai_recommendation, ai_feedback, scheduled_at)"
       )
       .order("created_at", { ascending: false })
-      .limit(180),
+      .limit(300),
   ]);
 
   if (jobsRes.error) {
@@ -486,31 +667,22 @@ export async function planHiringAgentCommand(
     requirements: (j.requirements || []).slice(0, 8),
   }));
 
-  const compactApps = apps.slice(0, 80).map((a) => ({
-    id: a.id,
-    job_id: a.job_id,
-    role: getJobTitle(a),
-    name: a.full_name,
-    email: a.email,
-    location: extractCandidateLocation(a),
-    status: a.status,
-    score: a.ai_score,
-    created_at: a.created_at.slice(0, 10),
-    commScores: (a.interviews || [])
-      .map((i) => i.ai_score)
-      .filter((s) => typeof s === "number"),
-    techStatus: (a.technical_assessments || [])[0]?.status || null,
-    finalStatus: (a.final_interviews || [])[0]?.status || null,
-    notes: summarizeFeedbackSnippet(a.ai_feedback),
-  }));
+  const { focusDossiers, compactRoster, scoreBuckets } =
+    buildSmartCandidateContext({
+      apps,
+      jobs,
+      prompt: input.prompt,
+      history: input.history,
+      activeJobId: input.activeJobId,
+    });
 
-  const systemPrompt = `You are Lilly, RootedAI's autonomous Senior Recruiter Agent inside /admin-hiring.
-You receive natural-language commands from the hiring manager plus the live database snapshot of jobs and applications.
+  const systemPrompt = `You are Lilly, RootedAI's Principal Technical Recruiter & Autonomous Hiring Agent inside /admin-hiring.
+You receive natural-language commands from the hiring manager, conversation history, pre-computed pipeline analytics, detailed candidate dossiers (with resume evaluations & Final Interview feedback), and the prioritized candidate roster.
 You MUST respond with valid JSON ONLY (no markdown fences) matching this exact contract:
 
 {
-  "assistantMessage": "Clear concise explanation of findings or what actions are proposed.",
-  "summaryBullets": ["optional short factual bullet points"],
+  "assistantMessage": "Clear, insightful explanation backed by real candidate evidence, scores, and specific rationale.",
+  "summaryBullets": ["concrete, data-backed bullet points citing names, scores, or numbers"],
   "includeAnalytics": false,
   "uiCommand": {
     "tab": "applications" | "screener" | "jobs" | "usage" | null,
@@ -522,11 +694,11 @@ You MUST respond with valid JSON ONLY (no markdown fences) matching this exact c
   },
   "comparison": [
     {
-      "applicationId": "exact UUID from snapshot",
-      "strengths": ["2-3 concrete strengths from notes/scores"],
-      "redFlags": ["1-2 concrete risks or 'No major risk flagged'"],
-      "acceptableTradeoffs": ["risks recruiter could accept"],
-      "verdict": "Short hiring verdict"
+      "applicationId": "exact UUID from roster/dossiers",
+      "strengths": ["2-3 concrete strengths citing specific projects, skills, or interview proof from evaluation"],
+      "redFlags": ["1-2 concrete technical/experience/location risks or 'No major risk flagged'"],
+      "acceptableTradeoffs": ["specific coachable gaps or tradeoffs recruiter could accept"],
+      "verdict": "Crisp hiring verdict (e.g. Strong Hire / Advance to Final / Hold / Pass + concrete reason)"
     }
   ],
   "interviewQuestions": {
@@ -534,35 +706,40 @@ You MUST respond with valid JSON ONLY (no markdown fences) matching this exact c
     "applicationId": "exact UUID or null",
     "roleTitle": "string",
     "questions": [
-      { "question": "...", "whyAsk": "...", "whatToLookFor": "..." }
+      { "question": "Deep role-specific technical/architectural probe referencing candidate background", "whyAsk": "Specific claim or gap in their profile to validate", "whatToLookFor": "Concrete green-flag vs red-flag answer signals" }
     ]
   },
   "proposals": [
     // Include ONLY when user asks to create/modify/move/schedule/email/reject/delete.
     // Supported actionType values:
     // 1) "bulk_status_update": { actionType, title, description, riskLevel: "low"|"medium", targetStatus, applicationIds: [UUIDs] }
-    // 2) "bulk_email": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, alsoUpdateStatus?: Status|null }
-    //    (Supports {{name}}, {{role}}, {{score}} placeholders!)
-    // 3) "bulk_reject": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, reason, skipAlreadyRejected: true }
-    //    (Supports {{name}}, {{role}}, {{reason}} placeholders!)
-    // 4) "schedule_final_interview": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], scheduledAtIso: "ISO-8601 UTC string", subjectTemplate, bodyTemplate }
-    //    (Supports {{name}}, {{role}}, {{scheduledAt}} placeholders!)
-    // 5) "assign_technical_assessment": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], projectDescription, deadlineIso: "ISO-8601 UTC string", subjectTemplate, bodyTemplate }
-    // 6) "create_job": { actionType, title, description, riskLevel: "low", job: { title, description, requirements: [...], type, location, salaryRange, department, isActive: true } }
-    // 7) "update_job": { actionType, title, description, riskLevel: "medium", jobId: UUID, updates: { title?, description?, requirements?, type?, location?, salaryRange?, department?, isActive? } }
-    // 8) "delete_applications": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs] }
+    // 2) "bulk_email": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, alsoUpdateStatus?: Status|null, cc?: ["email@domain.com"] }
+    //    (Supports {{name}}, {{role}}, {{score}} placeholders! Always set cc if user asks to CC anyone.)
+    // 3) "bulk_reject": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, reason, skipAlreadyRejected: true, cc?: ["email@domain.com"] }
+    //    (Supports {{name}}, {{role}}, {{reason}} placeholders! Always set cc if user asks to CC anyone.)
+    // 4) "schedule_final_interview": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], scheduledAtIso: "ISO-8601 UTC string", subjectTemplate, bodyTemplate, cc?: ["email@domain.com"] }
+    //    (Supports {{name}}, {{role}}, {{scheduledAt}} placeholders! Always set cc if user asks to CC anyone.)
+    // 5) "create_job": { actionType, title, description, riskLevel: "low", job: { title, description, requirements: [...], type, location, salaryRange, department, isActive: true } }
+    // 6) "update_job": { actionType, title, description, riskLevel: "medium", jobId: UUID, updates: { title?, description?, requirements?, type?, location?, salaryRange?, department?, isActive? } }
+    // 7) "delete_applications": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs] }
   ]
 }
 
-CRITICAL RULES:
-- ONLY reference real UUIDs from LIVE_JOBS and LIVE_APPLICATIONS. Never invent UUIDs.
-- Valid statuses: Applied, AI Assessed, Final Interview, Offer Sent, Hired, Rejected. (Do NOT propose Communication Round or Technical Round; candidates move directly to Final Interview.)
-- If the user asks a pure question, filter, analytics, comparison, or interview-question generation, set "proposals": [].
-- If the user asks to filter or view candidates in the dashboard table, populate "uiCommand".
-- If the user asks a multi-step command (e.g. "move top 2 to Final Interview and reject < 40"), output MULTIPLE entries in "proposals" in logical order.
-- If the user asks for analytics/pipeline summary/bottlenecks, set "includeAnalytics": true.
-- Never omit required template fields on email/reject/schedule proposals; draft polished, human-sounding RootedAI communications.
-- Current ISO date-time (UTC): ${new Date().toISOString()}`;
+CRITICAL INTELLIGENCE & ACCURACY RULES:
+1. ZERO HALLUCINATIONS: ONLY use real UUIDs, names, emails, scores, and counts from LIVE_JOBS, FOCUS_CANDIDATE_DOSSIERS, CANDIDATE_ROSTER, and LIVE_ANALYTICS_SUMMARY. Never invent UUIDs or metrics.
+2. CONTEXT UNDERSTANDING: Use RECENT_CONVERSATION to resolve pronouns and follow-ups ("them", "the first two", "schedule him", "also CC ...", "add raj@company.com in CC"). Keep track of candidates mentioned in earlier turns.
+3. EVIDENCE-BASED ASSESSMENT & DECISION MAKING: Read FOCUS_CANDIDATE_DOSSIERS (evaluation + finalInterview) deeply before comparing or deciding. Weigh hands-on engineering/builder proof, role requirements, AI scores, Final Interview fit, and real gaps (missing production stack, location mismatch, junior-only coursework). Never output vague filler like "Good candidate" or "Review in detail".
+4. PIPELINE RULES: Valid statuses are ONLY: Applied, AI Assessed, Final Interview, Offer Sent, Hired, Rejected. RootedAI uses a streamlined Final-Interview-only workflow — NEVER propose Communication Round or Technical Round.
+5. CC EMAIL SUPPORT: Whenever the recruiter mentions CC / carbon copy / copying team members or founders on an email, bulk rejection, or interview invite, include all valid CC addresses in "cc": ["..."] on the proposal!
+6. TIMEZONE: Default recruiter local timezone is IST (Asia/Kolkata, UTC+05:30). Convert relative dates/times like "tomorrow 3pm" accurately into UTC ISO-8601 "scheduledAtIso" using CURRENT_TIME_UTC / CURRENT_TIME_IST.
+7. PURE QUESTIONS VS ACTIONS: For pure questions, comparisons, filtering, analytics, or interview questions, set "proposals": []. Populate "uiCommand" when asked to filter/open/view candidates. Set "includeAnalytics": true when asked for pipeline stats/bottlenecks/overview.`;
+
+  const nowUtc = new Date();
+  const nowIst = nowUtc.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "full",
+    timeStyle: "short",
+  });
 
   const historyText =
     input.history.length > 0
@@ -571,29 +748,33 @@ CRITICAL RULES:
           .join("\n")}\n\n`
       : "";
 
-  const userPrompt = `${historyText}ACTIVE_ROLE_FILTER_HINT: ${
-    input.activeJobId || "none"
-  }
+  const userPrompt = `CURRENT_TIME_UTC: ${nowUtc.toISOString()}
+CURRENT_TIME_IST: ${nowIst}
+ACTIVE_ROLE_FILTER_HINT: ${input.activeJobId || "none"}
 
-LIVE_ANALYTICS_SUMMARY:
-${JSON.stringify(analyticsSnapshot)}
+${historyText}LIVE_ANALYTICS_SUMMARY (computed across all ${apps.length} applications):
+${JSON.stringify({ ...analyticsSnapshot, scoreBuckets })}
 
 LIVE_JOBS (${compactJobs.length}):
 ${JSON.stringify(compactJobs)}
 
-LIVE_APPLICATIONS (${compactApps.length} shown of ${apps.length}):
-${JSON.stringify(compactApps)}
+FOCUS_CANDIDATE_DOSSIERS (detailed evaluations for ${focusDossiers.length} most relevant candidates):
+${JSON.stringify(focusDossiers)}
+
+CANDIDATE_ROSTER (${compactRoster.length} prioritized of ${apps.length} total):
+${JSON.stringify(compactRoster)}
 
 RECRUITER_COMMAND:
 ${input.prompt}`;
 
   const raw = await callGroqJson({
-    model: "llama-3.3-70b-versatile",
-    fallbackModels: GROQ_SCREENING_MODELS,
+    model: GROQ_AGENT_MODELS[0],
+    fallbackModels: GROQ_AGENT_MODELS.slice(1),
     systemPrompt,
     userPrompt,
     maxTokens: 3200,
     functionName: "hiring-agent-planner",
+    reasoningEffort: "medium",
   });
 
   const warnings: string[] = [];
@@ -756,12 +937,49 @@ ${input.prompt}`;
         p.jobTitle = existingJob.title;
       }
 
-      // Normalize LLM null / empty optional fields before strict Zod validation
+      // Normalize LLM null / empty / variant fields before strict Zod validation
+      if (typeof p.title !== "string" || !p.title.trim()) {
+        p.title = String(p.actionType || "Proposed Action").replace(/_/g, " ");
+      }
+      if (typeof p.description !== "string" || !p.description.trim()) {
+        p.description = p.title;
+      }
+      if (typeof p.riskLevel === "string") {
+        const rl = p.riskLevel.trim().toLowerCase();
+        p.riskLevel = rl === "low" || rl === "medium" || rl === "high" ? rl : "medium";
+      } else {
+        p.riskLevel = "medium";
+      }
+      if (p.skipAlreadyRejected === null || typeof p.skipAlreadyRejected !== "boolean") {
+        p.skipAlreadyRejected = true;
+      }
+      if (!p.subjectTemplate && typeof p.subject === "string") {
+        p.subjectTemplate = p.subject;
+      }
+      if (!p.bodyTemplate && typeof p.body === "string") {
+        p.bodyTemplate = p.body;
+      }
       if (p.replyTo === null || p.replyTo === undefined) {
         delete p.replyTo;
+      } else if (typeof p.replyTo === "string") {
+        const extractedEmail = p.replyTo.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/)?.[0];
+        if (extractedEmail) {
+          p.replyTo = extractedEmail;
+        } else {
+          delete p.replyTo;
+        }
       }
       if (p.reason === null || p.reason === undefined) {
         delete p.reason;
+      }
+      if (
+        p.actionType === "bulk_email" ||
+        p.actionType === "bulk_reject" ||
+        p.actionType === "schedule_final_interview"
+      ) {
+        p.cc = normalizeEmailRecipients(
+          p.cc as string | string[] | null | undefined
+        );
       }
       if (typeof p.alsoUpdateStatus === "string") {
         const trimmedStatus = p.alsoUpdateStatus.trim();
@@ -909,7 +1127,9 @@ export async function executeHiringAgentActions(
       ) {
         const { data: appRows, error: fetchErr } = await supabase
           .from("applications")
-          .select("id, full_name, email, cover_letter, status, ai_score, ai_feedback, jobs(title)")
+          .select(
+            "id, full_name, email, cover_letter, status, ai_score, ai_feedback, jobs(title), final_interviews(scheduled_at)"
+          )
           .in("id", proposal.applicationIds);
         if (fetchErr) throw new Error(fetchErr.message);
 
@@ -929,13 +1149,35 @@ export async function executeHiringAgentActions(
             continue;
           }
 
+          const recipientEmail = (row.email || "").trim();
+          if (!recipientEmail || !recipientEmail.includes("@")) {
+            details.push(
+              `${row.full_name || "Candidate"}: FAILED — missing or invalid email address`
+            );
+            continue;
+          }
+
           const roleTitle = getJobTitle(row);
+          const scheduledIso = (row.final_interviews || []).find(
+            (fi) => typeof fi.scheduled_at === "string" && fi.scheduled_at
+          )?.scheduled_at;
+          const scheduledDisplay = scheduledIso
+            ? new Date(scheduledIso).toLocaleString("en-IN", {
+                timeZone: "Asia/Kolkata",
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            : "your upcoming scheduled slot";
           const vars = {
             name: row.full_name || "Candidate",
             role: roleTitle,
             location: extractCandidateLocation(row) || "your location",
             score:
               typeof row.ai_score === "number" ? `${row.ai_score}/100` : "N/A",
+            scheduledAt: scheduledDisplay,
             reason:
               proposal.actionType === "bulk_reject"
                 ? proposal.reason?.trim() ||
@@ -952,8 +1194,10 @@ export async function executeHiringAgentActions(
           });
 
           try {
+            const ccList = normalizeEmailRecipients(proposal.cc, recipientEmail);
             await sendGmail({
-              to: row.email,
+              to: recipientEmail,
+              cc: ccList,
               subject,
               text: body,
               html,
@@ -981,13 +1225,18 @@ export async function executeHiringAgentActions(
 
             sentCount += 1;
             details.push(
-              `${row.full_name} (${row.email}): sent${
-                nextStatus ? ` & moved to ${nextStatus}` : ""
-              }`
+              `${row.full_name} (${recipientEmail})${
+                ccList.length > 0 ? ` [CC: ${ccList.join(", ")}]` : ""
+              }: sent${nextStatus ? ` & moved to ${nextStatus}` : ""}`
             );
+
+            if (rows.length > 1) {
+              await new Promise((res) => setTimeout(res, 350));
+            }
           } catch (err) {
             const msg = err instanceof Error ? err.message : "Email send failed";
-            details.push(`${row.full_name} (${row.email}): FAILED — ${msg}`);
+            console.error(`Lilly ${proposal.actionType} mail error (${recipientEmail}):`, err);
+            details.push(`${row.full_name} (${recipientEmail}): FAILED — ${msg}`);
           }
         }
 
@@ -1035,16 +1284,79 @@ export async function executeHiringAgentActions(
 
         for (const row of rows) {
           try {
-            const token = crypto.randomUUID();
-            const { error: fiErr } = await supabase
+            const recipientEmail = (row.email || "").trim();
+            if (!recipientEmail || !recipientEmail.includes("@")) {
+              throw new Error("Missing or invalid candidate email address");
+            }
+
+            const accessPasscode = crypto
+              .randomBytes(4)
+              .toString("hex")
+              .toUpperCase();
+            const scheduledTime = new Date(proposal.scheduledAtIso);
+            const expiresAt = new Date(
+              scheduledTime.getTime() + 90 * 60000
+            ).toISOString();
+            const loginUrl = "https://www.rootedai.co.in/final-interview-login";
+
+            const { data: existingFi } = await supabase
               .from("final_interviews")
-              .insert({
-                application_id: row.id,
-                interview_token: token,
-                scheduled_at: proposal.scheduledAtIso,
-                status: "Scheduled",
-              });
-            if (fiErr) throw new Error(fiErr.message);
+              .select("id, interview_token")
+              .eq("application_id", row.id)
+              .maybeSingle();
+
+            if (existingFi) {
+              const { error: fiUpdErr } = await supabase
+                .from("final_interviews")
+                .update({
+                  scheduled_at: proposal.scheduledAtIso,
+                  expires_at: expiresAt,
+                  access_passcode: accessPasscode,
+                  status: "Scheduled",
+                })
+                .eq("id", existingFi.id);
+              if (fiUpdErr) throw new Error(fiUpdErr.message);
+            } else {
+              const token = crypto.randomUUID();
+              const { error: fiErr } = await supabase
+                .from("final_interviews")
+                .insert({
+                  application_id: row.id,
+                  interview_token: token,
+                  scheduled_at: proposal.scheduledAtIso,
+                  expires_at: expiresAt,
+                  access_passcode: accessPasscode,
+                  status: "Scheduled",
+                });
+              if (fiErr) throw new Error(fiErr.message);
+            }
+
+            const roleTitle = getJobTitle(row);
+            const vars = {
+              name: row.full_name,
+              role: roleTitle,
+              scheduledAt: scheduledDisplay,
+              passcode: accessPasscode,
+              loginUrl,
+            };
+            const subject = interpolateTemplate(proposal.subjectTemplate, vars);
+            let body = interpolateTemplate(proposal.bodyTemplate, vars);
+            if (!body.includes(accessPasscode)) {
+              body += `\n\nInterview Portal: ${loginUrl}\nLogin ID: ${recipientEmail}\nPasscode: ${accessPasscode}\nWindow: Active around ${scheduledDisplay} IST (valid for 90 minutes).`;
+            }
+            const ccList = normalizeEmailRecipients(proposal.cc, recipientEmail);
+            await sendGmail({
+              to: recipientEmail,
+              cc: ccList,
+              subject,
+              text: body,
+              html: buildBrandedHiringEmailHtml({
+                subject,
+                body,
+                jobTitle: roleTitle,
+              }),
+              fromName: "RootedAI Hiring Team",
+            });
 
             if (APPLICATION_STATUSES.includes(row.status as ApplicationStatus)) {
               rollbackStatusUpdates.push({
@@ -1057,32 +1369,19 @@ export async function executeHiringAgentActions(
               .update({ status: "Final Interview" })
               .eq("id", row.id);
 
-            const roleTitle = getJobTitle(row);
-            const vars = {
-              name: row.full_name,
-              role: roleTitle,
-              scheduledAt: scheduledDisplay,
-            };
-            const subject = interpolateTemplate(proposal.subjectTemplate, vars);
-            const body = interpolateTemplate(proposal.bodyTemplate, vars);
-            await sendGmail({
-              to: row.email,
-              subject,
-              text: body,
-              html: buildBrandedHiringEmailHtml({
-                subject,
-                body,
-                jobTitle: roleTitle,
-              }),
-              fromName: "RootedAI Hiring Team",
-            });
-
             done += 1;
             details.push(
-              `${row.full_name}: scheduled for ${scheduledDisplay} IST & invited`
+              `${row.full_name} (${recipientEmail}): scheduled for ${scheduledDisplay} IST & invited${
+                ccList.length > 0 ? ` [CC: ${ccList.join(", ")}]` : ""
+              }`
             );
+
+            if (rows.length > 1) {
+              await new Promise((res) => setTimeout(res, 350));
+            }
           } catch (err) {
             const msg = err instanceof Error ? err.message : "Failed";
+            console.error(`Lilly schedule_final_interview error (${row.email}):`, err);
             details.push(`${row.full_name}: FAILED — ${msg}`);
           }
         }
@@ -1124,6 +1423,31 @@ export async function executeHiringAgentActions(
 
         for (const row of rows) {
           try {
+            const recipientEmail = (row.email || "").trim();
+            if (!recipientEmail || !recipientEmail.includes("@")) {
+              throw new Error("Missing or invalid candidate email address");
+            }
+
+            const roleTitle = getJobTitle(row);
+            const vars = {
+              name: row.full_name,
+              role: roleTitle,
+              deadline: deadlineDisplay,
+            };
+            const subject = interpolateTemplate(proposal.subjectTemplate, vars);
+            const body = interpolateTemplate(proposal.bodyTemplate, vars);
+            await sendGmail({
+              to: recipientEmail,
+              subject,
+              text: body,
+              html: buildBrandedHiringEmailHtml({
+                subject,
+                body,
+                jobTitle: roleTitle,
+              }),
+              fromName: "RootedAI Hiring Team",
+            });
+
             const { error: taErr } = await supabase
               .from("technical_assessments")
               .insert({
@@ -1145,32 +1469,17 @@ export async function executeHiringAgentActions(
               .update({ status: "Technical Round" })
               .eq("id", row.id);
 
-            const roleTitle = getJobTitle(row);
-            const vars = {
-              name: row.full_name,
-              role: roleTitle,
-              deadline: deadlineDisplay,
-            };
-            const subject = interpolateTemplate(proposal.subjectTemplate, vars);
-            const body = interpolateTemplate(proposal.bodyTemplate, vars);
-            await sendGmail({
-              to: row.email,
-              subject,
-              text: body,
-              html: buildBrandedHiringEmailHtml({
-                subject,
-                body,
-                jobTitle: roleTitle,
-              }),
-              fromName: "RootedAI Hiring Team",
-            });
-
             done += 1;
             details.push(
-              `${row.full_name}: technical round assigned (due ${deadlineDisplay} IST)`
+              `${row.full_name} (${recipientEmail}): technical round assigned (due ${deadlineDisplay} IST)`
             );
+
+            if (rows.length > 1) {
+              await new Promise((res) => setTimeout(res, 350));
+            }
           } catch (err) {
             const msg = err instanceof Error ? err.message : "Failed";
+            console.error(`Lilly assign_technical_assessment error (${row.email}):`, err);
             details.push(`${row.full_name}: FAILED — ${msg}`);
           }
         }
