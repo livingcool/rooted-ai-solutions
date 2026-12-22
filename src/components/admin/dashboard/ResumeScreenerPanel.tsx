@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Job } from "@/types/hiring";
+import { LillyLogo } from "@/components/ui/LillyLogo";
 import type {
   EmailIntent,
   ExistingApplicationRecord,
@@ -33,7 +34,6 @@ import {
   RotateCcw,
   Send,
   ShieldAlert,
-  Sparkles,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -1062,16 +1062,20 @@ export const ResumeScreenerPanel = ({
   return (
     <div className="space-y-8">
       {/* Top Intake Card: Role Selector + Multi-Resume Upload */}
-      <div className="bg-white border-4 border-[#240747] shadow-[12px_12px_0_#240747] rounded-3xl overflow-hidden">
-        <div className="nb-tile-inverted p-6 border-b-4 border-[#240747] rounded-none flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h3 className="text-xl font-black text-[#F9EFE9] flex items-center gap-2">
-              <FileSearch className="w-5 h-5 text-[#F6851B]" />
-              Batch Role Resume Screener &amp; Direct Outreach
-            </h3>
-            <p className="text-[#F9EFE9]/50 text-xs font-bold uppercase tracking-widest mt-1">
-              Upload multiple PDFs/DOCX resumes — skips duplicates automatically, compares Select vs Reject reasons, and lets you email candidates directly.
-            </p>
+      <div className="relative overflow-hidden rounded-3xl border border-[#240747]/12 bg-white/75 backdrop-blur-xl ring-1 ring-white/60 shadow-[0_20px_50px_-16px_rgba(36,7,71,0.16)]">
+        <div className="pointer-events-none absolute -top-24 right-10 h-60 w-60 rounded-full bg-[#F6851B]/12 blur-3xl" />
+        <div className="relative overflow-hidden bg-gradient-to-r from-[#240747]/95 via-[#351162]/90 to-[#240747]/95 backdrop-blur-xl p-6 border-b border-white/15 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <LillyLogo size={38} />
+            <div>
+              <h3 className="text-xl font-black flex items-center gap-2" style={{ color: "#FFFFFF" }}>
+                <FileSearch className="w-5 h-5 text-[#FFB347]" />
+                Batch Role Resume Screener &amp; Direct Outreach
+              </h3>
+              <p className="text-xs font-semibold tracking-wide mt-0.5" style={{ color: "rgba(249, 239, 233, 0.75)" }}>
+                Upload multiple PDF/DOCX resumes — skips duplicates automatically, compares Select vs Reject reasons, and emails candidates directly.
+              </p>
+            </div>
           </div>
           {items.length > 0 && (
             <button
@@ -1081,14 +1085,14 @@ export const ResumeScreenerPanel = ({
                 setItems([]);
                 setActiveItemId(null);
               }}
-              className="nb-btn nb-btn-ghost py-2 px-4 text-xs h-auto border-[#F9EFE9]/30 text-[#F9EFE9] hover:bg-[#F9EFE9]/10 disabled:opacity-40"
+              className="rounded-xl border border-white/25 bg-white/10 px-4 py-2 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/20 disabled:opacity-40"
             >
               Clear All ({items.length})
             </button>
           )}
         </div>
 
-        <div className="p-8 space-y-6">
+        <div className="relative z-10 p-8 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* Role Selector */}
             <div className="space-y-4">
@@ -1098,7 +1102,7 @@ export const ResumeScreenerPanel = ({
               <select
                 value={selectedJobId}
                 onChange={(e) => onSelectJobId(e.target.value)}
-                className="w-full bg-[#F9EFE9] border-2 border-[#240747] p-3.5 rounded-xl font-bold text-[#240747] focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-[4px_4px_0_#240747]"
+                className="w-full bg-[#FAF7F4]/85 backdrop-blur-md border border-[#240747]/15 p-3.5 rounded-2xl font-bold text-[#240747] focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-sm"
               >
                 {jobs.length === 0 && <option value="">No roles available</option>}
                 {jobs.map((job) => (
@@ -1110,14 +1114,14 @@ export const ResumeScreenerPanel = ({
               </select>
 
               {selectedJob && (
-                <div className="p-4 rounded-2xl bg-[#F9EFE9] border-2 border-[#240747]/20 space-y-3">
+                <div className="p-4 rounded-2xl bg-[#FAF7F4]/75 backdrop-blur-md border border-[#240747]/12 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="nb-tag-orange text-[0.6rem]">{selectedJob.type}</span>
-                    <span className="px-2 py-0.5 bg-white border-2 border-[#240747] rounded-md text-[0.6rem] font-bold uppercase tracking-widest text-[#240747]">
+                    <span className="rounded-full bg-[#F6851B]/15 px-2.5 py-0.5 text-[0.6rem] font-black uppercase tracking-wider text-[#C76109] ring-1 ring-[#F6851B]/30">{selectedJob.type}</span>
+                    <span className="px-2.5 py-0.5 bg-white/80 border border-[#240747]/15 rounded-full text-[0.6rem] font-bold uppercase tracking-widest text-[#240747]">
                       {selectedJob.location}
                     </span>
                     {selectedJob.department && (
-                      <span className="px-2 py-0.5 bg-[#240747] text-[#F9EFE9] rounded-md text-[0.6rem] font-bold uppercase tracking-widest">
+                      <span className="px-2.5 py-0.5 bg-[#240747]/90 text-[#F9EFE9] rounded-full text-[0.6rem] font-bold uppercase tracking-widest">
                         {selectedJob.department}
                       </span>
                     )}
@@ -1130,7 +1134,7 @@ export const ResumeScreenerPanel = ({
                       {selectedJob.requirements.slice(0, 6).map((req, idx) => (
                         <span
                           key={idx}
-                          className="text-[0.65rem] font-bold bg-white border border-[#240747]/25 px-2 py-0.5 rounded-md text-[#240747]"
+                          className="text-[0.65rem] font-bold bg-white/85 border border-[#240747]/12 px-2.5 py-0.5 rounded-lg text-[#240747]"
                         >
                           {req}
                         </span>
@@ -1147,7 +1151,7 @@ export const ResumeScreenerPanel = ({
 
               {/* Auto-Store & Cooldown Controls */}
               <div className="space-y-3">
-                <label className="flex items-start gap-3 p-4 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747] cursor-pointer select-none shadow-[3px_3px_0_#240747]">
+                <label className="flex items-start gap-3 p-4 rounded-2xl bg-[#FAF7F4]/80 backdrop-blur-md border border-[#240747]/12 cursor-pointer select-none shadow-sm transition hover:border-[#F6851B]/40">
                   <input
                     type="checkbox"
                     checked={autoSaveToDb}
@@ -1165,14 +1169,14 @@ export const ResumeScreenerPanel = ({
                   </div>
                 </label>
 
-                <div className="p-4 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747] shadow-[3px_3px_0_#240747] space-y-2.5">
+                <div className="p-4 rounded-2xl bg-[#FAF7F4]/80 backdrop-blur-md border border-[#240747]/12 shadow-sm space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-black uppercase tracking-wider text-[#240747] flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-[#F6851B]" />
                       Cooldown Interval Between Resumes
                     </span>
                     {stats.queued > 0 && !isBatchRunning && (
-                      <span className="text-[0.65rem] font-black uppercase tracking-wider px-2.5 py-0.5 rounded bg-[#F6851B]/20 border border-[#240747]/30 text-[#240747]">
+                      <span className="text-[0.65rem] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#F6851B]/15 border border-[#F6851B]/30 text-[#C76109]">
                         Est. Total: ~{formatDuration(estimatedQueuedSeconds)}
                       </span>
                     )}
@@ -1188,10 +1192,10 @@ export const ResumeScreenerPanel = ({
                         type="button"
                         disabled={isBatchRunning}
                         onClick={() => setCooldownSeconds(opt.value)}
-                        className={`p-2 rounded-xl border-2 text-left transition-all disabled:opacity-50 ${
+                        className={`p-2.5 rounded-xl border text-left transition-all disabled:opacity-50 ${
                           cooldownSeconds === opt.value
-                            ? "bg-[#240747] text-[#F9EFE9] border-[#240747] shadow-[2px_2px_0_#F6851B]"
-                            : "bg-white text-[#240747] border-[#240747]/30 hover:border-[#240747]"
+                            ? "bg-gradient-to-br from-[#240747] to-[#3A146C] text-[#F9EFE9] border-white/20 shadow-md"
+                            : "bg-white/80 text-[#240747] border-[#240747]/15 hover:border-[#F6851B]/50"
                         }`}
                       >
                         <div className="text-[0.7rem] font-black">{opt.label}</div>
@@ -1229,10 +1233,10 @@ export const ResumeScreenerPanel = ({
                   addFilesToQueue(e.dataTransfer.files);
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className={`cursor-pointer rounded-2xl border-4 border-dashed p-6 transition-all flex flex-col items-center justify-center text-center min-h-[160px] ${
+                className={`cursor-pointer rounded-2xl border-2 border-dashed p-6 transition-all flex flex-col items-center justify-center text-center min-h-[160px] backdrop-blur-md ${
                   isDragging
-                    ? "border-[#F6851B] bg-[#F6851B]/10"
-                    : "border-[#240747]/35 bg-[#F9EFE9]/60 hover:border-[#240747] hover:bg-[#F9EFE9]"
+                    ? "border-[#F6851B] bg-[#F6851B]/12"
+                    : "border-[#240747]/20 bg-[#FAF7F4]/70 hover:border-[#F6851B]/60 hover:bg-white/80"
                 }`}
               >
                 <input
@@ -1247,7 +1251,7 @@ export const ResumeScreenerPanel = ({
                   }}
                 />
                 <div className="space-y-2">
-                  <div className="w-12 h-12 mx-auto bg-white border-2 border-[#240747] rounded-xl flex items-center justify-center text-[#240747] shadow-[3px_3px_0_#240747]">
+                  <div className="w-12 h-12 mx-auto bg-white/90 border border-[#240747]/15 rounded-2xl flex items-center justify-center text-[#240747] shadow-sm">
                     <Upload className="w-6 h-6" />
                   </div>
                   <p className="font-black text-[#240747]">
@@ -1261,7 +1265,7 @@ export const ResumeScreenerPanel = ({
 
               {/* Queued / Processing File List */}
               {items.length > 0 && (
-                <div className="rounded-2xl border-2 border-[#240747] bg-[#FAF7F4] p-4 space-y-3">
+                <div className="rounded-2xl border border-[#240747]/12 bg-[#FAF7F4]/80 backdrop-blur-md p-4 space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2 text-[0.65rem] font-black uppercase tracking-widest text-[#240747]">
                     <span>
                       Batch Queue ({stats.done}/{stats.total} Processed
@@ -1283,10 +1287,10 @@ export const ResumeScreenerPanel = ({
                     {items.map((item) => (
                       <div
                         key={item.id}
-                        className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border-2 bg-white text-xs ${
+                        className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border bg-white/85 backdrop-blur-sm text-xs ${
                           item.id === activeItemId
-                            ? "border-[#F6851B]"
-                            : "border-[#240747]/20"
+                            ? "border-[#F6851B] ring-1 ring-[#F6851B]/30"
+                            : "border-[#240747]/12"
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -1361,7 +1365,7 @@ export const ResumeScreenerPanel = ({
 
               {/* Live Batch Timer & Progress Banner */}
               {isBatchRunning && batchTimer && liveTiming && (
-                <div className="p-4 rounded-2xl bg-[#240747] text-[#F9EFE9] border-2 border-[#240747] shadow-[4px_4px_0_#F6851B] space-y-2.5">
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-[#240747]/95 via-[#351162]/90 to-[#240747]/95 backdrop-blur-xl text-[#F9EFE9] border border-white/15 shadow-[0_12px_30px_-8px_rgba(36,7,71,0.45)] space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-black uppercase tracking-wider flex items-center gap-2">
                       <Clock className="w-4 h-4 text-[#F6851B]" />
@@ -1406,16 +1410,16 @@ export const ResumeScreenerPanel = ({
                   type="button"
                   onClick={() => handleAnalyzeBatch("queued")}
                   disabled={isBatchRunning || stats.queued === 0 || !selectedJobId}
-                  className="nb-btn nb-btn-primary w-full md:w-auto px-8 py-3.5 text-xs flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="w-full md:w-auto px-7 py-3 rounded-2xl bg-gradient-to-r from-[#240747] to-[#3A146C] text-white font-bold text-xs uppercase tracking-wider shadow-[0_10px_28px_-8px_rgba(36,7,71,0.45)] ring-1 ring-[#F6851B]/40 flex items-center justify-center gap-2 transition hover:-translate-y-0.5 disabled:opacity-50"
                 >
                   {isBatchRunning ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="w-4 h-4 animate-spin text-[#FFB347]" />
                       Processing Batch ({stats.done}/{stats.total})...
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-4 h-4" />
+                      <LillyLogo size={18} variant="bare" />
                       {stats.queued > 1
                         ? `Analyze & Store ${stats.queued} Resumes`
                         : "Analyze & Store Resume"}
@@ -1430,8 +1434,8 @@ export const ResumeScreenerPanel = ({
 
       {/* Screened Candidates Leaderboard */}
       {reviewableItems.length > 0 && (
-        <div className="bg-white border-4 border-[#240747] shadow-[10px_10px_0_#240747] rounded-3xl overflow-hidden">
-          <div className="bg-[#F0DCC8] p-5 border-b-4 border-[#240747] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-white/75 backdrop-blur-xl border border-[#240747]/12 ring-1 ring-white/60 shadow-[0_18px_46px_-16px_rgba(36,7,71,0.16)] rounded-3xl overflow-hidden">
+          <div className="bg-[#FAF7F4]/85 backdrop-blur-md p-5 border-b border-[#240747]/12 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h4 className="text-lg font-black text-[#240747] uppercase tracking-tight">
                 Candidates Ready ({reviewableItems.length})
@@ -1445,7 +1449,7 @@ export const ResumeScreenerPanel = ({
                 <button
                   type="button"
                   onClick={() => handleAnalyzeBatch("replace_duplicates")}
-                  className="px-3 py-1.5 rounded-xl bg-[#F6851B] border-2 border-[#240747] text-[0.65rem] font-black uppercase tracking-wider text-[#240747] shadow-[2px_2px_0_#240747] inline-flex items-center gap-1.5"
+                  className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#F6851B] to-[#FFB347] text-[0.65rem] font-black uppercase tracking-wider text-[#1E1926] shadow-sm inline-flex items-center gap-1.5 transition hover:brightness-105"
                 >
                   <RefreshCw className="w-3 h-3" />
                   Rerun &amp; Replace Duplicates ({stats.duplicates})
@@ -1454,7 +1458,7 @@ export const ResumeScreenerPanel = ({
               <button
                 type="button"
                 onClick={() => setSortByScore((prev) => !prev)}
-                className="px-3 py-1.5 rounded-xl bg-white border-2 border-[#240747] text-[0.65rem] font-black uppercase tracking-wider text-[#240747] shadow-[2px_2px_0_#240747]"
+                className="px-3.5 py-1.5 rounded-xl bg-white/85 border border-[#240747]/15 text-[0.65rem] font-black uppercase tracking-wider text-[#240747] shadow-sm transition hover:border-[#F6851B]/50"
               >
                 Sort: {sortByScore ? "Highest Match %" : "Upload Order"}
               </button>
@@ -1485,10 +1489,10 @@ export const ResumeScreenerPanel = ({
                     setActiveItemId(item.id);
                     setShowRawText(false);
                   }}
-                  className={`text-left p-4 rounded-2xl transition-all space-y-2.5 ${
+                  className={`text-left p-4 rounded-2xl transition-all space-y-2.5 backdrop-blur-md ${
                     isSelected
-                      ? "bg-[#F9EFE9] border-4 border-[#240747] shadow-[5px_5px_0_#F6851B]"
-                      : "bg-[#FAF7F4] border-2 border-[#240747]/30 hover:border-[#240747]"
+                      ? "bg-white/95 border border-[#F6851B]/60 ring-2 ring-[#F6851B]/30 shadow-[0_12px_28px_-10px_rgba(246,133,27,0.35)]"
+                      : "bg-[#FAF7F4]/70 border border-[#240747]/12 hover:bg-white/85 hover:border-[#240747]/30"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -1543,8 +1547,8 @@ export const ResumeScreenerPanel = ({
               {/* Duplicate Skipped View (Original Stored Data + Option to Rerun & Replace) */}
               {activeItem.status === "duplicate_skipped" &&
                 activeItem.existingApplication && (
-                  <div className="bg-white border-4 border-[#240747] shadow-[10px_10px_0_#240747] rounded-3xl overflow-hidden">
-                    <div className="bg-amber-300 p-5 border-b-4 border-[#240747] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="bg-white/75 backdrop-blur-xl border border-[#240747]/12 ring-1 ring-white/60 shadow-[0_20px_50px_-16px_rgba(36,7,71,0.16)] rounded-3xl overflow-hidden">
+                    <div className="bg-amber-300/80 backdrop-blur-md p-5 border-b border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <p className="text-xs font-black uppercase tracking-widest text-[#240747] flex items-center gap-2">
                           <ShieldAlert className="w-4 h-4" />
@@ -1640,38 +1644,42 @@ export const ResumeScreenerPanel = ({
               {/* Fresh / Replaced Full Insights View */}
               {activeItem.insight && (
                 <>
-                  <div className="bg-white border-4 border-[#240747] shadow-[10px_10px_0_#240747] rounded-3xl overflow-hidden">
-                    <div className="bg-[#240747] text-[#F9EFE9] p-6 border-b-4 border-[#240747] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <h4 className="text-2xl font-black tracking-tight">
-                            {activeItem.insight.candidate.fullName}
-                          </h4>
-                          <span
-                            className={`px-3 py-1 rounded-lg border-2 border-[#F9EFE9]/20 text-[0.65rem] font-black uppercase tracking-widest ${getRecommendationBadgeClass(
-                              activeItem.insight.recommendation
-                            )}`}
-                          >
-                            {activeItem.insight.recommendation}
-                          </span>
+                  <div className="relative overflow-hidden bg-white/75 backdrop-blur-xl border border-[#240747]/12 ring-1 ring-white/60 shadow-[0_20px_50px_-16px_rgba(36,7,71,0.18)] rounded-3xl">
+                    <div className="relative overflow-hidden bg-gradient-to-r from-[#240747]/95 via-[#351162]/90 to-[#240747]/95 backdrop-blur-xl text-[#F9EFE9] p-6 border-b border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="pointer-events-none absolute -top-10 right-6 h-36 w-36 rounded-full bg-[#F6851B]/20 blur-2xl" />
+                      <div className="relative z-10 flex items-start gap-3">
+                        <LillyLogo size={34} />
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <h4 className="text-2xl font-black tracking-tight" style={{ color: "#FFFFFF" }}>
+                              {activeItem.insight.candidate.fullName}
+                            </h4>
+                            <span
+                              className={`px-3 py-1 rounded-full border border-white/25 text-[0.65rem] font-black uppercase tracking-widest ${getRecommendationBadgeClass(
+                                activeItem.insight.recommendation
+                              )}`}
+                            >
+                              {activeItem.insight.recommendation}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold uppercase tracking-widest" style={{ color: "rgba(249, 239, 233, 0.72)" }}>
+                            {[
+                              activeItem.insight.candidate.currentTitle,
+                              activeItem.insight.candidate.yearsOfExperience,
+                              activeItem.analyzedJobTitle
+                                ? `Evaluated for: ${activeItem.analyzedJobTitle}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
                         </div>
-                        <p className="text-xs font-bold text-[#F9EFE9]/70 uppercase tracking-widest">
-                          {[
-                            activeItem.insight.candidate.currentTitle,
-                            activeItem.insight.candidate.yearsOfExperience,
-                            activeItem.analyzedJobTitle
-                              ? `Evaluated for: ${activeItem.analyzedJobTitle}`
-                              : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
                       </div>
 
                       {activeItem.storage?.status === "saved" ||
                       activeItem.storage?.status === "replaced" ||
                       activeItem.storage?.status === "duplicate" ? (
-                        <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-400 text-[#240747] border-2 border-[#F9EFE9] text-[0.65rem] font-black uppercase tracking-widest shrink-0">
+                        <span className="relative z-10 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-400/90 text-[#1E1926] border border-white/30 text-[0.65rem] font-black uppercase tracking-widest shrink-0">
                           <UserCheck className="w-3.5 h-3.5" />
                           {activeItem.storage.status === "replaced"
                             ? "Replaced in Applications"
@@ -1684,7 +1692,7 @@ export const ResumeScreenerPanel = ({
                           type="button"
                           onClick={handleSaveSingleToApplications}
                           disabled={isSavingSingle}
-                          className="nb-btn bg-[#F6851B] text-[#240747] border-2 border-[#F9EFE9] px-4 py-2 text-[0.65rem] h-auto flex items-center gap-2 shrink-0 disabled:opacity-70"
+                          className="relative z-10 rounded-xl bg-gradient-to-r from-[#F6851B] to-[#FFB347] text-[#1E1926] font-black px-4 py-2 text-[0.65rem] uppercase tracking-wider flex items-center gap-2 shrink-0 shadow-md transition hover:brightness-105 disabled:opacity-70"
                         >
                           {isSavingSingle ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1698,7 +1706,7 @@ export const ResumeScreenerPanel = ({
 
                     <div className="p-6 space-y-6">
                       {/* Extracted Contact & Links Strip */}
-                      <div className="p-4 rounded-2xl bg-[#F9EFE9] border-2 border-[#240747] space-y-3">
+                      <div className="p-4 rounded-2xl bg-[#FAF7F4]/80 backdrop-blur-md border border-[#240747]/12 space-y-3">
                         <div className="flex items-center justify-between flex-wrap gap-2">
                           <span className="text-[0.65rem] font-black uppercase tracking-widest text-[#F6851B]">
                             Extracted From {activeItem.file.name}
@@ -1819,7 +1827,7 @@ export const ResumeScreenerPanel = ({
                         ].map((metric) => (
                           <div
                             key={metric.label}
-                            className="p-3.5 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747] shadow-[3px_3px_0_#240747] space-y-2"
+                            className="p-3.5 rounded-2xl bg-[#FAF7F4]/80 backdrop-blur-md border border-[#240747]/12 shadow-sm space-y-2"
                           >
                             <div className="flex items-center justify-between">
                               <span className="text-[0.6rem] font-black uppercase tracking-widest text-[#240747]/60">
@@ -1854,13 +1862,13 @@ export const ResumeScreenerPanel = ({
                       {/* TWO COMPARABLE DECISION BOXES: REASON TO SELECT vs REASON TO REJECT */}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
                         {/* Box 1: Reasons to Select */}
-                        <div className="p-5 rounded-2xl bg-emerald-50 border-3 border-emerald-700 shadow-[4px_4px_0_#047857] flex flex-col space-y-3">
-                          <div className="flex items-center justify-between border-b-2 border-emerald-700/20 pb-2">
+                        <div className="p-5 rounded-2xl bg-emerald-50/75 backdrop-blur-md border border-emerald-600/25 shadow-[0_12px_30px_-14px_rgba(4,120,87,0.28)] flex flex-col space-y-3">
+                          <div className="flex items-center justify-between border-b border-emerald-700/15 pb-2">
                             <h6 className="text-xs font-black uppercase tracking-widest text-emerald-900 flex items-center gap-2">
                               <ThumbsUp className="w-4 h-4 text-emerald-700" />
                               Reasons to Select
                             </h6>
-                            <span className="px-2 py-0.5 rounded bg-emerald-200 text-emerald-900 text-[0.6rem] font-black">
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-200/80 text-emerald-900 text-[0.6rem] font-black">
                               {activeItem.insight.reasonsToSelect.length}
                             </span>
                           </div>
@@ -1870,7 +1878,7 @@ export const ResumeScreenerPanel = ({
                                 (item, idx) => (
                                   <li
                                     key={idx}
-                                    className="p-3 rounded-xl bg-white border border-emerald-700/25 space-y-1"
+                                    className="p-3 rounded-xl bg-white/85 backdrop-blur-sm border border-emerald-700/15 space-y-1 shadow-xs"
                                   >
                                     <p className="text-xs font-black text-[#240747] flex items-start gap-1.5">
                                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
@@ -1893,13 +1901,13 @@ export const ResumeScreenerPanel = ({
                         </div>
 
                         {/* Box 2: Reasons to Reject (incl. Hidden Risks & Consequences) */}
-                        <div className="p-5 rounded-2xl bg-rose-50 border-3 border-rose-700 shadow-[4px_4px_0_#be123c] flex flex-col space-y-3">
-                          <div className="flex items-center justify-between border-b-2 border-rose-700/20 pb-2">
+                        <div className="p-5 rounded-2xl bg-rose-50/75 backdrop-blur-md border border-rose-600/25 shadow-[0_12px_30px_-14px_rgba(190,18,60,0.28)] flex flex-col space-y-3">
+                          <div className="flex items-center justify-between border-b border-rose-700/15 pb-2">
                             <h6 className="text-xs font-black uppercase tracking-widest text-rose-900 flex items-center gap-2">
                               <ThumbsDown className="w-4 h-4 text-rose-700" />
                               Reasons to Reject
                             </h6>
-                            <span className="px-2 py-0.5 rounded bg-rose-200 text-rose-900 text-[0.6rem] font-black">
+                            <span className="px-2 py-0.5 rounded-full bg-rose-200/80 text-rose-900 text-[0.6rem] font-black">
                               {activeItem.insight.reasonsToReject.length === 0
                                 ? "None"
                                 : activeItem.insight.reasonsToReject.length}
@@ -1911,7 +1919,7 @@ export const ResumeScreenerPanel = ({
                                 (item, idx) => (
                                   <li
                                     key={idx}
-                                    className="p-3 rounded-xl bg-white border border-rose-700/25 space-y-1.5"
+                                    className="p-3 rounded-xl bg-white/85 backdrop-blur-sm border border-rose-700/15 space-y-1.5 shadow-xs"
                                   >
                                     <div className="flex items-start justify-between gap-2">
                                       <p className="text-xs font-black text-[#240747]">
@@ -1979,7 +1987,7 @@ export const ResumeScreenerPanel = ({
                   </div>
 
                   {/* Experience Highlights & Interview Questions */}
-                  <div className="bg-white border-4 border-[#240747] shadow-[10px_10px_0_#240747] rounded-3xl p-6 space-y-6">
+                  <div className="bg-white/75 backdrop-blur-xl border border-[#240747]/12 ring-1 ring-white/60 shadow-[0_18px_46px_-16px_rgba(36,7,71,0.14)] rounded-3xl p-6 space-y-6">
                     {activeItem.insight.experienceHighlights.length > 0 && (
                       <div className="space-y-3">
                         <h5 className="text-xs font-black uppercase tracking-widest text-[#F6851B] flex items-center gap-1.5">
@@ -1990,7 +1998,7 @@ export const ResumeScreenerPanel = ({
                             (exp, idx) => (
                               <div
                                 key={idx}
-                                className="p-4 rounded-2xl bg-[#FAF7F4] border-2 border-[#240747]/25 space-y-1.5"
+                                className="p-4 rounded-2xl bg-[#FAF7F4]/80 backdrop-blur-sm border border-[#240747]/12 space-y-1.5"
                               >
                                 <p className="font-black text-sm text-[#240747]">
                                   {exp.roleOrProject}
@@ -2067,15 +2075,18 @@ export const ResumeScreenerPanel = ({
 
             {/* Right 5 Cols: Direct Candidate Mail Composer */}
             <div className="xl:col-span-5 xl:sticky xl:top-6 space-y-6">
-              <div className="bg-white border-4 border-[#240747] shadow-[10px_10px_0_#F6851B] rounded-3xl overflow-hidden">
-                <div className="bg-[#240747] p-6 border-b-4 border-[#240747]">
-                  <h4 className="text-xl font-black text-[#F9EFE9] flex items-center gap-2">
-                    <Mail className="w-5 h-5 text-[#F6851B]" />
-                    Send Mail to {activeCandidateName}
-                  </h4>
-                  <p className="text-[#F9EFE9]/60 text-xs font-bold uppercase tracking-widest mt-1">
-                    Auto-filled with email detected inside their resume
-                  </p>
+              <div className="bg-white/75 backdrop-blur-xl border border-[#240747]/12 ring-1 ring-white/60 shadow-[0_20px_50px_-16px_rgba(246,133,27,0.22)] rounded-3xl overflow-hidden">
+                <div className="bg-gradient-to-r from-[#240747]/95 via-[#351162]/90 to-[#240747]/95 backdrop-blur-xl p-6 border-b border-white/15 flex items-center gap-3">
+                  <LillyLogo size={34} />
+                  <div>
+                    <h4 className="text-lg font-black flex items-center gap-2" style={{ color: "#FFFFFF" }}>
+                      <Mail className="w-4 h-4 text-[#FFB347]" />
+                      Send Mail to {activeCandidateName}
+                    </h4>
+                    <p className="text-xs font-semibold tracking-wide mt-0.5" style={{ color: "rgba(249, 239, 233, 0.72)" }}>
+                      Auto-filled with email detected inside their resume
+                    </p>
+                  </div>
                 </div>
 
                 <form onSubmit={handleSendEmail} className="p-6 space-y-5">
@@ -2101,7 +2112,7 @@ export const ResumeScreenerPanel = ({
                         })
                       }
                       placeholder="candidate@example.com"
-                      className="w-full bg-[#F9EFE9] border-2 border-[#240747] p-3 rounded-xl font-bold text-sm text-[#240747] focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-[3px_3px_0_#240747]"
+                      className="w-full bg-[#FAF7F4]/85 backdrop-blur-sm border border-[#240747]/15 p-3 rounded-xl font-bold text-sm text-[#240747] focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-xs"
                     />
                     {activeItem.insight &&
                       activeItem.insight.candidate.allEmailsFound.length > 1 && (
@@ -2130,7 +2141,7 @@ export const ResumeScreenerPanel = ({
                       )}
                   </div>
 
-                  <div className="space-y-2.5 p-3.5 rounded-2xl bg-[#F9EFE9] border-2 border-[#240747]/20">
+                  <div className="space-y-2.5 p-3.5 rounded-2xl bg-[#FAF7F4]/80 backdrop-blur-md border border-[#240747]/12">
                     <span className="text-[0.6rem] font-black uppercase tracking-widest text-[#240747]/70 block">
                       AI Quick-Draft Presets
                     </span>
@@ -2141,7 +2152,7 @@ export const ResumeScreenerPanel = ({
                           type="button"
                           disabled={isDraftingEmail}
                           onClick={() => handleRegenerateDraft(preset.intent)}
-                          className="px-2.5 py-1 rounded-lg bg-white border-2 border-[#240747] text-[0.65rem] font-black text-[#240747] hover:bg-[#F6851B] transition-colors disabled:opacity-50"
+                          className="px-2.5 py-1 rounded-lg bg-white/90 border border-[#240747]/15 text-[0.65rem] font-bold text-[#240747] hover:bg-[#FFF0E0] hover:border-[#F6851B]/50 transition-colors disabled:opacity-50"
                         >
                           {preset.label}
                         </button>
@@ -2153,7 +2164,7 @@ export const ResumeScreenerPanel = ({
                         value={customDraftPrompt}
                         onChange={(e) => setCustomDraftPrompt(e.target.value)}
                         placeholder="Custom instruction (e.g. ask for GitHub links & Tuesday availability)"
-                        className="flex-1 bg-white border-2 border-[#240747]/40 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#240747] focus:outline-none focus:border-[#240747]"
+                        className="flex-1 bg-white/90 border border-[#240747]/20 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#240747] focus:outline-none focus:border-[#F6851B]"
                       />
                       <button
                         type="button"
@@ -2164,12 +2175,12 @@ export const ResumeScreenerPanel = ({
                             customDraftPrompt.trim()
                           )
                         }
-                        className="px-3 py-1.5 rounded-lg bg-[#240747] text-[#F9EFE9] text-[0.65rem] font-black uppercase tracking-wider flex items-center gap-1 disabled:opacity-40"
+                        className="px-3 py-1.5 rounded-lg bg-[#240747] text-[#F9EFE9] text-[0.65rem] font-black uppercase tracking-wider flex items-center gap-1.5 disabled:opacity-40"
                       >
                         {isDraftingEmail ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <Loader2 className="w-3 h-3 animate-spin text-[#FFB347]" />
                         ) : (
-                          <Sparkles className="w-3 h-3 text-[#F6851B]" />
+                          <LillyLogo size={14} variant="bare" />
                         )}
                         Rewrite
                       </button>
@@ -2188,7 +2199,7 @@ export const ResumeScreenerPanel = ({
                         updateActiveItemDraft({ draftSubject: e.target.value })
                       }
                       placeholder="Email subject..."
-                      className="w-full bg-[#F9EFE9] border-2 border-[#240747] p-3 rounded-xl font-bold text-sm text-[#240747] focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-[3px_3px_0_#240747]"
+                      className="w-full bg-[#FAF7F4]/85 backdrop-blur-sm border border-[#240747]/15 p-3 rounded-xl font-bold text-sm text-[#240747] focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-xs"
                     />
                   </div>
 
@@ -2204,7 +2215,7 @@ export const ResumeScreenerPanel = ({
                         updateActiveItemDraft({ draftBody: e.target.value })
                       }
                       placeholder="Write your message to the candidate..."
-                      className="w-full bg-[#F9EFE9] border-2 border-[#240747] p-3 rounded-xl font-semibold text-sm text-[#240747] leading-relaxed focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-[3px_3px_0_#240747]"
+                      className="w-full bg-[#FAF7F4]/85 backdrop-blur-sm border border-[#240747]/15 p-3 rounded-xl font-semibold text-sm text-[#240747] leading-relaxed focus:outline-none focus:ring-4 focus:ring-[#F6851B]/20 shadow-xs"
                     />
                   </div>
 

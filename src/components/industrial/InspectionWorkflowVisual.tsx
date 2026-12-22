@@ -32,7 +32,7 @@ export default function InspectionWorkflowVisual() {
               <div className="flex items-center justify-between gap-2">
                 <span
                   className={`font-mono text-[11px] font-bold uppercase tracking-wider ${
-                    isActive ? "text-[#F6851B]" : "text-[#E06D06]"
+                    isActive ? "text-[#F6851B]" : "text-[#9E4000]"
                   }`}
                 >
                   {item.step}
@@ -79,7 +79,7 @@ export default function InspectionWorkflowVisual() {
             <ActiveIcon className="h-5 w-5" />
           </div>
           <div>
-            <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#E06D06]">
+            <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#9E4000]">
               {current.step}
             </span>
             <h4 className="mt-1 font-display text-lg font-bold text-[#240747]">

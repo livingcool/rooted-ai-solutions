@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { Job, JobApplication } from "@/types/hiring";
-import { Loader2, Sparkles, LogOut, FileText, Briefcase, Plus, Users, Mail, FileSearch, Bot } from "lucide-react";
+import { Loader2, Sparkles, LogOut, FileText, Briefcase, Plus, Users, Mail, FileSearch } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -34,6 +34,7 @@ import { EnhancedTokenUsageStats } from "@/components/admin/dashboard/EnhancedTo
 import { ResumeScreenerPanel } from "@/components/admin/dashboard/ResumeScreenerPanel";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import RootedLogo from "@/components/ui/RootedLogo";
+import { LillyLogo } from "@/components/ui/LillyLogo";
 import type { UiCommand } from "@/lib/hiring/agent";
 
 export default function AdminHiringDashboardPage() {
@@ -358,9 +359,9 @@ export default function AdminHiringDashboardPage() {
                     <div className="flex flex-wrap gap-4">
                         <button
                             onClick={() => setIsCopilotOpen(true)}
-                            className="nb-btn bg-[#F6851B] text-[#1E1926] border-2 border-[#240747] font-black shadow-[4px_4px_0_#F9EFE9] hover:translate-y-[-1px]"
+                            className="inline-flex items-center gap-2 rounded-2xl border border-white/25 bg-gradient-to-r from-[#240747]/80 via-[#381068]/75 to-[#F6851B]/30 px-4 py-2.5 text-sm font-bold text-[#F9EFE9] shadow-[0_10px_28px_-6px_rgba(246,133,27,0.45)] backdrop-blur-xl ring-1 ring-[#F6851B]/45 transition hover:-translate-y-0.5 hover:ring-[#FFB347]"
                         >
-                            <Bot className="w-4 h-4 mr-2" />
+                            <LillyLogo size={20} variant="bare" />
                             AI Agent Lilly (⌘K)
                         </button>
                         <Link
@@ -484,8 +485,12 @@ export default function AdminHiringDashboardPage() {
                     </TabsContent>
 
                     <TabsContent value="usage" className="mt-0 focus-visible:outline-none">
-                        <div className="bg-white border-4 border-[#240747] shadow-[12px_12px_0_#240747] rounded-3xl p-8">
-                            <EnhancedTokenUsageStats />
+                        <div className="relative overflow-hidden rounded-3xl border border-[#240747]/12 bg-white/75 p-8 shadow-[0_24px_60px_-16px_rgba(36,7,71,0.16)] backdrop-blur-xl ring-1 ring-white/60">
+                            <div className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-[#F6851B]/10 blur-3xl" />
+                            <div className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-[#240747]/10 blur-3xl" />
+                            <div className="relative z-10">
+                                <EnhancedTokenUsageStats />
+                            </div>
                         </div>
                     </TabsContent>
                 </Tabs>
@@ -512,35 +517,36 @@ export default function AdminHiringDashboardPage() {
             />
 
             <Dialog open={isReportOpen} onOpenChange={setIsReportOpen}>
-                <DialogContent className="bg-[#F9EFE9] border-4 border-[#240747] p-0 overflow-hidden max-w-4xl h-[85vh] flex flex-col shadow-[16px_16px_0_#240747] rounded-3xl">
-                    <div className="nb-tile-inverted p-8 border-b-4 border-[#240747] rounded-none">
-                        <DialogHeader>
-                            <DialogTitle className="text-3xl font-black text-[#F9EFE9] uppercase tracking-tight flex items-center gap-3">
-                                <Sparkles className="text-[#F6851B]" /> AI Mission Intelligence
+                <DialogContent className="bg-[#FAF7F4]/90 backdrop-blur-2xl border border-[#240747]/15 p-0 overflow-hidden max-w-4xl h-[85vh] flex flex-col shadow-[0_28px_80px_-16px_rgba(36,7,71,0.38)] ring-1 ring-white/60 rounded-3xl">
+                    <div className="relative overflow-hidden bg-gradient-to-r from-[#240747]/95 via-[#351162]/90 to-[#240747]/95 backdrop-blur-xl p-8 border-b border-white/15">
+                        <div className="pointer-events-none absolute -top-12 right-8 h-40 w-40 rounded-full bg-[#F6851B]/25 blur-2xl" />
+                        <DialogHeader className="relative z-10">
+                            <DialogTitle className="text-3xl font-black uppercase tracking-tight flex items-center gap-3" style={{ color: "#FFFFFF" }}>
+                                <LillyLogo size={36} /> AI Mission Intelligence
                             </DialogTitle>
-                            <DialogDescription className="text-[#F9EFE9]/40 text-xs font-bold uppercase tracking-widest mt-1">
+                            <DialogDescription className="text-xs font-bold uppercase tracking-widest mt-1" style={{ color: "rgba(249, 239, 233, 0.72)" }}>
                                 Tactical candidate assessment and operational ranking.
                             </DialogDescription>
                         </DialogHeader>
                     </div>
                     <div className="flex-1 overflow-hidden p-8 flex flex-col gap-6">
-                        <ScrollArea className="flex-1 bg-white border-4 border-[#240747] p-8 rounded-2xl shadow-[8px_8px_0_#240747] overflow-y-auto">
+                        <ScrollArea className="flex-1 bg-white/80 backdrop-blur-xl border border-[#240747]/12 p-8 rounded-2xl shadow-[0_14px_34px_-12px_rgba(36,7,71,0.14)] ring-1 ring-white/70 overflow-y-auto">
                             {hiringReport ? (
                                 <div className="prose prose-lg max-w-none prose-headings:text-[#240747] prose-headings:font-black prose-p:text-[#240747]/80 prose-p:font-medium prose-strong:text-[#F6851B]">
                                     <ReactMarkdown>{hiringReport}</ReactMarkdown>
                                 </div>
                             ) : (
                                 <div className="flex flex-col items-center justify-center h-full gap-6">
-                                    <div className="w-16 h-16 border-8 border-[#240747]/5 border-t-[#F6851B] rounded-full animate-spin"></div>
+                                    <LillyLogo size={56} />
                                     <div className="text-center space-y-2">
                                         <p className="font-black text-xl text-[#240747] uppercase tracking-tight">Synthesizing Intelligence...</p>
-                                        <p className="text-[#240747]/40 text-[0.65rem] font-bold uppercase tracking-[0.2em]">Analyzing operational performance and candidate fit.</p>
+                                        <p className="text-[#240747]/50 text-[0.65rem] font-bold uppercase tracking-[0.2em]">Analyzing operational performance and candidate fit.</p>
                                     </div>
                                 </div>
                             )}
                         </ScrollArea>
                         <div className="flex justify-end pt-2">
-                            <button onClick={() => setIsReportOpen(false)} className="nb-btn nb-btn-primary px-12">
+                            <button onClick={() => setIsReportOpen(false)} className="rounded-xl bg-[#240747] px-8 py-3 text-sm font-bold text-white shadow-lg shadow-[#240747]/20 transition hover:bg-[#351162]">
                                 Acknowledge Brief
                             </button>
                         </div>
@@ -562,14 +568,10 @@ export default function AdminHiringDashboardPage() {
                 <button
                     type="button"
                     onClick={() => setIsCopilotOpen(true)}
-                    className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#240747] to-[#3B126E] px-4 py-2.5 text-xs font-extrabold tracking-wide text-white shadow-[0_12px_28px_rgba(36,7,71,0.35)] ring-2 ring-[#F6851B]/60 transition hover:scale-105 hover:ring-[#F6851B]"
+                    className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2.5 rounded-full border border-white/20 bg-gradient-to-r from-[#240747]/88 to-[#3B126E]/88 px-4 py-2 text-xs font-extrabold tracking-wide text-white shadow-[0_14px_34px_rgba(36,7,71,0.38)] backdrop-blur-xl ring-1 ring-[#F6851B]/55 transition hover:scale-105 hover:ring-[#FFB347]"
                 >
-                    <span className="relative flex h-2.5 w-2.5">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#F6851B] opacity-75" />
-                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#F6851B]" />
-                    </span>
-                    <Sparkles className="h-3.5 w-3.5 text-[#FFB347]" />
-                    Ask Lilly (⌘K)
+                    <LillyLogo size={24} variant="bare" />
+                    <span>Ask Lilly (⌘K)</span>
                 </button>
             )}
         </div>

@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
+import { LillyLogo } from "@/components/ui/LillyLogo";
 import { AddLeadDialog } from "@/components/admin/leads/AddLeadDialog";
 import { CrmCalendarTab } from "@/components/admin/leads/CrmCalendarTab";
 import { CrmConvertedTab } from "@/components/admin/leads/CrmConvertedTab";
@@ -946,7 +947,7 @@ export default function LeadPipelineClient() {
                 type="button"
                 onClick={() => void handleSync(false)}
                 disabled={syncing || sendingDigest}
-                className="inline-flex items-center gap-2 rounded-xl border-2 border-[#F9EFE9]/30 bg-[#F9EFE9]/10 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#F9EFE9] transition hover:bg-[#F9EFE9]/20 disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-xl border border-[#F9EFE9]/30 bg-[#F9EFE9]/12 backdrop-blur-md px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#F9EFE9] transition hover:bg-[#F9EFE9]/20 disabled:opacity-60"
               >
                 {syncing ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1507,9 +1508,10 @@ export default function LeadPipelineClient() {
                     </div>
 
                     {/* Requirement Analysis */}
-                    <div className="rounded-xl border-2 border-[#240747] bg-[#F9EFE9] p-4 space-y-2">
-                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#240747]">
-                        <Sparkles className="h-4 w-4 text-[#F6851B]" />
+                    <div className="relative overflow-hidden rounded-2xl border border-[#240747]/15 bg-[#F9EFE9]/75 backdrop-blur-xl ring-1 ring-white/60 shadow-[0_14px_34px_-14px_rgba(36,7,71,0.16)] p-4 space-y-2">
+                      <div className="pointer-events-none absolute -top-10 right-4 h-28 w-28 rounded-full bg-[#F6851B]/15 blur-2xl" />
+                      <div className="relative z-10 flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[#240747]">
+                        <LillyLogo size={18} variant="bare" />
                         AI Prospect &amp; Requirement Analysis
                       </div>
                       <p className="text-sm font-semibold text-[#1E1926]">
@@ -1611,12 +1613,12 @@ export default function LeadPipelineClient() {
                           disabled={
                             rewritingDraft || savingDraft || sendingEmail
                           }
-                          className="inline-flex items-center gap-2 rounded-xl border-2 border-[#240747] bg-[#F9EFE9] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-[#240747] shadow-[3px_3px_0_#240747] transition hover:bg-[#F0DCC8] disabled:opacity-60"
+                          className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-gradient-to-r from-[#240747] to-[#3A146C] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[0_10px_24px_-8px_rgba(36,7,71,0.45)] ring-1 ring-[#F6851B]/45 backdrop-blur-md transition hover:brightness-110 disabled:opacity-60"
                         >
                           {rewritingDraft ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <Loader2 className="h-4 w-4 animate-spin text-[#FFB347]" />
                           ) : (
-                            <Sparkles className="h-4 w-4 text-[#F6851B]" />
+                            <LillyLogo size={18} variant="bare" />
                           )}
                           Apply Corrections with AI
                         </button>

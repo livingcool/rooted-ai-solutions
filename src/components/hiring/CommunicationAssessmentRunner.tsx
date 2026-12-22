@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, Mic, Square, Volume2 } from "lucide-react";
+import { LillyLogo } from "@/components/ui/LillyLogo";
 import { useToast } from "@/hooks/use-toast";
 
 const QUESTIONS = [
@@ -443,32 +444,33 @@ export function CommunicationAssessmentRunner({
     };
 
     return (
-        <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-4 relative overflow-hidden">
-            <div className="absolute inset-0 z-0 opacity-20 pointer-events-none">
-                <div className="absolute top-0 left-0 w-96 h-96 bg-white/10 rounded-full blur-3xl transform -translate-x-1/2 -translate-y-1/2" />
-                <div className="absolute bottom-0 right-0 w-96 h-96 bg-white/10 rounded-full blur-3xl transform translate-x-1/2 translate-y-1/2" />
+        <div className="min-h-screen bg-[#0D061A] text-white flex flex-col items-center justify-center p-4 relative overflow-hidden">
+            <div className="absolute inset-0 z-0 pointer-events-none">
+                <div className="absolute top-0 left-0 w-96 h-96 bg-[#240747]/70 rounded-full blur-3xl transform -translate-x-1/2 -translate-y-1/2" />
+                <div className="absolute bottom-0 right-0 w-96 h-96 bg-[#F6851B]/20 rounded-full blur-3xl transform translate-x-1/2 translate-y-1/2" />
             </div>
 
             <div className="z-10 w-full max-w-2xl space-y-8">
                 <div className="text-center space-y-2">
-                    <div className="inline-block px-3 py-1 border border-white/20 rounded-full text-xs tracking-widest uppercase text-white/60 mb-4">
-                        Communication Assessment
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white/10 border border-white/20 backdrop-blur-md rounded-full text-xs tracking-widest uppercase text-white/80 mb-3">
+                        <LillyLogo size={16} variant="bare" />
+                        AI Communication Assessment
                     </div>
-                    <h1 className="text-4xl font-bold tracking-tight">
+                    <h1 className="text-4xl font-bold tracking-tight" style={{ color: "#FFFFFF" }}>
                         Question {currentQuestionIndex + 1} of {QUESTIONS.length}
                     </h1>
-                    <div className="h-1 w-full bg-white/10 rounded-full mt-6 overflow-hidden">
+                    <div className="h-1.5 w-full bg-white/10 rounded-full mt-6 overflow-hidden">
                         <div
-                            className="h-full bg-white transition-all duration-500 ease-out"
+                            className="h-full bg-gradient-to-r from-[#F6851B] to-[#FFB347] transition-all duration-500 ease-out"
                             style={{ width: `${((currentQuestionIndex + 1) / QUESTIONS.length) * 100}%` }}
                         />
                     </div>
                 </div>
 
-                <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                <Card className="bg-white/[0.07] border border-white/15 backdrop-blur-xl ring-1 ring-white/10 shadow-[0_24px_60px_rgba(0,0,0,0.45)] rounded-3xl">
                     <CardContent className="p-8 text-center space-y-8">
                         <div className="space-y-4">
-                            <h2 className="text-2xl font-medium leading-relaxed text-white">
+                            <h2 className="text-2xl font-medium leading-relaxed" style={{ color: "#FFFFFF" }}>
                                 &ldquo;{QUESTIONS[currentQuestionIndex]}&rdquo;
                             </h2>
                             <p className="text-white/60 text-sm">

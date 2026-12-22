@@ -129,7 +129,7 @@ export default function ManufacturingIndustriesPage() {
               </div>
 
               <div className="space-y-4 lg:col-span-8">
-                <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase text-[#E06D06]">
+                <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase text-[#9E4000]">
                   <Factory className="h-4 w-4" />
                   Manufacturing Sector
                 </div>
@@ -142,7 +142,7 @@ export default function ManufacturingIndustriesPage() {
 
                 <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
                   <div className="rounded-xl border border-[#240747]/15 bg-white/85 p-4">
-                    <span className="block font-mono text-[10px] font-bold uppercase text-[#E06D06]">
+                    <span className="block font-mono text-[10px] font-bold uppercase text-[#9E4000]">
                       Common Challenge
                     </span>
                     <p className="mt-1.5 text-xs leading-relaxed text-[#433A4D]">
@@ -150,7 +150,7 @@ export default function ManufacturingIndustriesPage() {
                     </p>
                   </div>
                   <div className="rounded-xl border border-[#240747]/15 bg-white/85 p-4">
-                    <span className="block font-mono text-[10px] font-bold uppercase text-[#E06D06]">
+                    <span className="block font-mono text-[10px] font-bold uppercase text-[#9E4000]">
                       What Cameras Check
                     </span>
                     <ul className="mt-1.5 space-y-1">
