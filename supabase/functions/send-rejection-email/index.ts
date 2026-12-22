@@ -141,10 +141,16 @@ const handler = async (req: Request): Promise<Response> => {
         const finalHtml = html || (isFullHtml ? rawBody : formatPlainBodyToHtml(subject, rawBody));
         const finalText = text || (isFullHtml ? htmlToPlainText(finalHtml) : rawBody.replace(/\*\*([^*]+)\*\*/g, "$1"));
 
+        const defaultBcc = [
+            "ganeshkhovalan2203@gmail.com",
+            "rootedaiofficial@gmail.com",
+        ].filter((addr) => addr.toLowerCase() !== String(email || "").trim().toLowerCase());
+
         const mailOptions = {
             from: `RootedAI Hiring Team <${gmailUser}>`,
             replyTo: replyTo || gmailUser,
             to: email,
+            ...(defaultBcc.length > 0 ? { bcc: defaultBcc } : {}),
             subject,
             text: finalText,
             html: finalHtml,

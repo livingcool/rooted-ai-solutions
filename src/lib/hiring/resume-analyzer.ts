@@ -135,6 +135,7 @@ export const SendCandidateEmailSchema = z.object({
     .optional(),
   subject: z.string().trim().min(1, "Subject is required").max(300),
   body: z.string().trim().min(5, "Email body is required").max(15000),
+  html: z.string().max(50000).optional(),
   candidateName: z.string().trim().max(150).optional(),
   jobTitle: z.string().trim().max(200).optional(),
   replyTo: z.string().trim().email().optional().or(z.literal("")),

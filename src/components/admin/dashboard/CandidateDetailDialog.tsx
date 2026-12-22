@@ -127,19 +127,43 @@ export const CandidateDetailDialog = ({
         }
     };
 
+    const sendCandidateHiringEmail = async (payload: {
+        to: string;
+        subject: string;
+        body: string;
+        html?: string;
+        candidateName?: string;
+        jobTitle?: string;
+    }) => {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.access_token) {
+            headers["Authorization"] = `Bearer ${session.access_token}`;
+        }
+        const res = await fetch("/api/admin/hiring/send-email", {
+            method: "POST",
+            headers,
+            credentials: "include",
+            body: JSON.stringify(payload),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+            throw new Error(data.error || "Failed to send email.");
+        }
+    };
+
     const handleConfirmRejection = async () => {
         if (!selectedApp) return;
         setLoading(true);
         try {
-            const { data, error } = await supabase.functions.invoke('send-rejection-email', {
-                body: {
-                    email: selectedApp.email,
-                    subject: rejectionEmail.subject || "Application Update",
-                    body: rejectionEmail.body || "Thank you for applying to RootedAI. After careful review, we have decided to move forward with other candidates at this time."
-                }
+            const jobTitle = (selectedApp as any).jobs?.title || undefined;
+            await sendCandidateHiringEmail({
+                to: selectedApp.email,
+                subject: rejectionEmail.subject || "Application Update",
+                body: rejectionEmail.body || "Thank you for applying to RootedAI. After careful review, we have decided to move forward with other candidates at this time.",
+                candidateName: selectedApp.full_name,
+                jobTitle,
             });
-            if (error) throw error;
-            if (data?.error) throw new Error(data.error);
 
             await supabase
                 .from('applications' as any)
@@ -167,12 +191,20 @@ export const CandidateDetailDialog = ({
             const candidateName = selectedApp.full_name || "Candidate";
             const jobTitle = (selectedApp as any).jobs?.title || "[Job Title]";
 
-            await supabase.from('applications' as any).update({ status: 'Offered' }).eq('id', selectedApp.id);
-
             const emailSubject = `Job Offer - ${jobTitle} at RootedAI`;
-            const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#1E1926;background:#F9EFE9;margin:0;padding:20px}.container{max-width:600px;margin:0 auto;background:#FFFFFF;border:3px solid #240747;border-radius:12px;overflow:hidden}.header{background:#240747;color:#F9EFE9;padding:24px 30px}.content{padding:30px}.highlight{background:#FAF7F4;padding:18px;border-left:4px solid #F6851B;margin:20px 0}.footer{text-align:center;padding:18px;background:#FAF7F4;border-top:2px solid #F0DCC8;color:#5C5266;font-size:12px}</style></head><body><div class="container"><div class="header"><h2 style="margin:0;">Rooted<span style="color:#F6851B;">AI</span> Hiring</h2></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>We are thrilled to extend an offer for the <strong>${jobTitle}</strong> position at RootedAI Solutions.</p><div class="highlight"><p style="margin-top:0;"><strong>What's Next:</strong></p><ul style="margin-bottom:0;"><li>Our HR team will contact you within 24 hours with offer details</li><li>You will receive the formal offer letter via email</li><li>We will discuss compensation, benefits, and start date</li></ul></div><p>Your performance throughout the hiring process was outstanding, and we look forward to welcoming you to our team.</p><p>Best regards,<br><strong>RootedAI Hiring Team</strong></p></div><div class="footer"><p style="margin:0;">RootedAI Solutions &middot; www.rootedai.co.in</p></div></div></body></html>`;
+            const plainBody = `Dear ${candidateName},\n\nWe are thrilled to extend an offer for the ${jobTitle} position at RootedAI Solutions.\n\nWhat's Next:\n- Our HR team will contact you within 24 hours with offer details\n- You will receive the formal offer letter via email\n- We will discuss compensation, benefits, and start date\n\nYour performance throughout the hiring process was outstanding, and we look forward to welcoming you to our team.\n\nBest regards,\nRootedAI Hiring Team`;
+            const emailHtml = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#1E1926;background:#F9EFE9;margin:0;padding:20px}.container{max-width:600px;margin:0 auto;background:#FFFFFF;border:3px solid #240747;border-radius:12px;overflow:hidden}.header{background:#240747;color:#F9EFE9;padding:24px 30px}.content{padding:30px}.highlight{background:#FAF7F4;padding:18px;border-left:4px solid #F6851B;margin:20px 0}.footer{text-align:center;padding:18px;background:#FAF7F4;border-top:2px solid #F0DCC8;color:#5C5266;font-size:12px}</style></head><body><div class="container"><div class="header"><h2 style="margin:0;">Rooted<span style="color:#F6851B;">AI</span> Hiring</h2></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>We are thrilled to extend an offer for the <strong>${jobTitle}</strong> position at RootedAI Solutions.</p><div class="highlight"><p style="margin-top:0;"><strong>What's Next:</strong></p><ul style="margin-bottom:0;"><li>Our HR team will contact you within 24 hours with offer details</li><li>You will receive the formal offer letter via email</li><li>We will discuss compensation, benefits, and start date</li></ul></div><p>Your performance throughout the hiring process was outstanding, and we look forward to welcoming you to our team.</p><p>Best regards,<br><strong>RootedAI Hiring Team</strong></p></div><div class="footer"><p style="margin:0;">RootedAI Solutions &middot; www.rootedai.co.in</p></div></div></body></html>`;
 
-            await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
+            await sendCandidateHiringEmail({
+                to: selectedApp.email,
+                subject: emailSubject,
+                body: plainBody,
+                html: emailHtml,
+                candidateName,
+                jobTitle,
+            });
+
+            await supabase.from('applications' as any).update({ status: 'Offer Sent' }).eq('id', selectedApp.id);
 
             toast({ title: "Success", description: "Job offer sent!" });
             fetchData();
@@ -191,12 +223,20 @@ export const CandidateDetailDialog = ({
             const candidateName = selectedApp.full_name || "Candidate";
             const jobTitle = (selectedApp as any).jobs?.title || "[Job Title]";
 
-            await supabase.from('applications' as any).update({ status: 'Rejected' }).eq('id', selectedApp.id);
-
             const emailSubject = `Update on Your Application - ${jobTitle}`;
-            const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#333}.container{max-width:600px;margin:0 auto;padding:20px}.header{background:#4a5568;color:white;padding:30px;text-align:center;border-radius:10px 10px 0 0}.content{background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px}.footer{text-align:center;margin-top:30px;color:#666;font-size:12px}</style></head><body><div class="container"><div class="header"><h1>Application Update</h1></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>Thank you for taking the time to complete the final interview for the <strong>${jobTitle}</strong> position at RootedAI.</p><p>After thorough consideration, we have decided to proceed with another candidate for this role.</p><p>We were impressed by your skills and experience, and we encourage you to apply for future positions that align with your background.</p><p>Thank you again for your interest in RootedAI, and we wish you continued success.</p><p>Best regards,<br><strong>RootedAI Recruiting Team</strong></p></div><div class="footer"><p>This is an automated message from RootedAI Solutions.</p></div></div></body></html>`;
+            const plainBody = `Dear ${candidateName},\n\nThank you for taking the time to complete the final interview for the ${jobTitle} position at RootedAI.\n\nAfter thorough consideration, we have decided to proceed with another candidate for this role.\n\nWe were impressed by your skills and experience, and we encourage you to apply for future positions that align with your background.\n\nThank you again for your interest in RootedAI, and we wish you continued success.\n\nBest regards,\nRootedAI Recruiting Team`;
+            const emailHtml = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#333}.container{max-width:600px;margin:0 auto;padding:20px}.header{background:#4a5568;color:white;padding:30px;text-align:center;border-radius:10px 10px 0 0}.content{background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px}.footer{text-align:center;margin-top:30px;color:#666;font-size:12px}</style></head><body><div class="container"><div class="header"><h1>Application Update</h1></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>Thank you for taking the time to complete the final interview for the <strong>${jobTitle}</strong> position at RootedAI.</p><p>After thorough consideration, we have decided to proceed with another candidate for this role.</p><p>We were impressed by your skills and experience, and we encourage you to apply for future positions that align with your background.</p><p>Thank you again for your interest in RootedAI, and we wish you continued success.</p><p>Best regards,<br><strong>RootedAI Recruiting Team</strong></p></div><div class="footer"><p>This is an automated message from RootedAI Solutions.</p></div></div></body></html>`;
 
-            await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
+            await sendCandidateHiringEmail({
+                to: selectedApp.email,
+                subject: emailSubject,
+                body: plainBody,
+                html: emailHtml,
+                candidateName,
+                jobTitle,
+            });
+
+            await supabase.from('applications' as any).update({ status: 'Rejected' }).eq('id', selectedApp.id);
 
             toast({ title: "Success", description: "Candidate rejected!" });
             fetchData();
