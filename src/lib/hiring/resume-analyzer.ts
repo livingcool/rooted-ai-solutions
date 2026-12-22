@@ -530,7 +530,7 @@ export class GroqRateLimitError extends Error {
   }
 }
 
-const GROQ_SCREENING_MODELS = [
+export const GROQ_SCREENING_MODELS = [
   "openai/gpt-oss-120b",
   "llama-3.3-70b-versatile",
   "openai/gpt-oss-20b",
@@ -666,7 +666,7 @@ async function callSingleGroqModel(params: {
   return JSON.parse(cleaned) as Record<string, unknown>;
 }
 
-async function callGroqJson(params: {
+export async function callGroqJson(params: {
   model: string;
   systemPrompt: string;
   userPrompt: string;

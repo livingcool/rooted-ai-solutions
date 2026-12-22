@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import ReactMarkdown from 'react-markdown';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { Job, JobApplication } from "@/types/hiring";
-import { Loader2, Sparkles, LogOut, FileText, Briefcase, Plus, Users, Mail, FileSearch } from "lucide-react";
+import { Loader2, Sparkles, LogOut, FileText, Briefcase, Plus, Users, Mail, FileSearch, Bot } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -22,17 +23,23 @@ import {
 
 // Imported Components
 import { CandidateDetailDialog } from "@/components/admin/dashboard/CandidateDetailDialog";
-import { JobApplicationsTable } from "@/components/admin/dashboard/JobApplicationsTable";
+import {
+    JobApplicationsTable,
+    type ExternalTableFilterCommand,
+} from "@/components/admin/dashboard/JobApplicationsTable";
+import { HiringAgentCopilot } from "@/components/admin/dashboard/HiringAgentCopilot";
 import { JobPostingsList } from "@/components/admin/dashboard/JobPostingsList";
 import { JobPostingDialog } from "@/components/admin/dashboard/JobPostingDialog";
 import { EnhancedTokenUsageStats } from "@/components/admin/dashboard/EnhancedTokenUsageStats";
 import { ResumeScreenerPanel } from "@/components/admin/dashboard/ResumeScreenerPanel";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import RootedLogo from "@/components/ui/RootedLogo";
+import type { UiCommand } from "@/lib/hiring/agent";
 
 export default function AdminHiringDashboardPage() {
     const { toast } = useToast();
     const router = useRouter();
+    const db = supabase as unknown as SupabaseClient;
 
     // State
     const [jobs, setJobs] = useState<Job[]>([]);
@@ -44,6 +51,9 @@ export default function AdminHiringDashboardPage() {
     const [editingJob, setEditingJob] = useState<Job | null>(null);
     const [activeDashboardTab, setActiveDashboardTab] = useState("applications");
     const [selectedScreenerJobId, setSelectedScreenerJobId] = useState<string>("");
+    const [isCopilotOpen, setIsCopilotOpen] = useState(false);
+    const [externalFilterCommand, setExternalFilterCommand] =
+        useState<ExternalTableFilterCommand | null>(null);
 
     const [newJob, setNewJob] = useState({
         title: "",
@@ -60,19 +70,14 @@ export default function AdminHiringDashboardPage() {
     const [hiringReport, setHiringReport] = useState("");
     const [isGeneratingReport, setIsGeneratingReport] = useState(false);
 
-    useEffect(() => {
-        checkUser();
-        fetchData();
-    }, []);
-
-    const checkUser = async () => {
+    const checkUser = useCallback(async () => {
         const { data: { session } } = await supabase.auth.getSession();
         const demoAccess = localStorage.getItem("demo_access");
         
         if (!session && !demoAccess) {
             router.push("/login");
         }
-    };
+    }, [router]);
 
     const handleLogout = async () => {
         await supabase.auth.signOut();
@@ -80,25 +85,25 @@ export default function AdminHiringDashboardPage() {
         router.push("/login");
     };
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         try {
-            const { data: jobsData, error: jobsError } = await supabase
-                .from('jobs' as any)
+            const { data: jobsData, error: jobsError } = await db
+                .from('jobs')
                 .select('*')
                 .order('created_at', { ascending: false });
 
             if (jobsError) throw jobsError;
-            setJobs(jobsData as unknown as Job[]);
+            setJobs((jobsData || []) as unknown as Job[]);
 
-            const { data: appsData, error: appsError } = await supabase
-                .from('applications' as any)
+            const { data: appsData, error: appsError } = await db
+                .from('applications')
                 .select('*, jobs(id, title, description, technical_problem_statement), interviews(*), technical_assessments(*), final_interviews(*)')
                 .order('created_at', { ascending: false });
 
             if (appsError) throw appsError;
-            setApplications(appsData as any[]);
+            setApplications((appsData || []) as unknown as JobApplication[]);
 
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Error fetching data:', error);
             toast({
                 title: "Error",
@@ -108,18 +113,23 @@ export default function AdminHiringDashboardPage() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [db, toast]);
+
+    useEffect(() => {
+        void checkUser();
+        void fetchData();
+    }, [checkUser, fetchData]);
 
     // Sync selectedApp when applications list updates
     useEffect(() => {
-        if (selectedApp) {
-            const updatedApp = applications.find(app => app.id === selectedApp.id);
-            if (updatedApp) {
-                if (JSON.stringify(updatedApp) !== JSON.stringify(selectedApp)) {
-                    setSelectedApp(updatedApp);
-                }
+        setSelectedApp((prev) => {
+            if (!prev) return null;
+            const updatedApp = applications.find(app => app.id === prev.id);
+            if (updatedApp && JSON.stringify(updatedApp) !== JSON.stringify(prev)) {
+                return updatedApp;
             }
-        }
+            return prev;
+        });
     }, [applications]);
 
     const handleUpdateJob = async (e: React.FormEvent) => {
@@ -127,8 +137,8 @@ export default function AdminHiringDashboardPage() {
         if (!editingJob) return;
         setLoading(true);
         try {
-            const { error } = await supabase
-                .from('jobs' as any)
+            const { error } = await db
+                .from('jobs')
                 .update({
                     title: newJob.title,
                     description: newJob.description,
@@ -147,7 +157,7 @@ export default function AdminHiringDashboardPage() {
             setEditingJob(null);
             fetchData();
             setNewJob({ title: "", description: "", requirements: "", type: "Full-time", location: "Remote", salary_range: "", department: "Engineering" });
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Error updating job:", error);
             toast({ title: "Error", description: "Failed to update job.", variant: "destructive" });
         } finally {
@@ -159,8 +169,8 @@ export default function AdminHiringDashboardPage() {
         e.preventDefault();
         setLoading(true);
         try {
-            const { error } = await supabase
-                .from('jobs' as any)
+            const { error } = await db
+                .from('jobs')
                 .insert({
                     title: newJob.title,
                     description: newJob.description,
@@ -178,7 +188,7 @@ export default function AdminHiringDashboardPage() {
             setIsPostJobOpen(false);
             fetchData();
             setNewJob({ title: "", description: "", requirements: "", type: "Full-time", location: "Remote", salary_range: "", department: "Engineering" });
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Error posting job:", error);
             toast({ title: "Error", description: "Failed to post job.", variant: "destructive" });
         } finally {
@@ -212,7 +222,7 @@ export default function AdminHiringDashboardPage() {
             }));
 
             toast({ title: "AI Enhancement Complete", description: "Job description and requirements have been polished." });
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Error enhancing description:", error);
             toast({ title: "Error", description: "Failed to enhance description.", variant: "destructive" });
         } finally {
@@ -223,11 +233,11 @@ export default function AdminHiringDashboardPage() {
     const handleCloseJob = async (jobId: string) => {
         setLoading(true);
         try {
-            const { error } = await supabase.from('jobs' as any).update({ is_active: false }).eq('id', jobId);
+            const { error } = await db.from('jobs').update({ is_active: false }).eq('id', jobId);
             if (error) throw error;
             toast({ title: "Success", description: "Job closed successfully!" });
             fetchData();
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Error closing job:", error);
             toast({ title: "Error", description: "Failed to close job.", variant: "destructive" });
         } finally {
@@ -239,11 +249,11 @@ export default function AdminHiringDashboardPage() {
         if (!confirm("Are you sure you want to delete this job? This action cannot be undone.")) return;
         setLoading(true);
         try {
-            const { error } = await supabase.from('jobs' as any).delete().eq('id', jobId);
+            const { error } = await db.from('jobs').delete().eq('id', jobId);
             if (error) throw error;
             toast({ title: "Success", description: "Job deleted successfully!" });
             fetchData();
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Error deleting job:", error);
             toast({ title: "Error", description: "Failed to delete job.", variant: "destructive" });
         } finally {
@@ -264,9 +274,10 @@ export default function AdminHiringDashboardPage() {
             toast({ title: "Success", description: "Application and all data deleted successfully!" });
             setSelectedApp(null);
             fetchData();
-        } catch (error: any) {
+        } catch (error: unknown) {
+            const msg = error instanceof Error ? error.message : "Failed to delete application.";
             console.error("Error deleting application:", error);
-            toast({ title: "Error", description: error.message || "Failed to delete application.", variant: "destructive" });
+            toast({ title: "Error", description: msg, variant: "destructive" });
         } finally {
             setLoading(false);
         }
@@ -280,12 +291,44 @@ export default function AdminHiringDashboardPage() {
             const { data, error } = await supabase.functions.invoke('generate-hiring-report');
             if (error) throw error;
             setHiringReport(data.report);
-        } catch (error: any) {
+        } catch (error: unknown) {
+            const msg = error instanceof Error ? error.message : "Failed to generate report.";
             console.error("Error generating report:", error);
             setHiringReport("**Error generating report.** Please try again.");
-            toast({ title: "Error", description: error.message || "Failed to generate report.", variant: "destructive" });
+            toast({ title: "Error", description: msg, variant: "destructive" });
         } finally {
             setIsGeneratingReport(false);
+        }
+    };
+
+    const handleOpenCandidateById = (appId: string) => {
+        const match = applications.find((a) => a.id === appId);
+        if (match) {
+            setSelectedApp(match);
+        }
+    };
+
+    const handleApplyCopilotUiCommand = (cmd: UiCommand) => {
+        if (cmd.tab) {
+            setActiveDashboardTab(cmd.tab);
+        }
+        if (
+            cmd.search !== undefined ||
+            cmd.roleFilter !== undefined ||
+            cmd.statusFilter !== undefined ||
+            cmd.scorePreset !== undefined
+        ) {
+            setActiveDashboardTab("applications");
+            setExternalFilterCommand({
+                search: cmd.search,
+                roleFilter: cmd.roleFilter,
+                statusFilter: cmd.statusFilter,
+                scorePreset: cmd.scorePreset,
+                nonce: Date.now(),
+            });
+        }
+        if (cmd.openCandidateId) {
+            handleOpenCandidateById(cmd.openCandidateId);
         }
     };
 
@@ -313,6 +356,13 @@ export default function AdminHiringDashboardPage() {
                         <p className="text-[#F9EFE9]/60 font-medium italic">Manage tactical roles, intelligence applications, and AI mission reports.</p>
                     </div>
                     <div className="flex flex-wrap gap-4">
+                        <button
+                            onClick={() => setIsCopilotOpen(true)}
+                            className="nb-btn bg-[#F6851B] text-[#1E1926] border-2 border-[#240747] font-black shadow-[4px_4px_0_#F9EFE9] hover:translate-y-[-1px]"
+                        >
+                            <Bot className="w-4 h-4 mr-2" />
+                            AI Copilot (⌘K)
+                        </button>
                         <Link
                             href="/lead-pipeline"
                             className="nb-btn nb-btn-ghost border-[#F6851B]/60 text-[#F6851B] hover:bg-[#F6851B]/10"
@@ -393,6 +443,7 @@ export default function AdminHiringDashboardPage() {
                                     handleDeleteApplication={handleDeleteApplication}
                                     jobs={jobs}
                                     onRefresh={fetchData}
+                                    externalFilterCommand={externalFilterCommand}
                                 />
                             </div>
                         </div>
@@ -496,6 +547,27 @@ export default function AdminHiringDashboardPage() {
                     </div>
                 </DialogContent>
             </Dialog>
+            <HiringAgentCopilot
+                open={isCopilotOpen}
+                onOpenChange={setIsCopilotOpen}
+                jobs={jobs}
+                applications={applications}
+                activeJobId={selectedScreenerJobId}
+                onApplyUiCommand={handleApplyCopilotUiCommand}
+                onOpenCandidate={handleOpenCandidateById}
+                onRefresh={fetchData}
+            />
+
+            {!isCopilotOpen && (
+                <button
+                    type="button"
+                    onClick={() => setIsCopilotOpen(true)}
+                    className="fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-2xl border-4 border-[#240747] bg-[#F6851B] px-5 py-3 text-xs font-black uppercase tracking-wider text-[#1E1926] shadow-[6px_6px_0_#240747] transition hover:translate-y-[-2px]"
+                >
+                    <Bot className="h-4 w-4" />
+                    AI Copilot (⌘K)
+                </button>
+            )}
         </div>
     );
 }

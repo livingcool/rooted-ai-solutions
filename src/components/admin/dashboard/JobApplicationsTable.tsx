@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Table,
   TableBody,
@@ -34,12 +34,21 @@ import {
   UserX,
 } from "lucide-react";
 
+export interface ExternalTableFilterCommand {
+  search?: string;
+  roleFilter?: string;
+  statusFilter?: string;
+  scorePreset?: ScorePreset;
+  nonce: number;
+}
+
 interface JobApplicationsTableProps {
   applications: JobApplication[];
   setSelectedApp: (app: JobApplication) => void;
   handleDeleteApplication: (id: string) => void;
   jobs?: Job[];
   onRefresh?: () => void;
+  externalFilterCommand?: ExternalTableFilterCommand | null;
 }
 
 type ScorePreset =
@@ -103,6 +112,7 @@ export const JobApplicationsTable = ({
   handleDeleteApplication,
   jobs = [],
   onRefresh,
+  externalFilterCommand,
 }: JobApplicationsTableProps) => {
   const { toast } = useToast();
 
@@ -152,6 +162,14 @@ export const JobApplicationsTable = ({
     }
     return Array.from(map.entries()).map(([id, title]) => ({ id, title }));
   }, [jobs, applications]);
+
+  useEffect(() => {
+    if (!externalFilterCommand) return;
+    setSearchQuery(externalFilterCommand.search ?? "");
+    setRoleFilter(externalFilterCommand.roleFilter ?? "all");
+    setStatusFilter(externalFilterCommand.statusFilter ?? "all");
+    applyScorePreset(externalFilterCommand.scorePreset ?? "all");
+  }, [externalFilterCommand]);
 
   const applyScorePreset = (preset: ScorePreset) => {
     setScorePreset(preset);
