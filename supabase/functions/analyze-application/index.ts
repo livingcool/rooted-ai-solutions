@@ -1,6 +1,7 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import * as pdfjsLib from 'npm:pdfjs-dist@4.0.379';
+import { callGroqChatWithGate } from "../_shared/groq-client.ts";
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -139,49 +140,34 @@ Provide your analysis in JSON format with these fields:
 - missing_skills: array of strings - Top 3-5 missing or weak areas
 - recommendation: string - "Strong Hire", "Maybe", or "Pass"`;
 
-        const chatResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-                "Authorization": `Bearer ${groqKey}`,
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                model: "openai/gpt-oss-120b",
-                messages: [
-                    {
-                        role: "system",
-                        content: systemPrompt
-                    },
-                    {
-                        role: "user",
-                        content: `Job Title: ${jobTitle}\n\nJob Description: ${jobDescription}\n\nRequirements: ${jobRequirements}\n\nCandidate Resume:\n${text}`
-                    }
-                ],
-                temperature: 0.2,
-                reasoning_effort: "low",
-                include_reasoning: false,
-                max_completion_tokens: 1800,
-                response_format: { type: "json_object" }
-            })
+        const { data: chatJson } = await callGroqChatWithGate({
+            supabase: supabaseAdmin,
+            groqKey,
+            models: [
+                "openai/gpt-oss-120b",
+                "llama-3.3-70b-versatile",
+                "openai/gpt-oss-20b",
+                "llama-3.1-8b-instant",
+            ],
+            messages: [
+                {
+                    role: "system",
+                    content: systemPrompt
+                },
+                {
+                    role: "user",
+                    content: `Job Title: ${jobTitle}\n\nJob Description: ${jobDescription}\n\nRequirements: ${jobRequirements}\n\nCandidate Resume:\n${text}`
+                }
+            ],
+            temperature: 0.2,
+            maxCompletionTokens: 1800,
+            responseFormat: { type: "json_object" },
+            functionName: "analyze-application",
         });
-
-        if (!chatResponse.ok) {
-            const errorText = await chatResponse.text();
-            console.error("Groq API Error:", errorText);
-            throw new Error(`Groq API Error: ${chatResponse.status} - ${errorText}`);
-        }
-
-        const chatJson = await chatResponse.json();
-
-        if (chatJson.error) {
-            console.error("Groq API Error:", chatJson.error);
-            throw new Error(`Groq API Error: ${chatJson.error.message}`);
-        }
 
         const aiContent = chatJson.choices[0].message.content;
         let analysisData;
         try {
-            // Sanitize content: remove markdown code blocks if present
             const cleanContent = aiContent.replace(/```json\n?|\n?```/g, "").trim();
             analysisData = JSON.parse(cleanContent);
         } catch (e) {
@@ -190,25 +176,11 @@ Provide your analysis in JSON format with these fields:
             throw new Error("Failed to parse AI response as JSON");
         }
 
-        // Ensure summary exists
         if (!analysisData.summary && analysisData.analysis) analysisData.summary = analysisData.analysis;
         if (!analysisData.summary && analysisData.feedback) analysisData.summary = analysisData.feedback;
         if (!analysisData.summary) analysisData.summary = "No detailed summary provided by AI.";
 
         console.log("AI Success, Match Score:", analysisData.match_score);
-
-        // Log token usage
-        if (chatJson.usage) {
-            await supabaseAdmin.from('ai_usage_logs').insert({
-                provider: 'groq',
-                model: 'openai/gpt-oss-120b',
-                input_tokens: chatJson.usage.prompt_tokens,
-                output_tokens: chatJson.usage.completion_tokens,
-                total_tokens: chatJson.usage.total_tokens,
-                function_name: 'analyze-application',
-                status: 'success'
-            });
-        }
 
         // 6. Save Results
         const status = analysisData.match_score >= 70 ? 'AI Assessed' : 'Rejected';

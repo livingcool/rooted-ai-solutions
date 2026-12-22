@@ -1,7 +1,5 @@
-'use client';
+import { redirect } from "next/navigation";
 
-import { CommunicationAssessmentRunner } from "@/components/hiring/CommunicationAssessmentRunner";
-
-export default function AssessmentPage() {
-    return <CommunicationAssessmentRunner completionRedirect="/candidate-status" />;
+export default function AssessmentRedirectPage() {
+    redirect("/final-interview-login");
 }

@@ -23,6 +23,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { LillyLogo } from "@/components/ui/LillyLogo";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import type { Job, JobApplication } from "@/types/hiring";
@@ -443,14 +444,10 @@ export function HiringAgentCopilot({
           {/* Sleek Gradient Header */}
           <div className="relative flex items-center justify-between gap-2 bg-gradient-to-r from-[#240747] via-[#340E63] to-[#240747] px-4 py-3.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <motion.div
-                animate={{ rotate: [0, 6, -6, 0] }}
-                transition={{ repeat: Infinity, duration: 5, ease: "easeInOut" }}
-                className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#F6851B] to-[#FFB347] text-[#1E1926] shadow-md shadow-[#F6851B]/30"
-              >
-                <Sparkles className="h-4 w-4" />
+              <div className="relative shrink-0">
+                <LillyLogo size={38} />
                 <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#240747] bg-emerald-400" />
-              </motion.div>
+              </div>
 
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -584,9 +581,9 @@ export function HiringAgentCopilot({
                   className="space-y-2.5"
                 >
                   {/* Lilly Bubble */}
-                  <div className="rounded-2xl rounded-tl-sm bg-white p-3.5 shadow-sm ring-1 ring-[#240747]/10 space-y-2">
+                  <div className="rounded-2xl rounded-tl-sm bg-white/80 backdrop-blur-md p-3.5 shadow-sm ring-1 ring-[#240747]/10 space-y-2">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F6851B]">
-                      <Sparkles className="h-3 w-3" />
+                      <LillyLogo size={16} animated={false} variant="bare" />
                       Lilly
                     </div>
                     <p className="text-xs font-medium leading-relaxed text-[#240747]">

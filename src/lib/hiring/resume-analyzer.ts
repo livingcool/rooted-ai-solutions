@@ -2,6 +2,10 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/leads/pipeline";
+import {
+  recordServerGroqHeaders,
+  reserveServerGroqSlot,
+} from "@/lib/ai/groq-gateway";
 
 export const MAX_RESUME_BYTES = 8 * 1024 * 1024; // 8 MB
 export const ALLOWED_RESUME_EXTENSIONS = ["pdf", "docx", "txt", "md"] as const;
@@ -501,6 +505,9 @@ async function logAiUsage(params: {
     prompt_tokens?: number;
     completion_tokens?: number;
     total_tokens?: number;
+    prompt_tokens_details?: {
+      cached_tokens?: number;
+    };
   };
   functionName: string;
   status: "success" | "error";
@@ -513,6 +520,7 @@ async function logAiUsage(params: {
       input_tokens: params.usage?.prompt_tokens ?? 0,
       output_tokens: params.usage?.completion_tokens ?? 0,
       total_tokens: params.usage?.total_tokens ?? 0,
+      cached_tokens: params.usage?.prompt_tokens_details?.cached_tokens ?? 0,
       function_name: params.functionName,
       status: params.status,
     });
@@ -590,6 +598,23 @@ async function callSingleGroqModel(params: {
   maxTokens: number;
   functionName: string;
 }): Promise<Record<string, unknown>> {
+  const estimatedTokens =
+    Math.ceil((params.systemPrompt.length + params.userPrompt.length) / 4) +
+    Math.min(params.maxTokens, 1000);
+  const slot = await reserveServerGroqSlot(params.model, estimatedTokens);
+  if (!slot.allowed) {
+    if (slot.blockedReason === "rpd_exhausted") {
+      throw new GroqRateLimitError(
+        `Daily request quota exhausted for ${params.model}.`,
+        60
+      );
+    }
+    throw new GroqRateLimitError(
+      `Groq TPM/queue busy for ${params.model}.`,
+      15
+    );
+  }
+
   const payload: Record<string, unknown> = {
     model: params.model,
     messages: [
@@ -617,16 +642,21 @@ async function callSingleGroqModel(params: {
 
   if (!response.ok) {
     const errText = await response.text();
+    const waitSec =
+      response.status === 429
+        ? parseRetrySeconds(errText, response.headers.get("retry-after"))
+        : null;
+    await recordServerGroqHeaders(
+      params.model,
+      response,
+      waitSec ? waitSec * 1000 : null
+    );
     await logAiUsage({
       model: params.model,
       functionName: params.functionName,
       status: "error",
     });
-    if (response.status === 429) {
-      const waitSec = parseRetrySeconds(
-        errText,
-        response.headers.get("retry-after")
-      );
+    if (response.status === 429 && waitSec !== null) {
       throw new GroqRateLimitError(
         `Groq rate limit reached for ${params.model}. Retry in ${waitSec}s.`,
         waitSec
@@ -635,6 +665,8 @@ async function callSingleGroqModel(params: {
     throw new Error(`Groq API error (${response.status}): ${errText}`);
   }
 
+  await recordServerGroqHeaders(params.model, response);
+
   const json = (await response.json()) as {
     error?: { message?: string };
     choices?: Array<{ message?: { content?: string } }>;
@@ -642,6 +674,9 @@ async function callSingleGroqModel(params: {
       prompt_tokens?: number;
       completion_tokens?: number;
       total_tokens?: number;
+      prompt_tokens_details?: {
+        cached_tokens?: number;
+      };
     };
   };
 

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { callGroqChatWithGate, callGroqWhisperWithGate } from "../_shared/groq-client.ts";
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -17,22 +18,21 @@ const DEFAULT_GREETING =
 
 const MAX_INTERVIEW_TURNS = 7;
 
-function sleep(ms: number) {
-    return new Promise((res) => setTimeout(res, ms));
-}
+// Static system prompt kept invariant across turns/candidates to maximize Groq prompt-cache hits
+const INTERVIEWER_STATIC_SYSTEM_PROMPT = `You are the AI Recruiter for RootedAI Solutions conducting a structured Final Interview.
 
-function parseRetryAfterMs(errText: string, retryHeader: string | null): number {
-    if (retryHeader) {
-        const parsed = Number(retryHeader);
-        if (Number.isFinite(parsed) && parsed > 0) return Math.min(Math.ceil(parsed * 1000), 30000);
-    }
-    const secMatch = errText.match(/try again in\s+([\d.]+)s/i);
-    if (secMatch?.[1]) {
-        const ms = Number(secMatch[1]) * 1000;
-        if (Number.isFinite(ms) && ms > 0) return Math.min(Math.ceil(ms), 30000);
-    }
-    return 3000;
-}
+STRICT TURN BUDGET (MAX 7 TURNS TOTAL):
+- Follow the exact Stage Directive provided in the user message for the current turn.
+- Ask at most ONE short, direct question per turn (never stack multiple questions, never repeat earlier stages).
+- Be professional, concise, and friendly.
+- Output VALID JSON ONLY (no markdown fences).
+
+OUTPUT FORMAT (JSON):
+Standard (when Current Turn < 7 and not ending):
+{"reply": "...", "confidence_score": 0.5, "is_interview_complete": false}
+
+Final (MANDATORY on Turn 7 or when ending):
+{"reply": "Thank you for completing the final interview with RootedAI! Our recruiting team will review your session and follow up shortly. Goodbye!", "confidence_score": 0.8, "is_interview_complete": true, "evaluation": {"technical_score": 0-10, "communication_score": 0-10, "behaviour_score": 0-10, "culture_fit_score": 0-10, "recommendation": "Strong Hire" | "Hire" | "No Hire", "reasoning_summary": ["bullet 1", "bullet 2"]}}`;
 
 function normalizeRecommendation(raw: unknown): "Strong Hire" | "Hire" | "No Hire" {
     const s = String(raw ?? "").trim().toLowerCase();
@@ -137,7 +137,6 @@ serve(async (req) => {
             ["Analyzed", "Completed", "Offer", "Rejected"].includes(session.status) ||
             completedUserTurns >= MAX_INTERVIEW_TURNS;
 
-        // Handle initialization / token verification check on page load
         if (action === "init") {
             return new Response(
                 JSON.stringify({
@@ -178,112 +177,62 @@ serve(async (req) => {
                 ? resumeText.substring(0, 1000).replace(/\s+/g, " ")
                 : (session.project_questions?.context || "").substring(0, 500);
 
-        // 2. Transcribe Audio (Whisper) with retry
+        // 2. Transcribe Audio (Whisper) via rate-gated gateway
         let userText = "";
         if (audioFile && audioFile.size > 0) {
             const previousContext = session.transcript ? session.transcript.slice(-300) : "";
             const whisperName = inferAudioFilename(audioFile);
-
-            for (let attempt = 1; attempt <= 3; attempt++) {
-                const transData = new FormData();
-                transData.append("file", audioFile, whisperName);
-                transData.append("model", "whisper-large-v3-turbo");
-                transData.append("language", "en");
-                transData.append("temperature", "0");
-                transData.append("prompt", `Technical interview about ${jobTitle}. Context: ${previousContext}`);
-
-                const transResp = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-                    method: "POST",
-                    headers: { Authorization: `Bearer ${groqKey}` },
-                    body: transData,
+            try {
+                const transJson = await callGroqWhisperWithGate({
+                    supabase,
+                    groqKey,
+                    file: audioFile,
+                    filename: whisperName,
+                    prompt: `Technical interview about ${jobTitle}. Context: ${previousContext}`,
+                    responseFormat: "verbose_json",
+                    functionName: "conduct-ai-interview-whisper",
                 });
-
-                if (transResp.status === 429 && attempt < 3) {
-                    const errTxt = await transResp.text().catch(() => "");
-                    await sleep(parseRetryAfterMs(errTxt, transResp.headers.get("retry-after")));
-                    continue;
-                }
-
-                if (!transResp.ok) {
-                    const errTxt = await transResp.text().catch(() => "");
-                    console.error("Transcription HTTP Error:", transResp.status, errTxt);
-                    userText = "[Audio received but transcription temporarily failed]";
-                    break;
-                }
-
-                const transJson = await transResp.json();
                 userText = String(transJson.text ?? "").trim() || "[No speech detected]";
-
-                // Log Whisper usage
-                try {
-                    const approxSec = Math.max(1, Math.round(audioFile.size / 16000));
-                    await supabase.from("ai_usage_logs").insert({
-                        provider: "groq",
-                        model: "whisper-large-v3-turbo",
-                        input_tokens: approxSec,
-                        output_tokens: userText.length,
-                        total_tokens: approxSec + userText.length,
-                        function_name: "conduct-ai-interview-whisper",
-                        status: "success",
-                    });
-                } catch (logErr) {
-                    console.warn("Whisper usage log failed:", logErr);
-                }
-                break;
+            } catch (transErr) {
+                console.error("Transcription Error:", transErr);
+                userText = "[Audio received but transcription temporarily failed]";
             }
         }
 
-        // 3. Analyze Video Frame (Qwen Vision) - Non-fatal if rate-limited
-        let visionContext = "No video frame.";
-        if (videoFrame && videoFrame.startsWith("data:image")) {
-            try {
-                const visionResp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${groqKey}`,
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                        model: "qwen/qwen3.8-27b",
-                        reasoning_format: "hidden",
-                        max_completion_tokens: 300,
-                        messages: [
-                            {
-                                role: "user",
-                                content: [
-                                    { type: "text", text: "Candidate webcam check. Reply with 'Normal' if candidate is visible and attentive, or a brief 5-word issue." },
-                                    { type: "image_url", image_url: { url: videoFrame } },
-                                ],
-                            },
-                        ],
-                    }),
-                });
-                const visionJson = await visionResp.json();
+        // 3. Analyze Video Frame on sampled turns (1, 4, 7 or forceEnd) to save 57% vision RPD/TPM
+        let visionContext = "Vision sampled on key turns (not sampled this turn).";
+        const shouldRunVision = (currentTurn === 1 || currentTurn === 4 || currentTurn === MAX_INTERVIEW_TURNS || forceEnd) &&
+            Boolean(videoFrame && videoFrame.startsWith("data:image"));
 
-                if (!visionResp.ok || visionJson.error) {
-                    console.warn("Vision API Error:", visionJson.error || visionResp.status);
-                    visionContext = "Vision check unavailable";
-                } else {
-                    visionContext = String(visionJson.choices?.[0]?.message?.content ?? "").trim() || "Normal";
-                    if (visionJson.usage) {
-                        await supabase.from("ai_usage_logs").insert({
-                            provider: "groq",
-                            model: "qwen/qwen3.8-27b",
-                            input_tokens: visionJson.usage.prompt_tokens || 0,
-                            output_tokens: visionJson.usage.completion_tokens || 0,
-                            total_tokens: visionJson.usage.total_tokens || 0,
-                            function_name: "conduct-ai-interview",
-                            status: "success",
-                        });
-                    }
-                }
+        if (shouldRunVision && videoFrame) {
+            try {
+                const { data: visionJson } = await callGroqChatWithGate({
+                    supabase,
+                    groqKey,
+                    models: ["qwen/qwen3.8-27b"],
+                    messages: [
+                        {
+                            role: "user",
+                            content: [
+                                { type: "text", text: "Candidate webcam check. Reply with 'Normal' if candidate is visible and attentive, or a brief 5-word issue." },
+                                { type: "image_url", image_url: { url: videoFrame } },
+                            ],
+                        },
+                    ],
+                    maxCompletionTokens: 300,
+                    functionName: "conduct-ai-interview",
+                    useVisionHiddenReasoning: true,
+                });
+                visionContext = String(visionJson.choices?.[0]?.message?.content ?? "").trim() || "Normal";
             } catch (visionErr) {
                 console.warn("Vision check skipped:", visionErr);
                 visionContext = "Vision check unavailable";
             }
+        } else if (videoFrame && videoFrame.startsWith("data:image")) {
+            visionContext = "Normal (camera active)";
         }
 
-        // 4. Generate AI Response
+        // 4. Generate AI Response via rate-gated gateway
         let fullTranscript = session.transcript || "";
         if (!fullTranscript.trim()) {
             fullTranscript = `AI: ${DEFAULT_GREETING}\n`;
@@ -308,113 +257,33 @@ serve(async (req) => {
             ? "FINAL TURN REACHED. You MUST END the interview NOW. Set is_interview_complete: true, output the full evaluation object, and do NOT ask any more questions."
             : (stageDirectiveByTurn[currentTurn] || stageDirectiveByTurn[MAX_INTERVIEW_TURNS]);
 
-        const systemPrompt = `
-You are AI-Recruiter for RootedAI. Interview candidate (${candidateName}) for: ${jobTitle}.
-Context:
-- Role: ${jobDescription}
-- Skills: ${jobRequirements}
-- Type: ${experienceLevel}
-- Resume: ${extendedContext}
-- Visual: ${visionContext}
+        const dynamicUserPrompt = `Candidate: ${candidateName}
+Role: ${jobTitle} (${experienceLevel})
+Role Summary: ${jobDescription}
+Skills: ${jobRequirements}
+Resume Context: ${extendedContext}
+Current Turn: ${currentTurn} of ${MAX_INTERVIEW_TURNS}
+Stage Directive: ${currentDirective}
+Vision Check: ${visionContext}
 
-STRICT TURN BUDGET (MAX ${MAX_INTERVIEW_TURNS} TURNS TOTAL):
-- Current Turn: ${currentTurn} of ${MAX_INTERVIEW_TURNS}
-- Instruction for THIS turn: ${currentDirective}
-- Ask at most ONE short, direct question (never stack multiple questions, never repeat earlier stages).
-- Output JSON ONLY.
-
-OUTPUT FORMAT (JSON):
-Standard (ONLY when Current Turn < ${MAX_INTERVIEW_TURNS} and not ending):
-{"reply": "...", "confidence_score": 0.5, "is_interview_complete": false}
-Final (MANDATORY on Turn ${MAX_INTERVIEW_TURNS} or when ending):
-{"reply": "Thank you for completing the final interview with RootedAI! Our recruiting team will review your session and follow up shortly. Goodbye!", "confidence_score": 0.8, "is_interview_complete": true, "evaluation": {"technical_score": 0-10, "communication_score": 0-10, "behaviour_score": 0-10, "culture_fit_score": 0-10, "recommendation": "Strong Hire" | "Hire" | "No Hire", "reasoning_summary": ["bullet 1", "bullet 2"]}}
-
-History:
+Transcript History:
 ${transcriptHistory}
 
-Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Exit / Submit Early')" : ""}
-`;
+Candidate Just Said: "${userText || "..."}" ${forceEnd ? "(User clicked 'Exit / Submit Early')" : ""}`;
 
-        let chatJson: any = null;
-        let usedChatModel: string = CHAT_FALLBACK_MODELS[0];
-        let lastChatErr: unknown = null;
-
-        for (const candidateModel of CHAT_FALLBACK_MODELS) {
-            usedChatModel = candidateModel;
-            for (let attempt = 1; attempt <= 2; attempt++) {
-                try {
-                    const payload: Record<string, unknown> = {
-                        model: candidateModel,
-                        messages: [
-                            { role: "system", content: systemPrompt },
-                            { role: "user", content: `(Candidate just said): "${userText || "..."}" \n(Vision analysis): ${visionContext}` },
-                        ],
-                        max_completion_tokens: 1200,
-                        response_format: { type: "json_object" },
-                    };
-                    if (candidateModel.startsWith("openai/gpt-oss")) {
-                        payload.reasoning_effort = "low";
-                        payload.include_reasoning = false;
-                    }
-
-                    const chatResp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-                        method: "POST",
-                        headers: {
-                            Authorization: `Bearer ${groqKey}`,
-                            "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify(payload),
-                    });
-
-                    if (chatResp.status === 429) {
-                        const errTxt = await chatResp.text().catch(() => "");
-                        if (attempt === 1) {
-                            await sleep(parseRetryAfterMs(errTxt, chatResp.headers.get("retry-after")));
-                            continue;
-                        }
-                        throw new Error(`429 rate limit on ${candidateModel}: ${errTxt}`);
-                    }
-
-                    if (!chatResp.ok) {
-                        const errTxt = await chatResp.text().catch(() => "");
-                        throw new Error(`HTTP ${chatResp.status} on ${candidateModel}: ${errTxt}`);
-                    }
-
-                    const parsed = await chatResp.json();
-                    if (!parsed.choices || parsed.choices.length === 0) {
-                        throw new Error("Empty choices returned");
-                    }
-                    chatJson = parsed;
-                    break;
-                } catch (err) {
-                    lastChatErr = err;
-                    console.warn(`Chat model ${candidateModel} attempt ${attempt} failed:`, err);
-                }
-            }
-            if (chatJson) break;
-        }
-
-        if (!chatJson) {
-            throw new Error(
-                `AI Chat Generation Failed: ${lastChatErr instanceof Error ? lastChatErr.message : String(lastChatErr)}`
-            );
-        }
-
-        if (chatJson.usage) {
-            try {
-                await supabase.from("ai_usage_logs").insert({
-                    provider: "groq",
-                    model: usedChatModel,
-                    input_tokens: chatJson.usage.prompt_tokens || 0,
-                    output_tokens: chatJson.usage.completion_tokens || 0,
-                    total_tokens: chatJson.usage.total_tokens || 0,
-                    function_name: "conduct-ai-interview-chat",
-                    status: "success",
-                });
-            } catch (logErr) {
-                console.warn("Chat usage log failed:", logErr);
-            }
-        }
+        const { data: chatJson } = await callGroqChatWithGate({
+            supabase,
+            groqKey,
+            models: CHAT_FALLBACK_MODELS,
+            messages: [
+                { role: "system", content: INTERVIEWER_STATIC_SYSTEM_PROMPT },
+                { role: "user", content: dynamicUserPrompt },
+            ],
+            temperature: 0.2,
+            maxCompletionTokens: 1200,
+            responseFormat: { type: "json_object" },
+            functionName: "conduct-ai-interview-chat",
+        });
 
         let aiResponse: any;
         try {
@@ -431,7 +300,6 @@ Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Exit / Submit Early'
             };
         }
 
-        // Deterministic hard stop: never allow more than MAX_INTERVIEW_TURNS
         if (mustCompleteNow) {
             aiResponse.is_interview_complete = true;
             if (!aiResponse.reply || String(aiResponse.reply).includes("?")) {
@@ -450,7 +318,6 @@ Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Exit / Submit Early'
             lowerContext.includes("no face")
         );
 
-        // 5. Append to Transcript Log (Database)
         const violationCount = parseInt(tabViolations, 10) || 0;
         const violationText = violationCount > 0 ? `\n[TAB VIOLATIONS: ${violationCount}]` : "";
         const baseTranscript = session.transcript || `AI: ${DEFAULT_GREETING}`;
@@ -492,7 +359,6 @@ Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Exit / Submit Early'
             throw new Error(`Database update failed: ${updateErr.message}`);
         }
 
-        // If completed at MAX_INTERVIEW_TURNS without inline evaluation JSON, trigger retroactive evaluation
         if (aiResponse.is_interview_complete && !aiResponse.evaluation) {
             fetch(`${supabaseUrl}/functions/v1/analyze-final-interview`, {
                 method: "POST",

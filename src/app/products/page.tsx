@@ -8,9 +8,9 @@ const PRODUCTS = [
   {
     name:   "HireOS",
     tag:    "HR Tech",
-    desc:   "End-to-end AI hiring pipeline. Job posting → screening → technical assessment → AI video interview → dashboard. Deploy in your org in 48 hours.",
+    desc:   "End-to-end AI hiring pipeline. Job posting → screening → AI video interview → dashboard. Deploy in your org in 48 hours.",
     status: "Live",
-    href:   "/candidate-login",
+    href:   "/final-interview-login",
     bg:     "#F9EFE9",
   },
   {

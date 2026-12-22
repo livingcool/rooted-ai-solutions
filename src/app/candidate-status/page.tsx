@@ -20,7 +20,7 @@ export default function CandidateStatusPage() {
         setApplicationId(id);
         
         if (!id) {
-            router.push('/candidate-login');
+            router.push('/final-interview-login');
             return;
         }
     }, [router]);
@@ -56,49 +56,26 @@ export default function CandidateStatusPage() {
 
     const getStatusContent = () => {
         switch (application.status) {
-            case 'Communication Round Completed':
-                return {
-                    icon: <CheckCircle2 className="w-16 h-16 text-green-500 mb-4" />,
-                    title: "Communication Assessment Complete",
-                    description: "Thank you for completing the communication round. Our team will review your submission and notify you about the next steps via email.",
-                    color: "text-green-500"
-                };
-            case 'Technical Round':
-                return {
-                    icon: <Clock className="w-16 h-16 text-blue-500 mb-4" />,
-                    title: "Technical Round Invitation",
-                    description: "You have been invited to the Technical Round. Please proceed to the assessment.",
-                    action: (
-                        <Button className="mt-6 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => router.push('/technical-assessment')}>
-                            Start Technical Assessment
-                        </Button>
-                    )
-                };
-            case 'Invited to Interview':
-            case 'Interview Sent':
-                return {
-                    icon: <Clock className="w-16 h-16 text-blue-500 mb-4" />,
-                    title: "Communication Round Invitation",
-                    description: "You have been invited to the Communication Round. Please proceed to the assessment.",
-                    action: (
-                        <Button className="mt-6 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => router.push('/assessment')}>
-                            Start Communication Assessment
-                        </Button>
-                    )
-                };
-            case 'Technical Round Completed':
-                return {
-                    icon: <CheckCircle2 className="w-16 h-16 text-green-500 mb-4" />,
-                    title: "Technical Assessment Submitted",
-                    description: "Your technical submission has been received. We are currently reviewing your code and video presentation. You will hear from us soon!",
-                    color: "text-green-500"
-                };
             case 'Final Interview':
                 return {
                     icon: <CheckCircle2 className="w-16 h-16 text-purple-500 mb-4" />,
+                    title: "Final Interview Invitation",
+                    description: "You have been selected for the Final Interview. Use the credentials sent to your email to join.",
+                    color: "text-purple-500",
+                    action: (
+                        <Button className="mt-6 bg-purple-600 hover:bg-purple-700 text-white" onClick={() => router.push('/final-interview-login')}>
+                            Open Final Interview Portal
+                        </Button>
+                    )
+                };
+            case 'Offer Sent':
+            case 'Offered':
+            case 'Hired':
+                return {
+                    icon: <CheckCircle2 className="w-16 h-16 text-green-500 mb-4" />,
                     title: "Congratulations!",
-                    description: "You have been selected for the Final Interview. Check your email for scheduling details.",
-                    color: "text-purple-500"
+                    description: "Our team has extended an offer or updated your hiring status. Check your email for next steps.",
+                    color: "text-green-500"
                 };
             case 'Rejected':
                 return {

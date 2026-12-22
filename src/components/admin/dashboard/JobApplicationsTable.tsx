@@ -73,10 +73,6 @@ type SortOption =
 const STATUS_OPTIONS: JobApplication["status"][] = [
   "Applied",
   "AI Assessed",
-  "Communication Round",
-  "Communication Round Completed",
-  "Technical Round",
-  "Technical Round Completed",
   "Final Interview",
   "Offer Sent",
   "Hired",

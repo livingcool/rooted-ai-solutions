@@ -3,6 +3,10 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { sendGmail } from "@/lib/email/gmail";
 import {
+  recordServerGroqHeaders,
+  reserveServerGroqSlot,
+} from "@/lib/ai/groq-gateway";
+import {
   deriveDefaultCrmData,
   type LeadCrmData,
 } from "@/lib/leads/crm";
@@ -931,6 +935,11 @@ export async function analyzeAndDraftWithOptionalLLM(
   }
 
   try {
+    const slot = await reserveServerGroqSlot("openai/gpt-oss-20b", 1200);
+    if (!slot.allowed) {
+      return base;
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -973,6 +982,7 @@ export async function analyzeAndDraftWithOptionalLLM(
     });
     clearTimeout(timer);
 
+    await recordServerGroqHeaders("openai/gpt-oss-20b", res);
     if (!res.ok) return base;
     const json = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
