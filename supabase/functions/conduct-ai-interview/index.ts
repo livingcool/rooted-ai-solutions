@@ -15,6 +15,8 @@ const CHAT_FALLBACK_MODELS = [
 const DEFAULT_GREETING =
     "Hello! I'm the AI Founder. I've reviewed your project and would like to ask you a few questions about your technical choices. When you're ready, click Start Answer to speak.";
 
+const MAX_INTERVIEW_TURNS = 7;
+
 function sleep(ms: number) {
     return new Promise((res) => setTimeout(res, ms));
 }
@@ -129,23 +131,43 @@ serve(async (req) => {
         const application = session.applications;
         const jobTitle = application?.jobs?.title || "AI Engineer";
         const candidateName = application?.full_name || "Candidate";
+        const existingMessages = parseMessagesFromTranscript(session.transcript || "");
+        const completedUserTurns = existingMessages.filter((m) => m.role === "user").length;
+        const alreadyComplete =
+            ["Analyzed", "Completed", "Offer", "Rejected"].includes(session.status) ||
+            completedUserTurns >= MAX_INTERVIEW_TURNS;
 
         // Handle initialization / token verification check on page load
         if (action === "init") {
-            const existingMessages = parseMessagesFromTranscript(session.transcript || "");
-            const isComplete = ["Analyzed", "Completed", "Offer", "Rejected"].includes(session.status);
             return new Response(
                 JSON.stringify({
                     success: true,
                     candidateName,
                     jobTitle,
                     status: session.status,
-                    is_interview_complete: isComplete,
+                    is_interview_complete: alreadyComplete,
+                    current_turn: Math.min(completedUserTurns + 1, MAX_INTERVIEW_TURNS),
+                    max_turns: MAX_INTERVIEW_TURNS,
                     messages: existingMessages.length > 0 ? existingMessages : [{ role: "ai", text: DEFAULT_GREETING }],
                 }),
                 { headers: { ...corsHeaders, "Content-Type": "application/json" } }
             );
         }
+
+        if (alreadyComplete) {
+            return new Response(
+                JSON.stringify({
+                    reply: "Your final interview is already complete. Thank you for your time!",
+                    is_interview_complete: true,
+                    current_turn: MAX_INTERVIEW_TURNS,
+                    max_turns: MAX_INTERVIEW_TURNS,
+                }),
+                { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+        }
+
+        const currentTurn = completedUserTurns + 1;
+        const mustCompleteNow = forceEnd || currentTurn >= MAX_INTERVIEW_TURNS;
 
         const jobDescription = (application?.jobs?.description || "A generic role.").substring(0, 500);
         const jobRequirements = (application?.jobs?.requirements || []).join(", ");
@@ -272,6 +294,20 @@ serve(async (req) => {
                 ? "...(older history truncated)...\n" + fullTranscript.slice(-4500)
                 : fullTranscript;
 
+        const stageDirectiveByTurn: Record<number, string> = {
+            1: "Turn 1/7 (Projects): Ask ONE focused question about a relevant project (objective, contribution, or technical choices).",
+            2: "Turn 2/7 (Technical Q1): Ask ONE foundational technical question from the role skills.",
+            3: "Turn 3/7 (Technical Q2): Ask ONE deeper technical/architecture question from the role skills.",
+            4: "Turn 4/7 (Behavioral): Ask ONE STAR behavioral question (teamwork, conflict, or ownership).",
+            5: "Turn 5/7 (Scenario & Culture): Ask ONE practical role-scenario or culture-fit ('Why RootedAI?') question.",
+            6: "Turn 6/7 (FINAL QUESTION / Closing): Thank them for their answers and ask if they have any final questions for RootedAI or anything else to add.",
+            7: "Turn 7/7 (FINAL TURN - MANDATORY COMPLETION): Do NOT ask any questions. Thank the candidate warmly, set is_interview_complete to true, and output the complete evaluation object.",
+        };
+
+        const currentDirective = mustCompleteNow
+            ? "FINAL TURN REACHED. You MUST END the interview NOW. Set is_interview_complete: true, output the full evaluation object, and do NOT ask any more questions."
+            : (stageDirectiveByTurn[currentTurn] || stageDirectiveByTurn[MAX_INTERVIEW_TURNS]);
+
         const systemPrompt = `
 You are AI-Recruiter for RootedAI. Interview candidate (${candidateName}) for: ${jobTitle}.
 Context:
@@ -281,30 +317,17 @@ Context:
 - Resume: ${extendedContext}
 - Visual: ${visionContext}
 
-Rules:
-- Ask ONE clear, concise question at a time.
-- Tailor questions to the role and candidate's previous answers.
-- Be professional & friendly.
+STRICT TURN BUDGET (MAX ${MAX_INTERVIEW_TURNS} TURNS TOTAL):
+- Current Turn: ${currentTurn} of ${MAX_INTERVIEW_TURNS}
+- Instruction for THIS turn: ${currentDirective}
+- Ask at most ONE short, direct question (never stack multiple questions, never repeat earlier stages).
 - Output JSON ONLY.
 
-Stages (A-H):
-A. Intro: (ALREADY DONE).
-B. Projects: Ask about relevant project (Objective, Contribution, Outcome).
-C. Technical: 3 Qs (Beginner->Advanced) from Skills.
-D. Behavioral: STAR (Conflict/Teamwork).
-E. Scenario: Hypothetical role challenge.
-F. Culture: Why RootedAI?
-G. Closing: Ask for questions, say Goodbye.
-H. EVALUATION (Only when done): Output detailed scores.
-
-CRITICAL: If the user says "Ready", "Start", or similar, MOVE IMMEDIATELY TO STAGE B (Projects). Do not repeat the greeting.
-
-${forceEnd ? "URGENT: user has requested to END the interview immediately. You MUST output Stage H (EVALUATION) NOW based on the conversation so far. Do not ask more questions." : ""}
-
 OUTPUT FORMAT (JSON):
-Standard: {"reply": "...", "confidence_score": 0.5, "is_interview_complete": false}
-Final (Stage H - Evaluation):
-{"reply": "Thank you for completing the final interview! Goodbye.", "confidence_score": 0.8, "is_interview_complete": true, "evaluation": {"technical_score": 0-10, "communication_score": 0-10, "behaviour_score": 0-10, "culture_fit_score": 0-10, "recommendation": "Strong Hire" | "Hire" | "No Hire", "reasoning_summary": ["bullet 1", "bullet 2"]}}
+Standard (ONLY when Current Turn < ${MAX_INTERVIEW_TURNS} and not ending):
+{"reply": "...", "confidence_score": 0.5, "is_interview_complete": false}
+Final (MANDATORY on Turn ${MAX_INTERVIEW_TURNS} or when ending):
+{"reply": "Thank you for completing the final interview with RootedAI! Our recruiting team will review your session and follow up shortly. Goodbye!", "confidence_score": 0.8, "is_interview_complete": true, "evaluation": {"technical_score": 0-10, "communication_score": 0-10, "behaviour_score": 0-10, "culture_fit_score": 0-10, "recommendation": "Strong Hire" | "Hire" | "No Hire", "reasoning_summary": ["bullet 1", "bullet 2"]}}
 
 History:
 ${transcriptHistory}
@@ -400,12 +423,21 @@ Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Exit / Submit Early'
         } catch (parseErr) {
             console.error("Failed to parse chat JSON:", parseErr, chatJson.choices[0].message.content);
             aiResponse = {
-                reply: forceEnd
-                    ? "Thank you for completing your final interview. Our team will review your session shortly."
-                    : "Thank you. Could you elaborate a bit more on the technical trade-offs you made in that experience?",
+                reply: mustCompleteNow
+                    ? "Thank you for completing your final interview with RootedAI! Our team will review your session shortly."
+                    : "Thank you. Could you share one key technical decision you made and why?",
                 confidence_score: 0.5,
-                is_interview_complete: forceEnd,
+                is_interview_complete: mustCompleteNow,
             };
+        }
+
+        // Deterministic hard stop: never allow more than MAX_INTERVIEW_TURNS
+        if (mustCompleteNow) {
+            aiResponse.is_interview_complete = true;
+            if (!aiResponse.reply || String(aiResponse.reply).includes("?")) {
+                aiResponse.reply =
+                    "Thank you for completing your final interview with RootedAI! Our recruiting team will review your responses and follow up with you soon. Goodbye!";
+            }
         }
 
         const lowerContext = visionContext.toLowerCase();
@@ -460,10 +492,24 @@ Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Exit / Submit Early'
             throw new Error(`Database update failed: ${updateErr.message}`);
         }
 
+        // If completed at MAX_INTERVIEW_TURNS without inline evaluation JSON, trigger retroactive evaluation
+        if (aiResponse.is_interview_complete && !aiResponse.evaluation) {
+            fetch(`${supabaseUrl}/functions/v1/analyze-final-interview`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${supabaseKey}`,
+                },
+                body: JSON.stringify({ interviewId: session.id }),
+            }).catch((err) => console.warn("Background analyze-final-interview trigger failed:", err));
+        }
+
         return new Response(
             JSON.stringify({
                 ...aiResponse,
                 user_text: userText,
+                current_turn: currentTurn,
+                max_turns: MAX_INTERVIEW_TURNS,
                 is_face_detected: isFaceDetected,
                 vision_analysis: visionContext,
             }),

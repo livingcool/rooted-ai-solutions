@@ -52,6 +52,7 @@ function AIInterviewContent() {
     const [aiThinking, setAiThinking] = useState(false);
     const [isInterviewComplete, setIsInterviewComplete] = useState(false);
     const [turnCount, setTurnCount] = useState(1);
+    const [maxTurns, setMaxTurns] = useState(7);
     const [timeLeft, setTimeLeft] = useState(90);
     const [tabViolations, setTabViolations] = useState(0);
 
@@ -69,7 +70,6 @@ function AIInterviewContent() {
     const webcamRef = useRef<Webcam>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
-    const TOTAL_STAGES_ESTIMATE = 8;
     const MAX_ANSWER_TIME = 90;
 
     const cleanupAudioResources = useCallback(() => {
@@ -145,7 +145,9 @@ function AIInterviewContent() {
                     ? data.messages
                     : [{ role: 'ai' as const, text: "Hello! I'm the AI Founder. Let's begin when you're ready." }];
                 setMessages(initialMsgs);
-                setTurnCount(Math.max(1, initialMsgs.filter((m: any) => m.role === 'user').length + 1));
+                const serverMax = Number(data.max_turns) || 7;
+                setMaxTurns(serverMax);
+                setTurnCount(Math.min(Number(data.current_turn) || Math.max(1, initialMsgs.filter((m: any) => m.role === 'user').length + 1), serverMax));
 
                 if (data.is_interview_complete) {
                     setIsInterviewComplete(true);
@@ -289,10 +291,13 @@ function AIInterviewContent() {
                 { role: 'ai', text: data.reply },
             ]);
 
-            setTurnCount((prev) => Math.min(prev + 1, TOTAL_STAGES_ESTIMATE));
+            const serverMax = Number(data.max_turns) || maxTurns;
+            setMaxTurns(serverMax);
+            const nextTurn = Number(data.current_turn) ? Number(data.current_turn) + (data.is_interview_complete ? 0 : 1) : turnCount + 1;
+            setTurnCount(Math.min(nextTurn, serverMax));
             speakText(data.reply);
 
-            if (data.is_interview_complete) {
+            if (data.is_interview_complete || (Number(data.current_turn) >= serverMax)) {
                 setStatus('Interview Complete. Thank you!');
                 setIsInterviewComplete(true);
             } else {
@@ -435,7 +440,7 @@ function AIInterviewContent() {
         );
     }
 
-    const progressPercentage = Math.min((turnCount / TOTAL_STAGES_ESTIMATE) * 100, 100);
+    const progressPercentage = Math.min((turnCount / maxTurns) * 100, 100);
 
     return (
         <div className="min-h-screen md:h-screen bg-black text-white flex flex-col font-sans md:overflow-hidden">
@@ -571,7 +576,7 @@ function AIInterviewContent() {
                         <div className="flex items-center gap-2">
                             <MessageSquare size={18} /> Transcript
                         </div>
-                        <span className="text-xs text-zinc-500">Turn {turnCount}/{TOTAL_STAGES_ESTIMATE}</span>
+                        <span className="text-xs text-zinc-500">Question {turnCount}/{maxTurns}</span>
                     </div>
 
                     <div className="flex-1 overflow-y-auto p-4 space-y-6">
