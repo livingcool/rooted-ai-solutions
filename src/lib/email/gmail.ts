@@ -96,9 +96,10 @@ export async function sendGmail(
 ): Promise<SendGmailResult> {
   const { email: fromEmail, appPassword } = getGmailCredentials();
   const fromName = options.fromName || "RootedAI Solutions";
+  const fromDomain = fromEmail.includes("@") ? fromEmail.split("@")[1] : "gmail.com";
   const messageId = `<${Date.now()}.${Math.random()
     .toString(36)
-    .slice(2, 10)}@rootedai.co.in>`;
+    .slice(2, 10)}@${fromDomain}>`;
   const mimePayload = buildMimeMessage(fromEmail, fromName, options, messageId);
 
   return new Promise<SendGmailResult>((resolve, reject) => {

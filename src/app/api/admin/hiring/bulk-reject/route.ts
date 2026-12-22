@@ -164,6 +164,9 @@ export async function POST(request: NextRequest) {
           email: app.email,
           outcome: "rejected_and_emailed",
         });
+
+        // Space out SMTP sends slightly to improve deliverability and avoid rate-limiting
+        await new Promise((res) => setTimeout(res, 350));
       } catch (err) {
         const message =
           err instanceof Error ? err.message : "Failed to reject candidate.";

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Lock, Mail, ArrowRight, AlertCircle } from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
 
 export default function FinalInterviewLoginPage() {
     const router = useRouter();
@@ -17,23 +18,37 @@ export default function FinalInterviewLoginPage() {
         setError('');
 
         try {
-            const response = await fetch('https://gtxbxdgnfpaxwxrgcrgz.supabase.co/functions/v1/login-candidate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, passcode })
+            const { data, error: fnError } = await supabase.functions.invoke('login-candidate', {
+                body: {
+                    email: email.trim(),
+                    passcode: passcode.trim().toUpperCase(),
+                },
             });
 
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(data.error || 'Login Failed');
+            if (fnError) {
+                let message = fnError.message || 'Login Failed';
+                if (typeof (fnError as any).context?.json === 'function') {
+                    try {
+                        const errBody = await (fnError as any).context.json();
+                        if (errBody?.error) message = errBody.error;
+                    } catch {
+                        // ignore parse error
+                    }
+                }
+                throw new Error(message);
             }
 
-            if (data.token) {
-                router.push(`/final-interview?token=${data.token}`);
+            if (data?.error) {
+                throw new Error(data.error);
+            }
+
+            if (data?.token) {
+                router.push(`/ai-interview?token=${encodeURIComponent(data.token)}`);
+            } else {
+                throw new Error('Interview session token was not returned.');
             }
         } catch (err: any) {
-            setError(err.message);
+            setError(err?.message || 'Login Failed');
         } finally {
             setIsLoading(false);
         }
@@ -83,8 +98,8 @@ export default function FinalInterviewLoginPage() {
                             <input
                                 type="text"
                                 value={passcode}
-                                onChange={(e) => setPasscode(e.target.value)}
-                                className="w-full bg-zinc-950/50 border border-zinc-700 text-white rounded-xl py-3 pl-12 pr-4 focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500 outline-none transition-all font-mono tracking-wider"
+                                onChange={(e) => setPasscode(e.target.value.toUpperCase())}
+                                className="w-full bg-zinc-950/50 border border-zinc-700 text-white rounded-xl py-3 pl-12 pr-4 focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500 outline-none transition-all font-mono tracking-wider uppercase"
                                 placeholder="XXXXXXXX"
                                 required
                             />

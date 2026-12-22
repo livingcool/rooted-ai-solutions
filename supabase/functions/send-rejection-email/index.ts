@@ -8,10 +8,92 @@ const corsHeaders = {
     "Access-Control-Allow-Methods": "POST, GET, OPTIONS, PUT, DELETE",
 };
 
-interface RejectionRequest {
+interface EmailRequest {
     email: string;
     subject: string;
     body: string;
+    text?: string;
+    html?: string;
+    replyTo?: string;
+}
+
+function escapeHtml(value: string): string {
+    return value
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function htmlToPlainText(html: string): string {
+    return html
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+        .replace(/<li[^>]*>/gi, "- ")
+        .replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
+        .replace(/<[^>]+>/g, "")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/&lt;/gi, "<")
+        .replace(/&gt;/gi, ">")
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;/gi, "'")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
+function formatPlainBodyToHtml(subject: string, plainBody: string): string {
+    // Strip markdown bold markers cleanly into <strong> while escaping unsafe HTML
+    const paragraphs = plainBody
+        .split(/\n{2,}/)
+        .map((block) => block.trim())
+        .filter(Boolean)
+        .map((block) => {
+            const escaped = escapeHtml(block)
+                .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+                .replace(/\n/g, "<br />");
+            return `<p style="margin:0 0 16px 0;font-size:15px;line-height:1.65;color:#1E1926;">${escaped}</p>`;
+        })
+        .join("");
+
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F9EFE9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F9EFE9;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background-color:#FFFFFF;border:3px solid #240747;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="background-color:#240747;padding:24px 32px;border-bottom:3px solid #240747;">
+              <a href="https://www.rootedai.co.in" style="text-decoration:none;font-size:20px;font-weight:900;letter-spacing:0.04em;color:#F9EFE9;text-transform:uppercase;">
+                Rooted<span style="color:#F6851B;">AI</span> Hiring
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              ${paragraphs}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 32px;background-color:#FAF7F4;border-top:2px solid #F0DCC8;font-size:12px;color:#5C5266;">
+              RootedAI Solutions &middot; <a href="https://www.rootedai.co.in" style="color:#240747;font-weight:700;text-decoration:none;">www.rootedai.co.in</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 }
 
 const handler = async (req: Request): Promise<Response> => {
@@ -20,67 +102,36 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     try {
-        const { email, subject, body }: RejectionRequest = await req.json();
+        const { email, subject, body, text, html, replyTo }: EmailRequest = await req.json();
+        if (!email || !subject || (!body && !html && !text)) {
+            return new Response(JSON.stringify({ error: "Missing email, subject, or body" }), {
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+                status: 400,
+            });
+        }
 
+        const gmailUser = Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com";
         const transporter = nodemailer.createTransport({
             service: "gmail",
             auth: {
-                user: Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com",
+                user: gmailUser,
                 pass: Deno.env.get("GMAIL_APP_PASSWORD"),
             },
         });
 
+        const rawBody = String(body || "");
+        const isFullHtml = Boolean(html) || /<\s*(!doctype|html|table|div|p)\b/i.test(rawBody);
+
+        const finalHtml = html || (isFullHtml ? rawBody : formatPlainBodyToHtml(subject, rawBody));
+        const finalText = text || (isFullHtml ? htmlToPlainText(finalHtml) : rawBody.replace(/\*\*([^*]+)\*\*/g, "$1"));
+
         const mailOptions = {
-            from: `RootedAI Careers <${Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com"}>`,
+            from: `RootedAI Hiring Team <${gmailUser}>`,
+            replyTo: replyTo || gmailUser,
             to: email,
-            subject: subject,
-            html: `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>${subject}</title>
-      </head>
-      <body style="margin: 0; padding: 0; background-color: #000000; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
-        <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #000000; color: #ffffff;">
-          <tr>
-            <td align="center" style="padding: 40px 20px;">
-              <table role="presentation" width="100%" style="max-width: 600px; background-color: #0a0a0a; border: 1px solid #333333; border-radius: 0px; overflow: hidden;">
-                
-                <!-- Header -->
-                <tr>
-                  <td align="center" style="padding: 40px 0 20px 0; border-bottom: 1px solid #222222;">
-                     <a href="https://rooted-ai-solutions.vercel.app/" style="text-decoration: none; font-size: 24px; font-weight: 700; letter-spacing: 2px; color: #ffffff; text-transform: uppercase;">
-                       Rooted<span style="color: #666;">AI</span>
-                     </a>
-                  </td>
-                </tr>
-
-                <!-- Content -->
-                <tr>
-                  <td style="padding: 40px 40px;">
-                    <div style="font-size: 16px; line-height: 1.6; color: #a0a0a0; white-space: pre-wrap;">
-                      ${body.replace(/\n/g, '<br>')}
-                    </div>
-                  </td>
-                </tr>
-
-                <!-- Footer -->
-                <tr>
-                  <td style="padding: 30px; background-color: #050505; border-top: 1px solid #222222; text-align: center;">
-                    <p style="margin: 0; font-size: 12px; color: #444444; text-transform: uppercase; letter-spacing: 1px;">
-                      &copy; ${new Date().getFullYear()} RootedAI Solutions
-                    </p>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-      </html>
-      `,
+            subject,
+            text: finalText,
+            html: finalHtml,
         };
 
         await transporter.sendMail(mailOptions);
@@ -89,9 +140,8 @@ const handler = async (req: Request): Promise<Response> => {
             headers: { ...corsHeaders, "Content-Type": "application/json" },
             status: 200,
         });
-
     } catch (error: any) {
-        console.error("Error sending rejection email:", error);
+        console.error("Error sending email:", error);
         return new Response(JSON.stringify({ error: error.message || "Unknown error occurred" }), {
             headers: { ...corsHeaders, "Content-Type": "application/json" },
             status: 500,

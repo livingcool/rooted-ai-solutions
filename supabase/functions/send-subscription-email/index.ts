@@ -56,7 +56,7 @@ const handler = async (req: Request): Promise<Response> => {
                 <!-- Header with Logo -->
                 <tr>
                   <td align="center" style="padding: 40px 0 20px 0; border-bottom: 1px solid #222222;">
-                     <a href="https://rooted-ai-solutions.vercel.app/" style="text-decoration: none; font-size: 24px; font-weight: 700; letter-spacing: 2px; color: #ffffff; text-transform: uppercase;">
+                     <a href="https://www.rootedai.co.in/" style="text-decoration: none; font-size: 24px; font-weight: 700; letter-spacing: 2px; color: #ffffff; text-transform: uppercase;">
                        Rooted<span style="color: #666;">AI</span>
                      </a>
                   </td>
@@ -81,7 +81,7 @@ const handler = async (req: Request): Promise<Response> => {
                     <table role="presentation" border="0" cellspacing="0" cellpadding="0" width="100%">
                       <tr>
                         <td align="center">
-                          <a href="https://rooted-ai-solutions.vercel.app/" style="display: inline-block; padding: 16px 36px; background-color: #ffffff; color: #000000; text-decoration: none; font-weight: 600; font-size: 14px; border-radius: 0px; letter-spacing: 1px; text-transform: uppercase; border: 1px solid #ffffff;">
+                          <a href="https://www.rootedai.co.in/" style="display: inline-block; padding: 16px 36px; background-color: #ffffff; color: #000000; text-decoration: none; font-weight: 600; font-size: 14px; border-radius: 0px; letter-spacing: 1px; text-transform: uppercase; border: 1px solid #ffffff;">
                             Explore Our Vision
                           </a>
                         </td>
@@ -112,8 +112,10 @@ const handler = async (req: Request): Promise<Response> => {
 
     const mailOptions = {
       from: `RootedAI <${gmailUser || "rootedaiofficial@gmail.com"}>`,
+      replyTo: gmailUser || "rootedaiofficial@gmail.com",
       to: email,
       subject: `Welcome to RootedAI`,
+      text: `Welcome to RootedAI Solutions!\n\nThank you for subscribing. Visit us at https://www.rootedai.co.in/`,
       html: htmlTemplate,
     };
 

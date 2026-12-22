@@ -13,6 +13,32 @@ interface InviteRequest {
   applicationId: string;
   projectDescription: string;
   deadline: string;
+  frontendUrl?: string;
+}
+
+function resolveFrontendUrl(req: Request, explicitUrl?: string): string {
+  const candidates = [explicitUrl, req.headers.get("origin"), Deno.env.get("FRONTEND_URL")];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const trimmed = candidate.trim().replace(/\/+$/, "");
+    if (
+      trimmed.startsWith("https://") &&
+      !trimmed.includes("localhost") &&
+      !trimmed.includes("rooted-ai-solutions.vercel.app")
+    ) {
+      return trimmed;
+    }
+  }
+  return "https://www.rootedai.co.in";
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 const handler = async (req: Request): Promise<Response> => {
@@ -21,145 +47,153 @@ const handler = async (req: Request): Promise<Response> => {
   }
 
   try {
-    const { applicationId, projectDescription, deadline }: InviteRequest = await req.json();
+    const { applicationId, projectDescription, deadline, frontendUrl }: InviteRequest = await req.json();
 
-    // Init Supabase Admin
     const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+      Deno.env.get("SUPABASE_URL") ?? "",
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    // 1. Get Application Details
     const { data: app, error: appError } = await supabaseAdmin
-      .from('applications')
-      .select('*, jobs(title)')
-      .eq('id', applicationId)
+      .from("applications")
+      .select("*, jobs(title)")
+      .eq("id", applicationId)
       .single();
 
     if (appError || !app) {
       throw new Error("Application not found");
     }
 
-    // 2. Create Technical Assessment Record
     const { error: createError } = await supabaseAdmin
-      .from('technical_assessments')
+      .from("technical_assessments")
       .insert({
         application_id: applicationId,
         project_description: projectDescription,
         deadline: deadline,
-        status: 'Pending'
+        status: "Pending",
       });
 
     if (createError) throw createError;
 
-    // 3. Update Application Status
     const { error: updateError } = await supabaseAdmin
-      .from('applications')
-      .update({ status: 'Technical Round' })
-      .eq('id', applicationId);
+      .from("applications")
+      .update({ status: "Technical Round" })
+      .eq("id", applicationId);
 
     if (updateError) throw updateError;
 
-    // 4. Send Email
+    const gmailUser = Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com";
     const transporter = nodemailer.createTransport({
       service: "gmail",
       auth: {
-        user: Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com",
+        user: gmailUser,
         pass: Deno.env.get("GMAIL_APP_PASSWORD"),
       },
     });
 
-    const loginLink = `${req.headers.get('origin') || 'http://localhost:8080'}/candidate-login`;
-    const formattedDeadline = new Date(deadline).toLocaleString();
+    const baseUrl = resolveFrontendUrl(req, frontendUrl);
+    const loginLink = `${baseUrl}/candidate-login`;
+    const formattedDeadline = new Date(deadline).toLocaleString("en-US", {
+      weekday: "short",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+
+    const jobTitle = app.jobs?.title || "Open Role";
+    const subject = `Technical Assessment: ${jobTitle} at RootedAI`;
+    const plainText = [
+      `Hello ${app.full_name},`,
+      ``,
+      `Congratulations! You have moved forward to the Technical Assessment Round for ${jobTitle} at RootedAI Solutions.`,
+      ``,
+      `Project Brief:`,
+      projectDescription,
+      ``,
+      `Deadline: ${formattedDeadline}`,
+      ``,
+      `Login Credentials:`,
+      `- Login Page: ${loginLink}`,
+      `- Email: ${app.email}`,
+      `- Access Code: ${app.access_code || "Use your existing access code"}`,
+      ``,
+      `Best regards,`,
+      `RootedAI Hiring Team`,
+      `https://www.rootedai.co.in`,
+    ].join("\n");
 
     const mailOptions = {
-      from: `RootedAI Careers <${Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com"}>`,
+      from: `RootedAI Hiring Team <${gmailUser}>`,
+      replyTo: gmailUser,
       to: app.email,
-      subject: `Technical Round: ${app.jobs.title} at RootedAI`,
-      html: `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Technical Round Invitation</title>
-      </head>
-      <body style="margin: 0; padding: 0; background-color: #000000; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
-        <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #000000; color: #ffffff;">
+      subject,
+      text: plainText,
+      html: `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F9EFE9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F9EFE9;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background-color:#FFFFFF;border:3px solid #240747;border-radius:16px;overflow:hidden;">
           <tr>
-            <td align="center" style="padding: 40px 20px;">
-              <table role="presentation" width="100%" style="max-width: 600px; background-color: #0a0a0a; border: 1px solid #333333; border-radius: 0px; overflow: hidden;">
-                
-                <!-- Header -->
-                <tr>
-                  <td align="center" style="padding: 40px 0 20px 0; border-bottom: 1px solid #222222;">
-                     <a href="https://rooted-ai-solutions.vercel.app/" style="text-decoration: none; font-size: 24px; font-weight: 700; letter-spacing: 2px; color: #ffffff; text-transform: uppercase;">
-                       Rooted<span style="color: #666;">AI</span>
-                     </a>
-                  </td>
-                </tr>
-
-                <!-- Content -->
-                <tr>
-                  <td style="padding: 40px 40px;">
-                    <h2 style="margin: 0 0 20px 0; font-size: 24px; font-weight: 700; color: #ffffff;">Hello ${app.full_name},</h2>
-                    
-                    <p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: #a0a0a0;">
-                      Congratulations! You have successfully passed the Communication Assessment. We are excited to invite you to the final stage: the <strong style="color: #ffffff;">Technical Project Round</strong>.
-                    </p>
-                    
-                    <p style="margin: 0 0 24px 0; font-size: 16px; line-height: 1.6; color: #a0a0a0;">
-                      In this round, we would like you to complete a small project to demonstrate your technical skills and creativity.
-                    </p>
-                    
-                    <div style="background-color: #111111; padding: 20px; border: 1px solid #333333; margin: 30px 0;">
-                        <h3 style="margin: 0 0 10px 0; color: #ffffff; font-size: 18px;">Project Brief</h3>
-                        <p style="white-space: pre-wrap; color: #a0a0a0; font-size: 14px; line-height: 1.6;">${projectDescription}</p>
-                        <p style="margin-top: 15px; color: #ffffff; font-size: 14px;"><strong>Deadline:</strong> ${formattedDeadline}</p>
-                    </div>
-
-                    <p style="margin: 0 0 10px 0; font-size: 16px; font-weight: 600; color: #ffffff;">Submission Requirements:</p>
-                    <ul style="color: #a0a0a0; font-size: 14px; line-height: 1.6; padding-left: 20px;">
-                        <li>A short video (max 1 minute) explaining your project and code.</li>
-                        <li>GitHub repository link.</li>
-                        <li>Answers to reflection questions (Issues faced, Tech stack, etc.).</li>
-                    </ul>
-                    
-                    <div style="background-color: #111111; padding: 20px; border: 1px solid #333333; margin: 30px 0;">
-                        <p style="margin: 0 0 10px 0; color: #ffffff; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;"><strong>Your Login Credentials</strong></p>
-                        <p style="margin: 5px 0; color: #a0a0a0;">Email: <span style="color: #ffffff;">${app.email}</span></p>
-                        <p style="margin: 5px 0; color: #a0a0a0;">Access Code: <strong style="color: #ffffff; font-size: 18px; letter-spacing: 1px;">${app.access_code}</strong></p>
-                    </div>
-                    
-                    <table role="presentation" border="0" cellspacing="0" cellpadding="0" width="100%">
-                      <tr>
-                        <td align="center">
-                          <a href="${loginLink}" style="display: inline-block; padding: 16px 36px; background-color: #ffffff; color: #000000; text-decoration: none; font-weight: 600; font-size: 14px; border-radius: 0px; letter-spacing: 1px; text-transform: uppercase; border: 1px solid #ffffff;">
-                            Login to Portal
-                          </a>
-                        </td>
-                      </tr>
-                    </table>
-                    
-                    <p style="margin: 30px 0 0 0; font-size: 12px; color: #666; text-align: center;">Or copy this link: ${loginLink}</p>
-                  </td>
-                </tr>
-
-                <!-- Footer -->
-                <tr>
-                  <td style="padding: 30px; background-color: #050505; border-top: 1px solid #222222; text-align: center;">
-                    <p style="margin: 0; font-size: 12px; color: #444444; text-transform: uppercase; letter-spacing: 1px;">
-                      &copy; ${new Date().getFullYear()} RootedAI Solutions
-                    </p>
-                  </td>
-                </tr>
-              </table>
+            <td style="background-color:#240747;padding:24px 32px;border-bottom:3px solid #240747;">
+              <a href="https://www.rootedai.co.in" style="text-decoration:none;font-size:20px;font-weight:900;letter-spacing:0.04em;color:#F9EFE9;text-transform:uppercase;">
+                Rooted<span style="color:#F6851B;">AI</span> Hiring
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;color:#1E1926;font-size:15px;line-height:1.65;">
+              <h2 style="margin:0 0 16px 0;font-size:22px;color:#240747;">Hello ${escapeHtml(app.full_name)},</h2>
+              <p style="margin:0 0 16px 0;">
+                Congratulations! We are excited to invite you to the <strong>Technical Assessment Round</strong> for the <strong>${escapeHtml(jobTitle)}</strong> role.
+              </p>
+              <div style="background-color:#FAF7F4;padding:18px 20px;border:2px solid #240747;border-radius:12px;margin:20px 0;">
+                <h3 style="margin:0 0 10px 0;color:#240747;font-size:14px;text-transform:uppercase;letter-spacing:0.06em;">Project Brief</h3>
+                <p style="white-space:pre-wrap;margin:0 0 12px 0;font-size:14px;line-height:1.6;">${escapeHtml(projectDescription)}</p>
+                <p style="margin:0;font-size:14px;"><strong>Deadline:</strong> ${escapeHtml(formattedDeadline)}</p>
+              </div>
+              <p style="margin:0 0 8px 0;font-weight:700;">Submission Requirements:</p>
+              <ul style="margin:0 0 16px 0;padding-left:20px;font-size:14px;">
+                <li>GitHub repository link.</li>
+                <li>Short demo video (max 1 minute) explaining your solution.</li>
+                <li>Answers to reflection questions (Tech stack, Process flow, Issues faced).</li>
+              </ul>
+              <div style="background-color:#FAF7F4;padding:18px 20px;border:2px solid #240747;border-radius:12px;margin:20px 0;">
+                <p style="margin:0 0 8px 0;color:#240747;font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;">Your Login Credentials</p>
+                <p style="margin:4px 0;"><strong>Email:</strong> ${escapeHtml(app.email)}</p>
+                <p style="margin:4px 0;"><strong>Access Code:</strong> <span style="font-family:monospace;font-size:17px;font-weight:800;color:#240747;letter-spacing:1px;">${escapeHtml(app.access_code || "Use your existing access code")}</span></p>
+              </div>
+              <p style="text-align:center;margin:24px 0;">
+                <a href="${loginLink}" style="display:inline-block;padding:14px 28px;background-color:#240747;color:#F9EFE9;text-decoration:none;border-radius:10px;font-weight:700;font-size:14px;">
+                  Login to Portal
+                </a>
+              </p>
+              <p style="margin:0 0 16px 0;font-size:13px;color:#5C5266;text-align:center;">
+                Or copy this link: <a href="${loginLink}" style="color:#240747;">${loginLink}</a>
+              </p>
+              <p style="margin:0;">Best regards,<br /><strong>RootedAI Hiring Team</strong></p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 32px;background-color:#FAF7F4;border-top:2px solid #F0DCC8;font-size:12px;color:#5C5266;text-align:center;">
+              RootedAI Solutions &middot; <a href="https://www.rootedai.co.in" style="color:#240747;font-weight:700;text-decoration:none;">www.rootedai.co.in</a>
             </td>
           </tr>
         </table>
-      </body>
-      </html>
-      `,
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`,
     };
 
     await transporter.sendMail(mailOptions);
@@ -168,7 +202,6 @@ const handler = async (req: Request): Promise<Response> => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 200,
     });
-
   } catch (error: any) {
     console.error("Error sending invitation:", error);
     return new Response(JSON.stringify({ error: error.message || "Internal server error" }), {

@@ -39,6 +39,7 @@ const handler = async (req: Request): Promise<Response> => {
             from: `RootedAI <${Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com"}>`,
             to: ["ganeshkhovalan2203@gmail.com"],
             subject: `New Contact Form Submission from ${name}`,
+            text: `New Contact Submission\nName: ${name}\nEmail: ${email}\nCompany: ${company || "N/A"}\nPhone: ${phone || "N/A"}\nService: ${service_needed || "N/A"}\n\nMessage:\n${message}`,
             html: `
       <!DOCTYPE html>
       <html>
@@ -56,7 +57,7 @@ const handler = async (req: Request): Promise<Response> => {
                 <!-- Header -->
                 <tr>
                   <td align="center" style="padding: 40px 0 20px 0; border-bottom: 1px solid #222222;">
-                     <a href="https://rooted-ai-solutions.vercel.app/" style="text-decoration: none; font-size: 24px; font-weight: 700; letter-spacing: 2px; color: #ffffff; text-transform: uppercase;">
+                     <a href="https://www.rootedai.co.in/" style="text-decoration: none; font-size: 24px; font-weight: 700; letter-spacing: 2px; color: #ffffff; text-transform: uppercase;">
                        Rooted<span style="color: #666;">AI</span>
                      </a>
                   </td>

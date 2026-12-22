@@ -114,10 +114,13 @@ const handler = async (req: Request): Promise<Response> => {
                 },
             });
 
+            const gmailUser = Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com";
             const mailOptions = {
-                from: `RootedAI Recruitment <${Deno.env.get("GMAIL_USER") || "rootedaiofficial@gmail.com"}>`,
+                from: `RootedAI Recruitment <${gmailUser}>`,
+                replyTo: email || gmailUser,
                 to: ["ganeshkhovalan2203@gmail.com", "rootedaiofficial@gmail.com"],
                 subject: `New Candidate Application: ${jobTitle} - ${full_name}`,
+                text: `New Candidate Application for ${jobTitle}\nName: ${full_name}\nEmail: ${email}\nPhone: ${phone || "N/A"}\nResume: ${signedResumeUrl || resume_url}`,
                 html: `
           <!DOCTYPE html>
           <html>
@@ -135,7 +138,7 @@ const handler = async (req: Request): Promise<Response> => {
                     <!-- Header -->
                     <tr>
                       <td align="center" style="padding: 40px 0 20px 0; border-bottom: 1px solid #222222;">
-                         <a href="https://rooted-ai-solutions.vercel.app/" style="text-decoration: none; font-size: 24px; font-weight: 700; letter-spacing: 2px; color: #ffffff; text-transform: uppercase;">
+                         <a href="https://www.rootedai.co.in/" style="text-decoration: none; font-size: 24px; font-weight: 700; letter-spacing: 2px; color: #ffffff; text-transform: uppercase;">
                            Rooted<span style="color: #666;">AI</span>
                          </a>
                       </td>

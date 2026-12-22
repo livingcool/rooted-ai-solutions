@@ -1,153 +1,279 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+const CHAT_FALLBACK_MODELS = [
+    "openai/gpt-oss-20b",
+    "llama-3.3-70b-versatile",
+    "openai/gpt-oss-120b",
+] as const;
+
+const DEFAULT_GREETING =
+    "Hello! I'm the AI Founder. I've reviewed your project and would like to ask you a few questions about your technical choices. When you're ready, click Start Answer to speak.";
+
+function sleep(ms: number) {
+    return new Promise((res) => setTimeout(res, ms));
+}
+
+function parseRetryAfterMs(errText: string, retryHeader: string | null): number {
+    if (retryHeader) {
+        const parsed = Number(retryHeader);
+        if (Number.isFinite(parsed) && parsed > 0) return Math.min(Math.ceil(parsed * 1000), 30000);
+    }
+    const secMatch = errText.match(/try again in\s+([\d.]+)s/i);
+    if (secMatch?.[1]) {
+        const ms = Number(secMatch[1]) * 1000;
+        if (Number.isFinite(ms) && ms > 0) return Math.min(Math.ceil(ms), 30000);
+    }
+    return 3000;
+}
+
+function normalizeRecommendation(raw: unknown): "Strong Hire" | "Hire" | "No Hire" {
+    const s = String(raw ?? "").trim().toLowerCase();
+    if (s.includes("strong")) return "Strong Hire";
+    if (s === "hire" || (s.includes("hire") && !s.includes("no hire") && !s.includes("not"))) return "Hire";
+    return "No Hire";
+}
+
+function inferAudioFilename(file: File): string {
+    const name = (file.name || "").toLowerCase();
+    const type = (file.type || "").toLowerCase();
+    if (name.endsWith(".mp4") || name.endsWith(".m4a") || type.includes("mp4")) return "recording.mp4";
+    if (name.endsWith(".ogg") || type.includes("ogg")) return "recording.ogg";
+    if (name.endsWith(".wav") || type.includes("wav")) return "recording.wav";
+    return "recording.webm";
+}
+
+function parseMessagesFromTranscript(transcript: string): Array<{ role: "user" | "ai"; text: string }> {
+    const msgs: Array<{ role: "user" | "ai"; text: string }> = [];
+    if (!transcript.trim()) return msgs;
+
+    for (const rawLine of transcript.split("\n")) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (line.startsWith("Candidate:")) {
+            const text = line.slice("Candidate:".length).trim();
+            if (text) msgs.push({ role: "user", text });
+        } else if (line.startsWith("AI:")) {
+            const text = line.slice("AI:".length).trim();
+            if (text) msgs.push({ role: "ai", text });
+        }
+    }
+    return msgs;
+}
+
+function stripJsonFences(raw: string): string {
+    return raw.replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
 }
 
 serve(async (req) => {
-    if (req.method === 'OPTIONS') {
-        return new Response('ok', { headers: corsHeaders })
+    if (req.method === "OPTIONS") {
+        return new Response("ok", { headers: corsHeaders });
     }
 
     try {
-        const formData = await req.formData();
-        const interviewToken = formData.get('interview_token');
-        const audioFile = formData.get('audio');
-        const videoFrame = formData.get('frame'); // Base64 or file
-        const tabViolations = formData.get('tab_violations'); // Compliance check
-        const forceEnd = formData.get('force_end') === 'true';
-
-        if (!interviewToken) throw new Error("Missing interview token");
-
-        // Init Supabase
-        const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-        const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+        const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+        const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+        const groqKey = Deno.env.get("GROQ_API_KEY")!;
         const supabase = createClient(supabaseUrl, supabaseKey);
-        const groqKey = Deno.env.get('GROQ_API_KEY')!;
+
+        const contentType = (req.headers.get("content-type") || "").toLowerCase();
+        let action = "turn";
+        let interviewToken = "";
+        let audioFile: File | null = null;
+        let videoFrame: string | null = null;
+        let tabViolations = "0";
+        let forceEnd = false;
+
+        if (contentType.includes("application/json")) {
+            const body = await req.json();
+            action = String(body?.action || "turn");
+            interviewToken = String(body?.interview_token || "");
+            forceEnd = Boolean(body?.force_end);
+            tabViolations = String(body?.tab_violations ?? "0");
+        } else {
+            const formData = await req.formData();
+            action = String(formData.get("action") || "turn");
+            interviewToken = String(formData.get("interview_token") || "");
+            const rawAudio = formData.get("audio");
+            audioFile = rawAudio instanceof File ? rawAudio : null;
+            const rawFrame = formData.get("frame");
+            videoFrame = typeof rawFrame === "string" ? rawFrame : null;
+            tabViolations = String(formData.get("tab_violations") ?? "0");
+            forceEnd = formData.get("force_end") === "true";
+        }
+
+        if (!interviewToken) {
+            throw new Error("Missing interview token.");
+        }
 
         // 1. Verify Session & Get Context
-        let session;
-        try {
-            const { data, error } = await supabase
-                .from('final_interviews')
-                .select('*, applications(resume_text, jobs(title, description, requirements, type))')
-                .eq('interview_token', interviewToken)
-                .single();
+        const { data: session, error: sessionErr } = await supabase
+            .from("final_interviews")
+            .select("*, applications(full_name, resume_text, jobs(title, description, requirements, type))")
+            .eq("interview_token", interviewToken)
+            .single();
 
-            if (error) throw new Error(error.message);
-            if (!data) throw new Error("No session found");
+        if (sessionErr || !session) {
+            throw new Error("Invalid interview link or session not found.");
+        }
 
-            // Check Expiry
-            if (data.expires_at && new Date() > new Date(data.expires_at)) {
-                throw new Error("This interview link has expired. Please contact the recruiting team.");
-            }
-
-            session = data;
-        } catch (err: any) {
-            console.error("Session Verification Failed:", err);
-            throw new Error(`Session Verification Failed: ${err.message}`);
+        if (session.expires_at && new Date() > new Date(session.expires_at)) {
+            throw new Error("This interview link has expired. Please contact the recruiting team.");
         }
 
         const application = session.applications;
-        const jobTitle = application?.jobs?.title || "Junior AI Engineer";
-        const jobDescription = (application?.jobs?.description || "A generic role.").substring(0, 500); // Truncate to save tokens
+        const jobTitle = application?.jobs?.title || "AI Engineer";
+        const candidateName = application?.full_name || "Candidate";
+
+        // Handle initialization / token verification check on page load
+        if (action === "init") {
+            const existingMessages = parseMessagesFromTranscript(session.transcript || "");
+            const isComplete = ["Analyzed", "Completed", "Offer", "Rejected"].includes(session.status);
+            return new Response(
+                JSON.stringify({
+                    success: true,
+                    candidateName,
+                    jobTitle,
+                    status: session.status,
+                    is_interview_complete: isComplete,
+                    messages: existingMessages.length > 0 ? existingMessages : [{ role: "ai", text: DEFAULT_GREETING }],
+                }),
+                { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+        }
+
+        const jobDescription = (application?.jobs?.description || "A generic role.").substring(0, 500);
         const jobRequirements = (application?.jobs?.requirements || []).join(", ");
         const experienceLevel = application?.jobs?.type || "Full-time";
         const resumeText = application?.resume_text || "No resume context available.";
-        // Truncate Resume Context significantly (max 1000 chars)
-        const extendedContext = (resumeText.length > 50) ? resumeText.substring(0, 1000).replace(/\s+/g, ' ') : (session.project_questions?.context || "").substring(0, 500);
+        const extendedContext =
+            resumeText.length > 50
+                ? resumeText.substring(0, 1000).replace(/\s+/g, " ")
+                : (session.project_questions?.context || "").substring(0, 500);
 
-        // 2. Transcribe Audio (Whisper) - Optimized
+        // 2. Transcribe Audio (Whisper) with retry
         let userText = "";
-        if (audioFile) {
-            const transData = new FormData();
-            transData.append('file', audioFile);
-            transData.append('model', 'whisper-large-v3-turbo');
-            transData.append('language', 'en'); // Improve accuracy for English
-
-            // Context Prompting: Helps Whisper understand domain-specific terms
+        if (audioFile && audioFile.size > 0) {
             const previousContext = session.transcript ? session.transcript.slice(-300) : "";
-            transData.append('prompt', `Technical interview about ${jobTitle}. Context: ${previousContext}`);
+            const whisperName = inferAudioFilename(audioFile);
 
-            const transResp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${groqKey}` },
-                body: transData
-            });
-            const transJson = await transResp.json();
+            for (let attempt = 1; attempt <= 3; attempt++) {
+                const transData = new FormData();
+                transData.append("file", audioFile, whisperName);
+                transData.append("model", "whisper-large-v3-turbo");
+                transData.append("language", "en");
+                transData.append("temperature", "0");
+                transData.append("prompt", `Technical interview about ${jobTitle}. Context: ${previousContext}`);
 
-            if (transJson.error) {
-                console.error("Transcription Error:", transJson.error);
-                userText = "[Unintelligible / Error in transcription]";
-            } else {
-                userText = transJson.text;
-            }
-        }
-
-        // 3. Analyze Video Frame (Llama Vision) - Token Optimized
-        let visionContext = "No video frame.";
-        if (videoFrame) {
-            const visionResp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${groqKey}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    model: 'qwen/qwen3.8-27b',
-                    reasoning_format: 'hidden',
-                    max_completion_tokens: 100,
-                    messages: [{
-                        role: "user",
-                        content: [
-                            { type: "text", text: "Candidate visual check. Output 'Normal' or brief issue (max 5 words)." },
-                            { type: "image_url", image_url: { url: videoFrame } }
-                        ]
-                    }]
-                })
-            });
-            const visionJson = await visionResp.json();
-
-            // --- Log Token Usage ---
-            if (visionJson.usage) {
-                await supabase.from('ai_usage_logs').insert({
-                    provider: 'groq',
-                    model: 'qwen/qwen3.8-27b',
-                    input_tokens: visionJson.usage.prompt_tokens || 0,
-                    output_tokens: visionJson.usage.completion_tokens || 0,
-                    total_tokens: visionJson.usage.total_tokens || 0,
-                    function_name: 'conduct-ai-interview',
-                    status: 'success'
+                const transResp = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${groqKey}` },
+                    body: transData,
                 });
-            }
 
-            if (visionJson.error) {
-                console.error("Vision API Error:", visionJson.error);
-                visionContext = `Error: ${visionJson.error.message}`;
-            } else {
-                visionContext = visionJson.choices?.[0]?.message?.content || "No content";
+                if (transResp.status === 429 && attempt < 3) {
+                    const errTxt = await transResp.text().catch(() => "");
+                    await sleep(parseRetryAfterMs(errTxt, transResp.headers.get("retry-after")));
+                    continue;
+                }
+
+                if (!transResp.ok) {
+                    const errTxt = await transResp.text().catch(() => "");
+                    console.error("Transcription HTTP Error:", transResp.status, errTxt);
+                    userText = "[Audio received but transcription temporarily failed]";
+                    break;
+                }
+
+                const transJson = await transResp.json();
+                userText = String(transJson.text ?? "").trim() || "[No speech detected]";
+
+                // Log Whisper usage
+                try {
+                    const approxSec = Math.max(1, Math.round(audioFile.size / 16000));
+                    await supabase.from("ai_usage_logs").insert({
+                        provider: "groq",
+                        model: "whisper-large-v3-turbo",
+                        input_tokens: approxSec,
+                        output_tokens: userText.length,
+                        total_tokens: approxSec + userText.length,
+                        function_name: "conduct-ai-interview-whisper",
+                        status: "success",
+                    });
+                } catch (logErr) {
+                    console.warn("Whisper usage log failed:", logErr);
+                }
+                break;
             }
         }
 
-        // 4. Generate AI Response (Behavioral + Project Context)
-        // 4. Generate AI Response (Behavioral + Project Context)
-        const projectContext = session.project_questions?.context || "";
+        // 3. Analyze Video Frame (Qwen Vision) - Non-fatal if rate-limited
+        let visionContext = "No video frame.";
+        if (videoFrame && videoFrame.startsWith("data:image")) {
+            try {
+                const visionResp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${groqKey}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: "qwen/qwen3.8-27b",
+                        reasoning_format: "hidden",
+                        max_completion_tokens: 300,
+                        messages: [
+                            {
+                                role: "user",
+                                content: [
+                                    { type: "text", text: "Candidate webcam check. Reply with 'Normal' if candidate is visible and attentive, or a brief 5-word issue." },
+                                    { type: "image_url", image_url: { url: videoFrame } },
+                                ],
+                            },
+                        ],
+                    }),
+                });
+                const visionJson = await visionResp.json();
 
-        // Context Awareness: If transcript is empty, inject the implicit greeting so the AI knows it started.
+                if (!visionResp.ok || visionJson.error) {
+                    console.warn("Vision API Error:", visionJson.error || visionResp.status);
+                    visionContext = "Vision check unavailable";
+                } else {
+                    visionContext = String(visionJson.choices?.[0]?.message?.content ?? "").trim() || "Normal";
+                    if (visionJson.usage) {
+                        await supabase.from("ai_usage_logs").insert({
+                            provider: "groq",
+                            model: "qwen/qwen3.8-27b",
+                            input_tokens: visionJson.usage.prompt_tokens || 0,
+                            output_tokens: visionJson.usage.completion_tokens || 0,
+                            total_tokens: visionJson.usage.total_tokens || 0,
+                            function_name: "conduct-ai-interview",
+                            status: "success",
+                        });
+                    }
+                }
+            } catch (visionErr) {
+                console.warn("Vision check skipped:", visionErr);
+                visionContext = "Vision check unavailable";
+            }
+        }
+
+        // 4. Generate AI Response
         let fullTranscript = session.transcript || "";
         if (!fullTranscript.trim()) {
-            fullTranscript = "AI: Hello! I'm the AI Founder. I've reviewed your project. I'd like to ask you a few questions about your technical choices. When you're ready, please start recording your answer.\n";
+            fullTranscript = `AI: ${DEFAULT_GREETING}\n`;
         }
 
-        // Optimize History: Keep only last 4000 chars (~1000 tokens) to prevent rate limits
-        const transcriptHistory = fullTranscript.length > 4000 ?
-            "...(older history truncated)...\n" + fullTranscript.slice(-4000) :
-            fullTranscript;
+        const transcriptHistory =
+            fullTranscript.length > 4500
+                ? "...(older history truncated)...\n" + fullTranscript.slice(-4500)
+                : fullTranscript;
 
         const systemPrompt = `
-You are AI-Recruiter for RootedAI. Interview candidate for: ${jobTitle}.
+You are AI-Recruiter for RootedAI. Interview candidate (${candidateName}) for: ${jobTitle}.
 Context:
 - Role: ${jobDescription}
 - Skills: ${jobRequirements}
@@ -156,8 +282,8 @@ Context:
 - Visual: ${visionContext}
 
 Rules:
-- One question at a time.
-- Tailor to role.
+- Ask ONE clear, concise question at a time.
+- Tailor questions to the role and candidate's previous answers.
 - Be professional & friendly.
 - Output JSON ONLY.
 
@@ -178,116 +304,176 @@ ${forceEnd ? "URGENT: user has requested to END the interview immediately. You M
 OUTPUT FORMAT (JSON):
 Standard: {"reply": "...", "confidence_score": 0.5, "is_interview_complete": false}
 Final (Stage H - Evaluation):
-{"reply": "Goodbye!", "confidence_score": 0.5, "is_interview_complete": true, "evaluation": {"technical_score": 0-10, "communication_score": 0-10, "behaviour_score": 0-10, "culture_fit_score": 0-10, "recommendation": "Strong Hire / Hire / No Hire", "reasoning_summary": "bullets"}}
+{"reply": "Thank you for completing the final interview! Goodbye.", "confidence_score": 0.8, "is_interview_complete": true, "evaluation": {"technical_score": 0-10, "communication_score": 0-10, "behaviour_score": 0-10, "culture_fit_score": 0-10, "recommendation": "Strong Hire" | "Hire" | "No Hire", "reasoning_summary": ["bullet 1", "bullet 2"]}}
 
 History:
 ${transcriptHistory}
 
-Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Submit / End Interview')" : ""}
+Candidate Input: "${userText}" ${forceEnd ? "(User clicked 'Exit / Submit Early')" : ""}
 `;
 
-        const chatResp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${groqKey}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model: 'openai/gpt-oss-20b',
-                messages: [
-                    { role: "system", content: systemPrompt },
-                    { role: "user", content: `(Candidate just said): "${userText || "..."}" \n(Vision analysis): ${visionContext}` }
-                ],
-                reasoning_effort: "low",
-                include_reasoning: false,
-                max_completion_tokens: 1200,
-                response_format: { type: "json_object" }
-            })
-        });
+        let chatJson: any = null;
+        let usedChatModel: string = CHAT_FALLBACK_MODELS[0];
+        let lastChatErr: unknown = null;
 
-        const chatJson = await chatResp.json();
+        for (const candidateModel of CHAT_FALLBACK_MODELS) {
+            usedChatModel = candidateModel;
+            for (let attempt = 1; attempt <= 2; attempt++) {
+                try {
+                    const payload: Record<string, unknown> = {
+                        model: candidateModel,
+                        messages: [
+                            { role: "system", content: systemPrompt },
+                            { role: "user", content: `(Candidate just said): "${userText || "..."}" \n(Vision analysis): ${visionContext}` },
+                        ],
+                        max_completion_tokens: 1200,
+                        response_format: { type: "json_object" },
+                    };
+                    if (candidateModel.startsWith("openai/gpt-oss")) {
+                        payload.reasoning_effort = "low";
+                        payload.include_reasoning = false;
+                    }
 
-        // --- Log Token Usage ---
+                    const chatResp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${groqKey}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify(payload),
+                    });
+
+                    if (chatResp.status === 429) {
+                        const errTxt = await chatResp.text().catch(() => "");
+                        if (attempt === 1) {
+                            await sleep(parseRetryAfterMs(errTxt, chatResp.headers.get("retry-after")));
+                            continue;
+                        }
+                        throw new Error(`429 rate limit on ${candidateModel}: ${errTxt}`);
+                    }
+
+                    if (!chatResp.ok) {
+                        const errTxt = await chatResp.text().catch(() => "");
+                        throw new Error(`HTTP ${chatResp.status} on ${candidateModel}: ${errTxt}`);
+                    }
+
+                    const parsed = await chatResp.json();
+                    if (!parsed.choices || parsed.choices.length === 0) {
+                        throw new Error("Empty choices returned");
+                    }
+                    chatJson = parsed;
+                    break;
+                } catch (err) {
+                    lastChatErr = err;
+                    console.warn(`Chat model ${candidateModel} attempt ${attempt} failed:`, err);
+                }
+            }
+            if (chatJson) break;
+        }
+
+        if (!chatJson) {
+            throw new Error(
+                `AI Chat Generation Failed: ${lastChatErr instanceof Error ? lastChatErr.message : String(lastChatErr)}`
+            );
+        }
+
         if (chatJson.usage) {
-            await supabase.from('ai_usage_logs').insert({
-                provider: 'groq',
-                model: 'openai/gpt-oss-20b',
-                input_tokens: chatJson.usage.prompt_tokens || 0,
-                output_tokens: chatJson.usage.completion_tokens || 0,
-                total_tokens: chatJson.usage.total_tokens || 0,
-                function_name: 'conduct-ai-interview-chat',
-                status: 'success'
-            });
+            try {
+                await supabase.from("ai_usage_logs").insert({
+                    provider: "groq",
+                    model: usedChatModel,
+                    input_tokens: chatJson.usage.prompt_tokens || 0,
+                    output_tokens: chatJson.usage.completion_tokens || 0,
+                    total_tokens: chatJson.usage.total_tokens || 0,
+                    function_name: "conduct-ai-interview-chat",
+                    status: "success",
+                });
+            } catch (logErr) {
+                console.warn("Chat usage log failed:", logErr);
+            }
         }
 
-        if (chatJson.error) {
-            console.error("Chat API Error:", chatJson.error);
-            throw new Error(`AI Chat Generation Failed: ${chatJson.error.message}`);
+        let aiResponse: any;
+        try {
+            const rawContent = String(chatJson.choices[0].message.content ?? "");
+            aiResponse = JSON.parse(stripJsonFences(rawContent));
+        } catch (parseErr) {
+            console.error("Failed to parse chat JSON:", parseErr, chatJson.choices[0].message.content);
+            aiResponse = {
+                reply: forceEnd
+                    ? "Thank you for completing your final interview. Our team will review your session shortly."
+                    : "Thank you. Could you elaborate a bit more on the technical trade-offs you made in that experience?",
+                confidence_score: 0.5,
+                is_interview_complete: forceEnd,
+            };
         }
 
-        if (!chatJson.choices || chatJson.choices.length === 0) {
-            console.error("Chat API Unexpected Response:", JSON.stringify(chatJson));
-            throw new Error("AI Chat Generation returned no content.");
-        }
-
-        const aiResponse = JSON.parse(chatJson.choices[0].message.content);
-
-        // Face Detection Logic (Improved Heuristic)
-        // We assume valid detection unless explicit failure or "cannot see"
-        // Also check if Llama 4 Scout error message is present
         const lowerContext = visionContext.toLowerCase();
-        let isFaceDetected = true;
-
-        if (
+        const isFaceDetected = !(
             lowerContext.includes("no video frame") ||
-            (lowerContext.includes("error") && lowerContext.length > 20) || // Only legitimate errors
+            lowerContext.includes("unavailable") ||
             lowerContext.includes("cannot see") ||
             lowerContext.includes("unable to") ||
-            lowerContext.length < 5
-        ) {
-            isFaceDetected = false;
-        }
+            lowerContext.includes("no person") ||
+            lowerContext.includes("no face")
+        );
 
         // 5. Append to Transcript Log (Database)
-        const violationText = (tabViolations && parseInt(tabViolations.toString()) > 0) ? `\n[⚠️ TAB VIOLATIONS: ${tabViolations}]` : "";
-        const newEntry = `\nCandidate: ${userText}\n[Vision: ${visionContext}]${violationText}\nAI: ${aiResponse.reply}`;
+        const violationCount = parseInt(tabViolations, 10) || 0;
+        const violationText = violationCount > 0 ? `\n[TAB VIOLATIONS: ${violationCount}]` : "";
+        const baseTranscript = session.transcript || `AI: ${DEFAULT_GREETING}`;
+        const newEntry = `\nCandidate: ${userText || "(Ended interview)"}\n[Vision: ${visionContext}]${violationText}\nAI: ${aiResponse.reply}`;
 
-        const updatePayload: any = {
-            transcript: (session.transcript || "") + newEntry,
-            ai_confidence_score: aiResponse.confidence_score,
-            updated_at: new Date().toISOString()
+        const confScore = Number(aiResponse.confidence_score);
+        const updatePayload: Record<string, unknown> = {
+            transcript: baseTranscript + newEntry,
+            ai_confidence_score: Number.isFinite(confScore) ? Math.max(0, Math.min(1, confScore)) : 0.5,
+            updated_at: new Date().toISOString(),
         };
 
         if (aiResponse.evaluation) {
-            updatePayload.ai_feedback = JSON.stringify(aiResponse.evaluation);
-            updatePayload.ai_role_fit_score = (
-                (aiResponse.evaluation.technical_score || 0) +
-                (aiResponse.evaluation.communication_score || 0) +
-                (aiResponse.evaluation.behaviour_score || 0) +
-                (aiResponse.evaluation.culture_fit_score || 0)
-            ) / 4;
-            updatePayload.ai_recommendation = aiResponse.evaluation.recommendation; // "Strong Hire", etc.
-            updatePayload.status = 'Analyzed';
+            const ev = aiResponse.evaluation;
+            const techScore = Number(ev.technical_score) || 0;
+            const commScore = Number(ev.communication_score) || 0;
+            const behScore = Number(ev.behaviour_score) || 0;
+            const cultScore = Number(ev.culture_fit_score) || 0;
+            const normalizedRec = normalizeRecommendation(ev.recommendation);
+
+            updatePayload.ai_feedback = JSON.stringify({
+                ...ev,
+                recommendation: normalizedRec,
+            });
+            updatePayload.ai_role_fit_score = (techScore + commScore + behScore + cultScore) / 4;
+            updatePayload.ai_recommendation = normalizedRec;
+            updatePayload.status = "Analyzed";
+        } else if (aiResponse.is_interview_complete || forceEnd) {
+            updatePayload.status = "Completed";
         }
 
-        await supabase
-            .from('final_interviews')
+        const { error: updateErr } = await supabase
+            .from("final_interviews")
             .update(updatePayload)
-            .eq('id', session.id);
+            .eq("id", session.id);
 
-        return new Response(JSON.stringify({
-            ...aiResponse,
-            is_face_detected: isFaceDetected,
-            vision_analysis: visionContext // Return for debugging
-        }), {
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-        });
+        if (updateErr) {
+            console.error("Failed to update final_interviews:", updateErr);
+            throw new Error(`Database update failed: ${updateErr.message}`);
+        }
 
+        return new Response(
+            JSON.stringify({
+                ...aiResponse,
+                user_text: userText,
+                is_face_detected: isFaceDetected,
+                vision_analysis: visionContext,
+            }),
+            { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
     } catch (error: any) {
-        console.error("Critical Error:", error);
+        console.error("Critical Error in conduct-ai-interview:", error);
         return new Response(JSON.stringify({ error: error.message }), {
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            status: 400
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: 400,
         });
     }
-})
+});

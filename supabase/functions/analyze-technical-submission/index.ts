@@ -82,7 +82,7 @@ serve(async (req) => {
         supabaseUrl = envOrThrow("SUPABASE_URL");
         supabaseKey = envOrThrow("SUPABASE_SERVICE_ROLE_KEY");
         groqKey = envOrThrow("GROQ_API_KEY");
-        frontendUrl = Deno.env.get("FRONTEND_URL") ?? "https://rooted-ai-solutions.vercel.app";
+        frontendUrl = Deno.env.get("FRONTEND_URL") ?? "https://www.rootedai.co.in";
     } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" }, status: 500 });
     }

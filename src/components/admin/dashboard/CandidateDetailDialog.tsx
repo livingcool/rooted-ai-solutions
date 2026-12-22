@@ -82,7 +82,11 @@ export const CandidateDetailDialog = ({
         setLoading(true);
         try {
             const { data, error } = await supabase.functions.invoke('invite-candidate', {
-                body: { applicationId: selectedApp.id, deadline },
+                body: {
+                    applicationId: selectedApp.id,
+                    deadline,
+                    frontendUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+                },
             });
             if (error) throw error;
             if (data?.error) throw new Error(data.error);
@@ -111,7 +115,8 @@ export const CandidateDetailDialog = ({
                 body: {
                     applicationId: selectedApp.id,
                     deadline: technicalDeadline,
-                    projectDescription: projectDescription
+                    projectDescription: projectDescription,
+                    frontendUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
                 },
             });
             if (error) throw error;
@@ -141,7 +146,8 @@ export const CandidateDetailDialog = ({
             const { data, error } = await supabase.functions.invoke('invite-final-interview', {
                 body: {
                     applicationId: selectedApp?.id,
-                    scheduledAt: new Date(finalScheduledAt).toISOString()
+                    scheduledAt: new Date(finalScheduledAt).toISOString(),
+                    frontendUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
                 }
             });
             if (error) throw error;
@@ -276,8 +282,8 @@ export const CandidateDetailDialog = ({
 
             await supabase.from('applications' as any).update({ status: 'Technical Round' }).eq('id', selectedApp.id);
 
-            const emailSubject = `🎉 Technical Round Invitation - ${jobTitle}`;
-            const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#333}.container{max-width:600px;margin:0 auto;padding:20px}.header{background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);color:white;padding:30px;text-align:center;border-radius:10px 10px 0 0}.content{background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px}.button{display:inline-block;padding:15px 30px;background:#667eea;color:white;text-decoration:none;border-radius:5px;margin:20px 0;font-weight:bold}.footer{text-align:center;margin-top:30px;color:#666;font-size:12px}</style></head><body><div class="container"><div class="header"><h1>🎉 Congratulations!</h1></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>Great news! After carefully reviewing your communication assessment, we're impressed with your responses and would like to invite you to the <strong>Technical Round</strong> for the <strong>${jobTitle}</strong> position.</p><p>Your communication skills and personal growth mindset stood out, and we're excited to see your technical capabilities!</p><p style="text-align:center;"><a href="${frontendUrl}/candidate-status" class="button">Access Your Dashboard</a></p><p><strong>Next Steps:</strong></p><ul><li>Click the button above to access your candidate dashboard</li><li>Review the technical problem statement</li><li>Submit your solution via GitHub</li></ul><p>Best of luck with your technical assessment!</p><p>Warm regards,<br><strong>RootedAI Recruiting Team</strong></p></div><div class="footer"><p>This is an automated message from RootedAI Solutions.</p></div></div></body></html>`;
+            const emailSubject = `Technical Round Invitation - ${jobTitle}`;
+            const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#1E1926;background:#F9EFE9;margin:0;padding:20px}.container{max-width:600px;margin:0 auto;background:#FFFFFF;border:3px solid #240747;border-radius:12px;overflow:hidden}.header{background:#240747;color:#F9EFE9;padding:24px 30px}.content{padding:30px}.button{display:inline-block;padding:14px 28px;background:#240747;color:#F9EFE9;text-decoration:none;border-radius:8px;margin:20px 0;font-weight:bold}.footer{text-align:center;padding:18px;background:#FAF7F4;border-top:2px solid #F0DCC8;color:#5C5266;font-size:12px}</style></head><body><div class="container"><div class="header"><h2 style="margin:0;">Rooted<span style="color:#F6851B;">AI</span> Hiring</h2></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>Congratulations! After reviewing your communication assessment, we are pleased to invite you to the <strong>Technical Round</strong> for the <strong>${jobTitle}</strong> position.</p><p style="text-align:center;"><a href="${frontendUrl}/candidate-login" class="button">Access Candidate Portal</a></p><p><strong>Next Steps:</strong></p><ul><li>Sign in to the candidate portal using your email and access code</li><li>Review the technical problem statement</li><li>Submit your solution via GitHub and a short demo video</li></ul><p>Best regards,<br><strong>RootedAI Hiring Team</strong></p></div><div class="footer"><p style="margin:0;">RootedAI Solutions &middot; www.rootedai.co.in</p></div></div></body></html>`;
 
             await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
 
@@ -326,8 +332,8 @@ export const CandidateDetailDialog = ({
 
             await supabase.from('applications' as any).update({ status: 'Final Interview' }).eq('id', selectedApp.id);
 
-            const emailSubject = `🎉 Final Interview Invitation - ${jobTitle}`;
-            const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#333}.container{max-width:600px;margin:0 auto;padding:20px}.header{background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);color:white;padding:30px;text-align:center;border-radius:10px 10px 0 0}.content{background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px}.button{display:inline-block;padding:15px 30px;background:#667eea;color:white;text-decoration:none;border-radius:5px;margin:20px 0;font-weight:bold}.footer{text-align:center;margin-top:30px;color:#666;font-size:12px}</style></head><body><div class="container"><div class="header"><h1>🎉 Excellent Work!</h1></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>Congratulations! Your technical assessment was impressive, and we would love to invite you to the <strong>Final Interview</strong> for the <strong>${jobTitle}</strong> position.</p><p>This is the last step in our hiring process. We're excited to meet you!</p><p style="text-align:center;"><a href="${frontendUrl}/final-interview-login" class="button">Schedule Your Interview</a></p><p><strong>Next Steps:</strong></p><ul><li>Click the button above to access the scheduling portal</li><li>Choose a convenient time slot</li><li>Complete the final interview</li></ul><p>Looking forward to speaking with you!</p><p>Best regards,<br><strong>RootedAI Recruiting Team</strong></p></div><div class="footer"><p>This is an automated message from RootedAI Solutions.</p></div></div></body></html>`;
+            const emailSubject = `Final Interview Invitation - ${jobTitle}`;
+            const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#1E1926;background:#F9EFE9;margin:0;padding:20px}.container{max-width:600px;margin:0 auto;background:#FFFFFF;border:3px solid #240747;border-radius:12px;overflow:hidden}.header{background:#240747;color:#F9EFE9;padding:24px 30px}.content{padding:30px}.button{display:inline-block;padding:14px 28px;background:#240747;color:#F9EFE9;text-decoration:none;border-radius:8px;margin:20px 0;font-weight:bold}.footer{text-align:center;padding:18px;background:#FAF7F4;border-top:2px solid #F0DCC8;color:#5C5266;font-size:12px}</style></head><body><div class="container"><div class="header"><h2 style="margin:0;">Rooted<span style="color:#F6851B;">AI</span> Hiring</h2></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>Congratulations! Your technical assessment was impressive, and we would like to invite you to the <strong>Final Interview</strong> for the <strong>${jobTitle}</strong> position.</p><p>Our hiring team will send your scheduled slot and passcode shortly, or you can access the login portal below once scheduled:</p><p style="text-align:center;"><a href="${frontendUrl}/final-interview-login" class="button">Final Interview Portal</a></p><p>Best regards,<br><strong>RootedAI Hiring Team</strong></p></div><div class="footer"><p style="margin:0;">RootedAI Solutions &middot; www.rootedai.co.in</p></div></div></body></html>`;
 
             await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
 
@@ -375,8 +381,8 @@ export const CandidateDetailDialog = ({
 
             await supabase.from('applications' as any).update({ status: 'Offered' }).eq('id', selectedApp.id);
 
-            const emailSubject = `🎊 Job Offer - ${jobTitle} at RootedAI`;
-            const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#333}.container{max-width:600px;margin:0 auto;padding:20px}.header{background:linear-gradient(135deg,#10b981 0%,#059669 100%);color:white;padding:30px;text-align:center;border-radius:10px 10px 0 0}.content{background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px}.highlight{background:#d1fae5;padding:20px;border-left:4px solid #10b981;margin:20px 0}.footer{text-align:center;margin-top:30px;color:#666;font-size:12px}</style></head><body><div class="container"><div class="header"><h1>🎊 Congratulations!</h1></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>We are thrilled to extend an offer for the <strong>${jobTitle}</strong> position at RootedAI Solutions!</p><div class="highlight"><p><strong>What's Next:</strong></p><ul><li>Our HR team will contact you within 24 hours with offer details</li><li>You'll receive the formal offer letter via email</li><li>We'll discuss compensation, benefits, and start date</li></ul></div><p>Your performance throughout the hiring process has been outstanding, and we're excited to have you join our team!</p><p>Welcome to RootedAI! 🚀</p><p>Best regards,<br><strong>RootedAI Recruiting Team</strong></p></div><div class="footer"><p>This is an automated message from RootedAI Solutions.</p></div></div></body></html>`;
+            const emailSubject = `Job Offer - ${jobTitle} at RootedAI`;
+            const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#1E1926;background:#F9EFE9;margin:0;padding:20px}.container{max-width:600px;margin:0 auto;background:#FFFFFF;border:3px solid #240747;border-radius:12px;overflow:hidden}.header{background:#240747;color:#F9EFE9;padding:24px 30px}.content{padding:30px}.highlight{background:#FAF7F4;padding:18px;border-left:4px solid #F6851B;margin:20px 0}.footer{text-align:center;padding:18px;background:#FAF7F4;border-top:2px solid #F0DCC8;color:#5C5266;font-size:12px}</style></head><body><div class="container"><div class="header"><h2 style="margin:0;">Rooted<span style="color:#F6851B;">AI</span> Hiring</h2></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>We are thrilled to extend an offer for the <strong>${jobTitle}</strong> position at RootedAI Solutions.</p><div class="highlight"><p style="margin-top:0;"><strong>What's Next:</strong></p><ul style="margin-bottom:0;"><li>Our HR team will contact you within 24 hours with offer details</li><li>You will receive the formal offer letter via email</li><li>We will discuss compensation, benefits, and start date</li></ul></div><p>Your performance throughout the hiring process was outstanding, and we look forward to welcoming you to our team.</p><p>Best regards,<br><strong>RootedAI Hiring Team</strong></p></div><div class="footer"><p style="margin:0;">RootedAI Solutions &middot; www.rootedai.co.in</p></div></div></body></html>`;
 
             await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
 
@@ -414,6 +420,7 @@ export const CandidateDetailDialog = ({
     };
 
     const [resumeUrl, setResumeUrl] = useState("");
+    const [audioUrls, setAudioUrls] = useState<Record<string, string>>({});
 
     useEffect(() => {
         const fetchResumeUrl = async () => {
@@ -433,6 +440,56 @@ export const CandidateDetailDialog = ({
             }
         };
         fetchResumeUrl();
+    }, [selectedApp]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const resolveAudioUrls = async () => {
+            const interviews = ((selectedApp as any)?.interviews || []) as any[];
+            if (!interviews.length) {
+                setAudioUrls({});
+                return;
+            }
+            const resolved: Record<string, string> = {};
+            await Promise.all(
+                interviews.map(async (int) => {
+                    if (!int?.audio_url) return;
+                    const raw = String(int.audio_url);
+                    if (raw.startsWith('http')) {
+                        resolved[int.id] = raw;
+                        return;
+                    }
+                    let path = raw;
+                    if (path.startsWith('interview-recordings/')) {
+                        path = path.slice('interview-recordings/'.length);
+                    }
+                    if (path.startsWith('/')) {
+                        path = path.slice(1);
+                    }
+                    const { data, error } = await supabase.storage
+                        .from('interview-recordings')
+                        .createSignedUrl(path, 3600);
+                    if (data?.signedUrl) {
+                        resolved[int.id] = data.signedUrl;
+                    } else {
+                        if (error) console.warn("Signed audio URL error, falling back to public URL:", error.message);
+                        const { data: pubData } = supabase.storage
+                            .from('interview-recordings')
+                            .getPublicUrl(path);
+                        if (pubData?.publicUrl) {
+                            resolved[int.id] = pubData.publicUrl;
+                        }
+                    }
+                })
+            );
+            if (!cancelled) {
+                setAudioUrls(resolved);
+            }
+        };
+        resolveAudioUrls();
+        return () => {
+            cancelled = true;
+        };
     }, [selectedApp]);
 
 
@@ -577,8 +634,14 @@ export const CandidateDetailDialog = ({
                                 <div className="bg-white border-4 border-[#240747] p-6 shadow-[8px_8px_0_#240747] rounded-2xl">
                                     <h4 className="text-[0.6rem] font-black uppercase tracking-widest text-[#F6851B] mb-4">Communication Clarity</h4>
                                     {(() => {
-                                        const interviews = (selectedApp as any).interviews || [];
-                                        const score = interviews.length > 0 ? interviews[0].ai_score : 0;
+                                        const interviews = ((selectedApp as any).interviews || []) as any[];
+                                        const avgStored = (selectedApp as any).communication_average_score;
+                                        const scored = interviews.filter((i) => Number.isFinite(Number(i.communication_score ?? i.ai_score)) && Number(i.communication_score ?? i.ai_score) > 0);
+                                        const score = Number.isFinite(Number(avgStored)) && Number(avgStored) > 0
+                                            ? Math.round(Number(avgStored))
+                                            : scored.length > 0
+                                                ? Math.round(scored.reduce((s, i) => s + Number(i.communication_score ?? i.ai_score), 0) / scored.length)
+                                                : 0;
                                         return (
                                             <>
                                                 <div className="flex items-end justify-between">
@@ -713,42 +776,76 @@ export const CandidateDetailDialog = ({
                                 </TabsContent>
 
                                 <TabsContent value="communication" className="mt-4 space-y-4">
-                                    {/* Average Score Display */}
-                                    {(selectedApp as any).communication_average_score && (
+                                    {/* Average Score & Batch Analyze Pending Display */}
+                                    {(((selectedApp as any).interviews || []).length > 0) && (
                                         <Card className="bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747]">
                                             <CardContent className="p-6">
-                                                <div className="flex items-center justify-between">
+                                                <div className="flex flex-wrap items-center justify-between gap-4">
                                                     <div>
                                                         <div className="text-sm font-bold text-[#240747]/70 mb-1">Average Communication Score</div>
                                                         <div className="text-3xl font-black text-[#240747]">
-                                                            {(selectedApp as any).communication_average_score}/100
+                                                            {(selectedApp as any).communication_average_score ? `${(selectedApp as any).communication_average_score}/100` : "Pending"}
                                                         </div>
                                                         <div className="text-xs font-medium text-[#240747]/60 mt-1">
                                                             Calculated across {((selectedApp as any).interviews || []).length} interview responses
                                                         </div>
                                                     </div>
-                                                    {selectedApp.status === 'Communication Round' && (
-                                                        <div className="flex gap-2">
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {((selectedApp as any).interviews || []).some((i: any) => !i.status || i.status === 'Pending') && (
                                                             <Button
                                                                 size="sm"
-                                                                onClick={handleApproveTechnicalRound}
+                                                                variant="outline"
                                                                 disabled={loading}
-                                                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                                                className="border-2 border-[#240747] text-[#240747] hover:bg-[#F0DCC8] bg-white font-bold"
+                                                                onClick={async () => {
+                                                                    setLoading(true);
+                                                                    try {
+                                                                        const { data, error } = await supabase.functions.invoke('analyze-interview', {
+                                                                            body: {
+                                                                                applicationId: selectedApp.id,
+                                                                                processPending: true,
+                                                                            },
+                                                                        });
+                                                                        if (error) throw error;
+                                                                        toast({
+                                                                            title: "Pending Voice Analysis Complete",
+                                                                            description: `Processed ${data?.processed ?? 0} pending response(s).`,
+                                                                        });
+                                                                        fetchData();
+                                                                    } catch (err: any) {
+                                                                        toast({ title: "Error", description: err.message, variant: "destructive" });
+                                                                    } finally {
+                                                                        setLoading(false);
+                                                                    }
+                                                                }}
                                                             >
-                                                                {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-2" />}
-                                                                Approve for Technical
+                                                                {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
+                                                                Analyze Pending Voices
                                                             </Button>
-                                                            <Button
-                                                                size="sm"
-                                                                onClick={handleRejectAfterCommunication}
-                                                                disabled={loading}
-                                                                variant="destructive"
-                                                            >
-                                                                {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <XCircle className="w-4 h-4 mr-2" />}
-                                                                Reject
-                                                            </Button>
-                                                        </div>
-                                                    )}
+                                                        )}
+                                                        {(selectedApp.status === 'Communication Round' || selectedApp.status === 'Communication Round Completed') && (
+                                                            <>
+                                                                <Button
+                                                                    size="sm"
+                                                                    onClick={handleApproveTechnicalRound}
+                                                                    disabled={loading}
+                                                                    className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                                                >
+                                                                    {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-2" />}
+                                                                    Approve for Technical
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    onClick={handleRejectAfterCommunication}
+                                                                    disabled={loading}
+                                                                    variant="destructive"
+                                                                >
+                                                                    {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <XCircle className="w-4 h-4 mr-2" />}
+                                                                    Reject
+                                                                </Button>
+                                                            </>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             </CardContent>
                                         </Card>
@@ -761,58 +858,83 @@ export const CandidateDetailDialog = ({
                                             Candidate has not started the communication round yet.
                                         </div>
                                     )}
-                                    {((selectedApp as any).interviews || []).map((int: any, i: number) => (
-                                        <Card key={i} className="bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747] text-[#240747]">
-                                            <CardHeader className="flex flex-row items-center justify-between">
-                                                <div>
-                                                    <CardTitle className="text-[#240747]">Question {i + 1}</CardTitle>
-                                                    <div className="text-sm text-[#240747]/75 mt-1">{int.question}</div>
-                                                </div>
-                                                <div className="flex items-center gap-2">
-                                                    {int.communication_score && (
-                                                        <Badge variant="outline" className={int.communication_score >= 80 ? 'border-emerald-600 text-emerald-700' : int.communication_score >= 60 ? 'border-amber-600 text-amber-700' : 'border-red-600 text-red-700'}>
-                                                            {int.communication_score}/100
-                                                        </Badge>
-                                                    )}
-                                                    <Button
-                                                        size="sm"
-                                                        variant="outline"
-                                                        className="h-7 text-xs border-2 border-[#240747] text-[#240747] hover:bg-[#F0DCC8] bg-white font-bold"
-                                                        disabled={loading}
-                                                        onClick={async () => {
-                                                            if (!confirm("Re-run AI Analysis for this Interview?")) return;
-                                                            setLoading(true);
-                                                            try {
-                                                                const { error } = await supabase.functions.invoke('analyze-interview', {
-                                                                    body: {
-                                                                        interviewId: int.id,
-                                                                        audioUrl: int.audio_url,
-                                                                        question: int.question
-                                                                    },
-                                                                    method: 'POST'
-                                                                });
-                                                                if (error) throw error;
-                                                                toast({ title: "Analysis Queued", description: "Refreshed result." });
-                                                                fetchData();
-                                                            } catch (err: any) {
-                                                                toast({ title: "Error", description: err.message, variant: "destructive" });
-                                                            } finally {
-                                                                setLoading(false);
-                                                            }
-                                                        }}
-                                                    >
-                                                        {loading ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Sparkles className="w-3 h-3 mr-1" />} Retry AI
-                                                    </Button>
-                                                </div>
-                                            </CardHeader>
-                                            <CardContent>
-                                                {int.audio_url && <audio controls src={int.audio_url} className="w-full mb-4" />}
-                                                <div className="bg-[#F9EFE9] border border-[#240747]/20 p-4 rounded-xl text-sm text-[#240747] whitespace-pre-wrap font-mono">
-                                                    {int.ai_feedback || "No feedback generated."}
-                                                </div>
-                                            </CardContent>
-                                        </Card>
-                                    ))}
+                                    {[...((selectedApp as any).interviews || [])]
+                                        .sort((a: any, b: any) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime())
+                                        .map((int: any, i: number) => {
+                                            const resolvedAudioSrc = audioUrls[int.id] || (int.audio_url?.startsWith('http') ? int.audio_url : "");
+                                            const displayScore = int.communication_score ?? int.ai_score;
+                                            return (
+                                                <Card key={int.id || i} className="bg-white border-2 border-[#240747] shadow-[4px_4px_0_#240747] text-[#240747]">
+                                                    <CardHeader className="flex flex-row items-center justify-between gap-2">
+                                                        <div>
+                                                            <CardTitle className="text-[#240747]">Question {i + 1}</CardTitle>
+                                                            <div className="text-sm text-[#240747]/75 mt-1">{int.question}</div>
+                                                        </div>
+                                                        <div className="flex items-center gap-2 shrink-0">
+                                                            {int.status && (
+                                                                <Badge variant="outline" className="border-[#240747]/30 text-[#240747]/70">
+                                                                    {int.status}
+                                                                </Badge>
+                                                            )}
+                                                            {displayScore !== null && displayScore !== undefined && (
+                                                                <Badge variant="outline" className={displayScore >= 80 ? 'border-emerald-600 text-emerald-700' : displayScore >= 60 ? 'border-amber-600 text-amber-700' : 'border-red-600 text-red-700'}>
+                                                                    {displayScore}/100
+                                                                </Badge>
+                                                            )}
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                className="h-7 text-xs border-2 border-[#240747] text-[#240747] hover:bg-[#F0DCC8] bg-white font-bold"
+                                                                disabled={loading}
+                                                                onClick={async () => {
+                                                                    if (!confirm("Re-run AI Analysis for this Interview?")) return;
+                                                                    setLoading(true);
+                                                                    try {
+                                                                        const { data, error } = await supabase.functions.invoke('analyze-interview', {
+                                                                            body: {
+                                                                                interviewId: int.id,
+                                                                                audioUrl: int.audio_url,
+                                                                                question: int.question,
+                                                                                force: true,
+                                                                            },
+                                                                            method: 'POST'
+                                                                        });
+                                                                        if (error) throw error;
+                                                                        if (data?.error) throw new Error(data.error);
+                                                                        toast({ title: "Analysis Complete", description: "Refreshed result." });
+                                                                        fetchData();
+                                                                    } catch (err: any) {
+                                                                        toast({ title: "Error", description: err.message, variant: "destructive" });
+                                                                    } finally {
+                                                                        setLoading(false);
+                                                                    }
+                                                                }}
+                                                            >
+                                                                {loading ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Sparkles className="w-3 h-3 mr-1" />} Retry AI
+                                                            </Button>
+                                                        </div>
+                                                    </CardHeader>
+                                                    <CardContent className="space-y-3">
+                                                        {int.audio_url && (
+                                                            resolvedAudioSrc ? (
+                                                                <audio controls preload="metadata" src={resolvedAudioSrc} className="w-full" />
+                                                            ) : (
+                                                                <div className="text-xs text-[#240747]/50 italic">Loading audio recording...</div>
+                                                            )
+                                                        )}
+                                                        {int.transcription && (
+                                                            <div className="bg-white border border-[#240747]/15 p-3 rounded-xl text-xs text-[#240747]/80">
+                                                                <span className="font-bold uppercase tracking-wider text-[0.65rem] text-[#F6851B] block mb-1">Transcript</span>
+                                                                {int.transcription}
+                                                            </div>
+                                                        )}
+                                                        <div className="bg-[#F9EFE9] border border-[#240747]/20 p-4 rounded-xl text-sm text-[#240747] whitespace-pre-wrap font-mono">
+                                                            {int.ai_feedback || "No feedback generated."}
+                                                        </div>
+                                                    </CardContent>
+                                                </Card>
+                                            );
+                                        })}
                                 </TabsContent>
 
                                 <TabsContent value="technical" className="mt-4 space-y-4">
@@ -1097,7 +1219,29 @@ export const CandidateDetailDialog = ({
                                                             <div className="space-y-2">
                                                                 <h4 className="text-sm font-bold text-[#240747]/70">AI Feedback</h4>
                                                                 <div className="bg-[#F9EFE9] border border-[#240747]/20 p-4 rounded-xl text-sm text-[#240747] whitespace-pre-wrap">
-                                                                    {interview.ai_feedback}
+                                                                    {(() => {
+                                                                        if (!interview.ai_feedback) return "No feedback generated.";
+                                                                        try {
+                                                                            const parsed = JSON.parse(interview.ai_feedback);
+                                                                            if (parsed && typeof parsed === 'object') {
+                                                                                const lines = [
+                                                                                    parsed.technical_score !== undefined ? `Technical: ${parsed.technical_score}/10` : null,
+                                                                                    parsed.communication_score !== undefined ? `Communication: ${parsed.communication_score}/10` : null,
+                                                                                    parsed.behaviour_score !== undefined ? `Behavior: ${parsed.behaviour_score}/10` : null,
+                                                                                    parsed.culture_fit_score !== undefined ? `Culture Fit: ${parsed.culture_fit_score}/10` : null,
+                                                                                ].filter(Boolean);
+                                                                                const summary = Array.isArray(parsed.reasoning_summary)
+                                                                                    ? parsed.reasoning_summary.map((item: unknown) => `• ${String(item)}`).join("\n")
+                                                                                    : parsed.reasoning_summary
+                                                                                        ? String(parsed.reasoning_summary)
+                                                                                        : "";
+                                                                                return `${lines.join("  |  ")}${summary ? `\n\n${summary}` : ""}` || interview.ai_feedback;
+                                                                            }
+                                                                        } catch {
+                                                                            // Plain text feedback
+                                                                        }
+                                                                        return interview.ai_feedback;
+                                                                    })()}
                                                                 </div>
                                                             </div>
 
