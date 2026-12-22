@@ -285,7 +285,9 @@ export const CandidateDetailDialog = ({
             const emailSubject = `Technical Round Invitation - ${jobTitle}`;
             const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#1E1926;background:#F9EFE9;margin:0;padding:20px}.container{max-width:600px;margin:0 auto;background:#FFFFFF;border:3px solid #240747;border-radius:12px;overflow:hidden}.header{background:#240747;color:#F9EFE9;padding:24px 30px}.content{padding:30px}.button{display:inline-block;padding:14px 28px;background:#240747;color:#F9EFE9;text-decoration:none;border-radius:8px;margin:20px 0;font-weight:bold}.footer{text-align:center;padding:18px;background:#FAF7F4;border-top:2px solid #F0DCC8;color:#5C5266;font-size:12px}</style></head><body><div class="container"><div class="header"><h2 style="margin:0;">Rooted<span style="color:#F6851B;">AI</span> Hiring</h2></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>Congratulations! After reviewing your communication assessment, we are pleased to invite you to the <strong>Technical Round</strong> for the <strong>${jobTitle}</strong> position.</p><p style="text-align:center;"><a href="${frontendUrl}/candidate-login" class="button">Access Candidate Portal</a></p><p><strong>Next Steps:</strong></p><ul><li>Sign in to the candidate portal using your email and access code</li><li>Review the technical problem statement</li><li>Submit your solution via GitHub and a short demo video</li></ul><p>Best regards,<br><strong>RootedAI Hiring Team</strong></p></div><div class="footer"><p style="margin:0;">RootedAI Solutions &middot; www.rootedai.co.in</p></div></div></body></html>`;
 
-            await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
+            const { data: emailData, error: emailError } = await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
+            if (emailError) throw emailError;
+            if (emailData?.error) throw new Error(emailData.error);
 
             toast({ title: "Success", description: "Candidate approved and email sent!" });
             fetchData();
@@ -309,7 +311,9 @@ export const CandidateDetailDialog = ({
             const emailSubject = `Update on Your Application - ${jobTitle}`;
             const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#333}.container{max-width:600px;margin:0 auto;padding:20px}.header{background:#4a5568;color:white;padding:30px;text-align:center;border-radius:10px 10px 0 0}.content{background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px}.footer{text-align:center;margin-top:30px;color:#666;font-size:12px}</style></head><body><div class="container"><div class="header"><h1>Application Update</h1></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>Thank you for taking the time to complete the communication assessment for the <strong>${jobTitle}</strong> position at RootedAI.</p><p>After careful consideration of all candidates, we have decided to move forward with other applicants whose qualifications more closely match our current needs.</p><p>We genuinely appreciate your interest in RootedAI and the effort you put into your application. We encourage you to apply for future opportunities that match your skills and experience.</p><p>We wish you all the best in your job search and future endeavors.</p><p>Best regards,<br><strong>RootedAI Recruiting Team</strong></p></div><div class="footer"><p>This is an automated message from RootedAI Solutions.</p></div></div></body></html>`;
 
-            await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
+            const { data: emailData, error: emailError } = await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
+            if (emailError) throw emailError;
+            if (emailData?.error) throw new Error(emailData.error);
 
             toast({ title: "Success", description: "Candidate rejected and email sent!" });
             fetchData();
@@ -359,7 +363,9 @@ export const CandidateDetailDialog = ({
             const emailSubject = `Update on Your Application - ${jobTitle}`;
             const emailBody = `<!DOCTYPE html><html><head><style>body{font-family:Arial,sans-serif;line-height:1.6;color:#333}.container{max-width:600px;margin:0 auto;padding:20px}.header{background:#4a5568;color:white;padding:30px;text-align:center;border-radius:10px 10px 0 0}.content{background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px}.footer{text-align:center;margin-top:30px;color:#666;font-size:12px}</style></head><body><div class="container"><div class="header"><h1>Application Update</h1></div><div class="content"><p>Dear <strong>${candidateName}</strong>,</p><p>Thank you for completing the technical assessment for the <strong>${jobTitle}</strong> position at RootedAI.</p><p>After careful review of your submission, we have decided to move forward with other candidates whose experience more closely aligns with our current needs.</p><p>We appreciate the time and effort you invested in this process and encourage you to apply for future opportunities that match your skills.</p><p>We wish you the very best in your career.</p><p>Best regards,<br><strong>RootedAI Recruiting Team</strong></p></div><div class="footer"><p>This is an automated message from RootedAI Solutions.</p></div></div></body></html>`;
 
-            await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
+            const { data: emailData, error: emailError } = await supabase.functions.invoke('send-rejection-email', { body: { email: selectedApp.email, subject: emailSubject, body: emailBody } });
+            if (emailError) throw emailError;
+            if (emailData?.error) throw new Error(emailData.error);
 
             toast({ title: "Success", description: "Candidate rejected and email sent!" });
             fetchData();

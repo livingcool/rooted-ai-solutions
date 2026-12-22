@@ -109,7 +109,11 @@ export default function InspectionEnquiryForm({
         body: JSON.stringify(validation.data),
       });
 
-      const result: { error?: string } = await response.json();
+      const result: {
+        error?: string;
+        emailSent?: boolean;
+        emailError?: string;
+      } = await response.json();
       if (!response.ok) {
         throw new Error(result.error || "Failed to send enquiry");
       }
@@ -119,7 +123,15 @@ export default function InspectionEnquiryForm({
         email: validation.data.businessEmail,
       });
       setSubmitted(true);
-      toast.success("Thank you! Your enquiry has been received.");
+      if (result.emailSent === false) {
+        toast.warning(
+          `Enquiry saved, but notification email failed: ${
+            result.emailError || "SMTP error"
+          }`
+        );
+      } else {
+        toast.success("Thank you! Your enquiry has been received.");
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to send enquiry";
