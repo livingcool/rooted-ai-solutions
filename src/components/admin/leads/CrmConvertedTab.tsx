@@ -13,6 +13,7 @@ import {
 import {
   formatCompactInr,
   formatDealValue,
+  formatLeadEmailDisplay,
   LEAD_TYPE_META,
   type CrmMetricsSummary,
 } from "@/lib/leads/crm";
@@ -122,17 +123,23 @@ export function CrmConvertedTab({
             </TableHeader>
             <TableBody>
               {convertedLeads.map((lead) => {
+                const displayEmail = formatLeadEmailDisplay(lead.email);
                 const name =
                   [lead.first_name, lead.last_name]
                     .filter(Boolean)
                     .join(" ")
-                    .trim() || lead.email;
+                    .trim() ||
+                  displayEmail ||
+                  lead.company_name ||
+                  lead.analysis.phone ||
+                  "Unnamed Lead";
                 return (
                   <TableRow key={lead.id}>
                     <TableCell>
                       <div className="font-bold text-[#240747]">{name}</div>
                       <div className="text-xs text-[#5C5266]">
-                        {lead.company_name || "—"} &middot; {lead.email}
+                        {lead.company_name || "—"} &middot;{" "}
+                        {displayEmail || lead.analysis.phone || "No email"}
                       </div>
                     </TableCell>
                     <TableCell>

@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "node:crypto";
 import { z } from "zod";
 import { authorizeLeadRequest } from "@/lib/leads/auth";
 import {
   computeCrmMetrics,
   CRM_STAGES,
+  deriveNextFollowUpFromEvents,
   LEAD_TYPES,
+  SCHEDULED_EVENT_TYPES,
+  SYNTHETIC_LEAD_EMAIL_DOMAIN,
   type CrmStage,
   type LeadCrmData,
+  type ScheduledLeadEvent,
 } from "@/lib/leads/crm";
 import {
   analyzeAndDraftWithOptionalLLM,
@@ -22,13 +27,27 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+const OptionalEmailSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .refine(
+    (val) => val === "" || z.string().email().safeParse(val).success,
+    "Please enter a valid email address or leave blank"
+  )
+  .optional()
+  .default("");
+
 const CreateLeadSchema = z.object({
-  firstName: z.string().min(1, "First name is required").max(120),
+  firstName: z.string().max(120).optional().default(""),
   lastName: z.string().max(120).optional().default(""),
-  email: z.string().email("Valid email is required"),
+  email: OptionalEmailSchema,
   companyName: z.string().max(180).optional().default(""),
   phone: z.string().max(40).optional().default(""),
-  requirement: z.string().min(3, "Requirement summary is required").max(5000),
+  address: z.string().max(300).optional().default(""),
+  website: z.string().max(300).optional().default(""),
+  designation: z.string().max(120).optional().default(""),
+  requirement: z.string().max(5000).optional().default(""),
   dealValue: z.number().min(0).max(1000000000).optional().default(0),
   currency: z.enum(["INR", "USD"]).optional().default("INR"),
   crmStage: z.enum(CRM_STAGES).optional().default("new_lead"),
@@ -36,6 +55,15 @@ const CreateLeadSchema = z.object({
   priority: z.enum(["high", "medium", "low", "spam"]).optional(),
   leadSource: z.string().max(80).optional().default("Manual Entry"),
   nextFollowUpAt: z.string().nullable().optional(),
+  initialEvent: z
+    .object({
+      title: z.string().min(1).max(180),
+      dateTime: z.string().min(1).max(80),
+      type: z.enum(SCHEDULED_EVENT_TYPES).optional().default("meeting"),
+      location: z.string().max(240).nullable().optional(),
+      notes: z.string().max(1000).nullable().optional(),
+    })
+    .optional(),
 });
 
 function stageToProspectStatus(stage: CrmStage): ProspectStatus {
@@ -137,17 +165,41 @@ export async function POST(request: NextRequest) {
 
     const input = parsed.data;
     const nowIso = new Date().toISOString();
-    const normalizedEmail = input.email.toLowerCase().trim();
+    const rawEmail = input.email.toLowerCase().trim();
+    const hasEmail = rawEmail.length > 0;
+    const normalizedEmail = hasEmail
+      ? rawEmail
+      : `no-email-${crypto.randomUUID()}${SYNTHETIC_LEAD_EMAIL_DOMAIN}`;
+
+    const trimmedFirst = input.firstName.trim();
+    const trimmedLast = input.lastName.trim();
+    const trimmedCompany = input.companyName.trim();
+    const trimmedPhone = input.phone.trim();
+    const trimmedAddress = input.address.trim();
+    const trimmedWebsite = input.website.trim();
+    const trimmedDesignation = input.designation.trim();
+    const trimmedRequirement = input.requirement.trim();
+
+    const fallbackFirstName =
+      trimmedFirst ||
+      trimmedCompany ||
+      trimmedPhone ||
+      trimmedAddress ||
+      (hasEmail ? rawEmail.split("@")[0] : "") ||
+      "Unnamed Lead";
+
+    const effectivePainPoint =
+      trimmedRequirement || "General lead entry (details pending)";
 
     const tempRow: ProspectRow = {
       id: "00000000-0000-0000-0000-000000000000",
-      first_name: input.firstName.trim(),
-      last_name: input.lastName.trim() || null,
+      first_name: fallbackFirstName,
+      last_name: trimmedLast || null,
       email: normalizedEmail,
-      company_name: input.companyName.trim() || null,
-      website: null,
+      company_name: trimmedCompany || null,
+      website: trimmedWebsite || null,
       detected_tools: [],
-      pain_point: input.requirement.trim(),
+      pain_point: effectivePainPoint,
       status: stageToProspectStatus(input.crmStage),
       humanized_subject: null,
       humanized_body: null,
@@ -157,9 +209,9 @@ export async function POST(request: NextRequest) {
     };
 
     const analyzed = await analyzeAndDraftWithOptionalLLM(tempRow, {
-      phone: input.phone.trim() || null,
-      company: input.companyName.trim() || null,
-      message: input.requirement.trim(),
+      phone: trimmedPhone || null,
+      company: trimmedCompany || null,
+      message: effectivePainPoint,
       created_at: nowIso,
     });
 
@@ -168,8 +220,34 @@ export async function POST(request: NextRequest) {
       priority: input.priority || analyzed.analysis.priority,
       isActionable: input.crmStage !== "spam",
       source: "manual",
-      phone: input.phone.trim() || null,
+      phone: trimmedPhone || null,
+      address: trimmedAddress || null,
+      designation: trimmedDesignation || null,
+      hasEmail,
     };
+
+    const scheduledEvents: ScheduledLeadEvent[] = [];
+    if (input.initialEvent) {
+      scheduledEvents.push({
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: input.initialEvent.title.trim(),
+        dateTime: input.initialEvent.dateTime,
+        type: input.initialEvent.type,
+        status: "scheduled",
+        location: input.initialEvent.location?.trim() || null,
+        notes: input.initialEvent.notes?.trim() || null,
+      });
+    } else if (input.nextFollowUpAt) {
+      scheduledEvents.push({
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: `Follow-up with ${fallbackFirstName}`,
+        dateTime: input.nextFollowUpAt,
+        type: "follow_up",
+        status: "scheduled",
+        location: null,
+        notes: null,
+      });
+    }
 
     const crmData: LeadCrmData = {
       crmStage: input.crmStage,
@@ -178,8 +256,14 @@ export async function POST(request: NextRequest) {
       currency: input.currency,
       owner: "Ganesh K",
       leadSource: input.leadSource,
-      nextFollowUpAt: input.nextFollowUpAt || null,
+      nextFollowUpAt: deriveNextFollowUpFromEvents(
+        scheduledEvents,
+        input.nextFollowUpAt || null
+      ),
       convertedAt: input.crmStage === "converted" ? nowIso : null,
+      designation: trimmedDesignation || null,
+      address: trimmedAddress || null,
+      scheduledEvents,
       activities: [
         {
           id: `act-${Date.now()}`,
@@ -187,6 +271,16 @@ export async function POST(request: NextRequest) {
           type: "created",
           summary: `Lead created manually (${input.leadSource}) in stage ${input.crmStage}`,
         },
+        ...(scheduledEvents.length > 0
+          ? [
+              {
+                id: `act-${Date.now() + 1}`,
+                timestamp: nowIso,
+                type: "meeting" as const,
+                summary: `Scheduled ${scheduledEvents[0].type.replace("_", " ")}: ${scheduledEvents[0].title}`,
+              },
+            ]
+          : []),
       ],
     };
 
@@ -199,6 +293,7 @@ export async function POST(request: NextRequest) {
           last_name: tempRow.last_name,
           email: normalizedEmail,
           company_name: tempRow.company_name,
+          website: tempRow.website,
           detected_tools: packDetectedTools(
             analyzed.tools,
             finalAnalysis,

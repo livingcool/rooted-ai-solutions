@@ -22,6 +22,7 @@ import {
   CRM_STAGE_META,
   CRM_STAGES,
   formatDealValue,
+  formatLeadEmailDisplay,
   LEAD_TYPE_META,
   LEAD_TYPES,
   type CrmStage,
@@ -116,8 +117,12 @@ export function CrmTableTab({
       const hay = [
         p.first_name,
         p.last_name || "",
-        p.email,
+        formatLeadEmailDisplay(p.email),
+        p.analysis.phone || "",
         p.company_name || "",
+        p.crm.address || p.analysis.address || "",
+        p.crm.designation || p.analysis.designation || "",
+        p.website || "",
         p.analysis.category,
         p.analysis.requirementSummary,
         LEAD_TYPE_META[p.crm.leadType].label,
@@ -185,8 +190,11 @@ export function CrmTableTab({
     const headers = [
       "Name",
       "Company",
+      "Designation",
       "Email",
       "Phone",
+      "Address",
+      "Website",
       "Lead Type",
       "Category",
       "CRM Stage",
@@ -206,8 +214,11 @@ export function CrmTableTab({
         [
           `${r.first_name} ${r.last_name || ""}`.trim(),
           r.company_name || "",
-          r.email,
+          r.crm.designation || r.analysis.designation || "",
+          formatLeadEmailDisplay(r.email),
           r.analysis.phone || "",
+          r.crm.address || r.analysis.address || "",
+          r.website || "",
           LEAD_TYPE_META[r.crm.leadType].label,
           r.analysis.category,
           CRM_STAGE_META[r.crm.crmStage].label,
@@ -492,11 +503,19 @@ export function CrmTableTab({
               </TableRow>
             ) : (
               rows.map((lead) => {
+                const displayEmail = formatLeadEmailDisplay(lead.email);
+                const designation =
+                  lead.crm.designation || lead.analysis.designation || "";
+                const address = lead.crm.address || lead.analysis.address || "";
                 const name =
                   [lead.first_name, lead.last_name]
                     .filter(Boolean)
                     .join(" ")
-                    .trim() || lead.email;
+                    .trim() ||
+                  displayEmail ||
+                  lead.company_name ||
+                  lead.analysis.phone ||
+                  "Unnamed Lead";
                 const stageMeta = CRM_STAGE_META[lead.crm.crmStage];
 
                 return (
@@ -518,15 +537,22 @@ export function CrmTableTab({
                       >
                         <div className="font-display font-black text-[#240747] group-hover:underline">
                           {name}
+                          {designation ? (
+                            <span className="ml-1.5 text-[10px] font-bold text-[#F6851B]">
+                              · {designation}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="text-xs font-semibold text-[#5C5266]">
                           {lead.company_name || "—"}
+                          {address ? ` · ${address}` : ""}
                         </div>
                         <div className="text-[11px] text-[#5C5266]">
-                          {lead.email}
+                          {displayEmail || "No email"}
                           {lead.analysis.phone
                             ? ` · ${lead.analysis.phone}`
                             : ""}
+                          {lead.website ? ` · ${lead.website}` : ""}
                         </div>
                       </button>
                     </TableCell>

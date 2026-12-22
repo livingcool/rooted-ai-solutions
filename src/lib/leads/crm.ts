@@ -24,7 +24,50 @@ export type CrmActivityType =
   | "stage_change"
   | "email_sent"
   | "call"
+  | "meeting"
   | "created";
+
+export const SCHEDULED_EVENT_TYPES = [
+  "meeting",
+  "demo",
+  "call",
+  "site_visit",
+  "follow_up",
+  "proposal_review",
+  "other",
+] as const;
+
+export type ScheduledEventType = (typeof SCHEDULED_EVENT_TYPES)[number];
+
+export const SCHEDULED_EVENT_STATUSES = [
+  "scheduled",
+  "completed",
+  "cancelled",
+] as const;
+
+export type ScheduledEventStatus = (typeof SCHEDULED_EVENT_STATUSES)[number];
+
+export interface ScheduledLeadEvent {
+  id: string;
+  title: string;
+  dateTime: string;
+  type: ScheduledEventType;
+  status: ScheduledEventStatus;
+  location?: string | null;
+  notes?: string | null;
+}
+
+export const SYNTHETIC_LEAD_EMAIL_DOMAIN = "@lead.rootedai.local";
+
+export function isSyntheticLeadEmail(email?: string | null): boolean {
+  if (!email) return true;
+  return email.trim().toLowerCase().endsWith(SYNTHETIC_LEAD_EMAIL_DOMAIN);
+}
+
+export function formatLeadEmailDisplay(email?: string | null): string {
+  if (!email || isSyntheticLeadEmail(email)) return "";
+  return email;
+}
 
 export interface CrmActivity {
   id: string;
@@ -98,7 +141,29 @@ export interface LeadCrmData {
   leadSource: string;
   nextFollowUpAt: string | null;
   convertedAt: string | null;
+  designation?: string | null;
+  address?: string | null;
+  scheduledEvents?: ScheduledLeadEvent[];
   activities: CrmActivity[];
+}
+
+export function deriveNextFollowUpFromEvents(
+  events?: ScheduledLeadEvent[],
+  currentFallback?: string | null
+): string | null {
+  const scheduled = (events ?? [])
+    .filter((ev) => ev.status === "scheduled" && Boolean(ev.dateTime))
+    .map((ev) => ({
+      dateTime: ev.dateTime,
+      ms: new Date(ev.dateTime).getTime(),
+    }))
+    .filter((ev) => Number.isFinite(ev.ms))
+    .sort((a, b) => a.ms - b.ms);
+
+  if (scheduled.length > 0) {
+    return scheduled[0].dateTime;
+  }
+  return currentFallback ?? null;
 }
 
 export interface CrmStageMeta {

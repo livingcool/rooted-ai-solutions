@@ -40,6 +40,9 @@ export interface LeadAnalysis {
   submittedAt?: string | null;
   ageLabel?: string | null;
   phone?: string | null;
+  address?: string | null;
+  designation?: string | null;
+  hasEmail?: boolean;
   projectType?: string | null;
   businessType?: string | null;
   source?: string | null;
@@ -1213,6 +1216,14 @@ export async function approveAndSendLeadEmail(
   }
 
   const prospect = enrichProspect(row as ProspectRow);
+  if (
+    prospect.analysis.hasEmail === false ||
+    prospect.email.toLowerCase().endsWith("@lead.rootedai.local")
+  ) {
+    throw new Error(
+      "Cannot send email: this lead has no email address on file. Add a real email in the Lead Dossier first."
+    );
+  }
   const subject = (overrides?.subject || prospect.humanized_subject || "").trim();
   const body = (overrides?.body || prospect.humanized_body || "").trim();
 

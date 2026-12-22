@@ -1,12 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "node:crypto";
 import { z } from "zod";
 import { authorizeLeadRequest } from "@/lib/leads/auth";
 import {
   CRM_STAGE_META,
   CRM_STAGES,
+  deriveNextFollowUpFromEvents,
+  isSyntheticLeadEmail,
   LEAD_TYPES,
+  SCHEDULED_EVENT_STATUSES,
+  SCHEDULED_EVENT_TYPES,
+  SYNTHETIC_LEAD_EMAIL_DOMAIN,
   type CrmStage,
   type LeadCrmData,
+  type ScheduledLeadEvent,
 } from "@/lib/leads/crm";
 import {
   enrichProspect,
@@ -24,6 +31,22 @@ export const fetchCache = "force-no-store";
 const UpdateLeadSchema = z.object({
   status: z.enum(PROSPECT_STATUSES).optional(),
   priority: z.enum(["high", "medium", "low", "spam"]).optional(),
+  firstName: z.string().max(120).optional(),
+  lastName: z.string().max(120).nullable().optional(),
+  email: z
+    .string()
+    .trim()
+    .max(254)
+    .refine(
+      (val) => val === "" || z.string().email().safeParse(val).success,
+      "Invalid email address"
+    )
+    .optional(),
+  companyName: z.string().max(180).nullable().optional(),
+  website: z.string().max(300).nullable().optional(),
+  phone: z.string().max(40).nullable().optional(),
+  address: z.string().max(300).nullable().optional(),
+  designation: z.string().max(120).nullable().optional(),
   humanized_subject: z.string().max(300).optional(),
   humanized_body: z.string().max(15000).optional(),
   correctionNotes: z.string().max(1000).optional(),
@@ -36,7 +59,29 @@ const UpdateLeadSchema = z.object({
   leadSource: z.string().max(80).optional(),
   nextFollowUpAt: z.string().nullable().optional(),
   activityNote: z.string().max(1000).optional(),
-  activityType: z.enum(["note", "call", "stage_change"]).optional(),
+  activityType: z.enum(["note", "call", "meeting", "stage_change"]).optional(),
+  addScheduledEvent: z
+    .object({
+      title: z.string().min(1).max(180),
+      dateTime: z.string().min(1).max(80),
+      type: z.enum(SCHEDULED_EVENT_TYPES).optional().default("meeting"),
+      status: z.enum(SCHEDULED_EVENT_STATUSES).optional().default("scheduled"),
+      location: z.string().max(240).nullable().optional(),
+      notes: z.string().max(1000).nullable().optional(),
+    })
+    .optional(),
+  updateScheduledEvent: z
+    .object({
+      id: z.string().min(1).max(120),
+      title: z.string().min(1).max(180).optional(),
+      dateTime: z.string().min(1).max(80).optional(),
+      type: z.enum(SCHEDULED_EVENT_TYPES).optional(),
+      status: z.enum(SCHEDULED_EVENT_STATUSES).optional(),
+      location: z.string().max(240).nullable().optional(),
+      notes: z.string().max(1000).nullable().optional(),
+    })
+    .optional(),
+  deleteScheduledEventId: z.string().min(1).max(120).optional(),
 });
 
 function syncStatusFromCrmStage(
@@ -106,7 +151,20 @@ export async function PATCH(
       ...(parsed.data.priority !== undefined
         ? { priority: parsed.data.priority }
         : {}),
+      ...(parsed.data.phone !== undefined
+        ? { phone: parsed.data.phone?.trim() || null }
+        : {}),
+      ...(parsed.data.address !== undefined
+        ? { address: parsed.data.address?.trim() || null }
+        : {}),
+      ...(parsed.data.designation !== undefined
+        ? { designation: parsed.data.designation?.trim() || null }
+        : {}),
     };
+
+    const existingEvents: ScheduledLeadEvent[] = [
+      ...(enriched.crm.scheduledEvents ?? []),
+    ];
 
     const nextCrm: LeadCrmData = {
       ...enriched.crm,
@@ -123,11 +181,92 @@ export async function PATCH(
       ...(parsed.data.leadSource !== undefined
         ? { leadSource: parsed.data.leadSource }
         : {}),
+      ...(parsed.data.address !== undefined
+        ? { address: parsed.data.address?.trim() || null }
+        : {}),
+      ...(parsed.data.designation !== undefined
+        ? { designation: parsed.data.designation?.trim() || null }
+        : {}),
       ...(parsed.data.nextFollowUpAt !== undefined
         ? { nextFollowUpAt: parsed.data.nextFollowUpAt }
         : {}),
+      scheduledEvents: existingEvents,
       activities: [...enriched.crm.activities],
     };
+
+    let eventsMutated = false;
+
+    if (parsed.data.addScheduledEvent) {
+      const evInput = parsed.data.addScheduledEvent;
+      const newEvent: ScheduledLeadEvent = {
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: evInput.title.trim(),
+        dateTime: evInput.dateTime,
+        type: evInput.type,
+        status: evInput.status,
+        location: evInput.location?.trim() || null,
+        notes: evInput.notes?.trim() || null,
+      };
+      nextCrm.scheduledEvents = [newEvent, ...(nextCrm.scheduledEvents ?? [])];
+      nextCrm.activities = [
+        {
+          id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: nowIso,
+          type: "meeting" as const,
+          summary: `Scheduled ${newEvent.type.replace("_", " ")}: ${newEvent.title}`,
+        },
+        ...nextCrm.activities,
+      ].slice(0, 50);
+      eventsMutated = true;
+    }
+
+    if (parsed.data.updateScheduledEvent) {
+      const updEv = parsed.data.updateScheduledEvent;
+      let targetBefore: ScheduledLeadEvent | undefined;
+      nextCrm.scheduledEvents = (nextCrm.scheduledEvents ?? []).map((ev) => {
+        if (ev.id !== updEv.id) return ev;
+        targetBefore = ev;
+        return {
+          ...ev,
+          ...(updEv.title !== undefined ? { title: updEv.title.trim() } : {}),
+          ...(updEv.dateTime !== undefined ? { dateTime: updEv.dateTime } : {}),
+          ...(updEv.type !== undefined ? { type: updEv.type } : {}),
+          ...(updEv.status !== undefined ? { status: updEv.status } : {}),
+          ...(updEv.location !== undefined
+            ? { location: updEv.location?.trim() || null }
+            : {}),
+          ...(updEv.notes !== undefined
+            ? { notes: updEv.notes?.trim() || null }
+            : {}),
+        };
+      });
+      if (targetBefore && updEv.status && updEv.status !== targetBefore.status) {
+        nextCrm.activities = [
+          {
+            id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: nowIso,
+            type: "meeting" as const,
+            summary: `Event "${updEv.title || targetBefore.title}" marked ${updEv.status}`,
+          },
+          ...nextCrm.activities,
+        ].slice(0, 50);
+      }
+      eventsMutated = true;
+    }
+
+    if (parsed.data.deleteScheduledEventId) {
+      nextCrm.scheduledEvents = (nextCrm.scheduledEvents ?? []).filter(
+        (ev) => ev.id !== parsed.data.deleteScheduledEventId
+      );
+      eventsMutated = true;
+    }
+
+    if (eventsMutated) {
+      nextCrm.nextFollowUpAt = deriveNextFollowUpFromEvents(
+        nextCrm.scheduledEvents,
+        null
+      );
+    }
 
     let nextStatus: ProspectStatus | undefined = parsed.data.status;
 
@@ -206,6 +345,40 @@ export async function PATCH(
       detected_tools: packDetectedTools(enriched.tools, nextAnalysis, nextCrm),
       updated_at: nowIso,
     };
+    if (parsed.data.firstName !== undefined) {
+      const trimmedFirst = parsed.data.firstName.trim();
+      updatePayload.first_name =
+        trimmedFirst ||
+        parsed.data.companyName?.trim() ||
+        enriched.company_name ||
+        "Unnamed Lead";
+    }
+    if (parsed.data.lastName !== undefined) {
+      updatePayload.last_name = parsed.data.lastName?.trim() || null;
+    }
+    if (parsed.data.companyName !== undefined) {
+      updatePayload.company_name = parsed.data.companyName?.trim() || null;
+    }
+    if (parsed.data.website !== undefined) {
+      updatePayload.website = parsed.data.website?.trim() || null;
+    }
+    if (parsed.data.email !== undefined) {
+      const trimmedEmail = parsed.data.email.toLowerCase().trim();
+      if (trimmedEmail.length > 0) {
+        updatePayload.email = trimmedEmail;
+        nextAnalysis.hasEmail = true;
+      } else {
+        updatePayload.email = isSyntheticLeadEmail(enriched.email)
+          ? enriched.email
+          : `no-email-${crypto.randomUUID()}${SYNTHETIC_LEAD_EMAIL_DOMAIN}`;
+        nextAnalysis.hasEmail = false;
+      }
+      updatePayload.detected_tools = packDetectedTools(
+        enriched.tools,
+        nextAnalysis,
+        nextCrm
+      );
+    }
     if (nextStatus !== undefined) {
       updatePayload.status = nextStatus;
     }
@@ -224,6 +397,12 @@ export async function PATCH(
       .single();
 
     if (updErr || !updated) {
+      if (updErr?.code === "23505") {
+        return NextResponse.json(
+          { error: "Another lead already uses that email address." },
+          { status: 409 }
+        );
+      }
       throw new Error(`Failed to update lead: ${updErr?.message || "unknown"}`);
     }
 

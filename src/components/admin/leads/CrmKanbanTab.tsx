@@ -6,6 +6,7 @@ import {
   CRM_STAGE_META,
   formatCompactInr,
   formatDealValue,
+  formatLeadEmailDisplay,
   LEAD_TYPE_META,
   LEAD_TYPES,
   toInrEquivalent,
@@ -232,7 +233,11 @@ export function CrmKanbanTab({
                         [lead.first_name, lead.last_name]
                           .filter(Boolean)
                           .join(" ")
-                          .trim() || lead.email;
+                          .trim() ||
+                        formatLeadEmailDisplay(lead.email) ||
+                        lead.company_name ||
+                        lead.analysis.phone ||
+                        "Unnamed Lead";
                       const isBeingDragged = draggedLeadId === lead.id;
 
                       return (

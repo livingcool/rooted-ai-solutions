@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Award,
   BarChart3,
+  Calendar,
   CheckCircle2,
   Clock,
   Filter,
@@ -30,6 +31,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { AddLeadDialog } from "@/components/admin/leads/AddLeadDialog";
+import { CrmCalendarTab } from "@/components/admin/leads/CrmCalendarTab";
 import { CrmConvertedTab } from "@/components/admin/leads/CrmConvertedTab";
 import { CrmDossierDrawer } from "@/components/admin/leads/CrmDossierDrawer";
 import { CrmKanbanTab } from "@/components/admin/leads/CrmKanbanTab";
@@ -39,11 +41,14 @@ import {
   computeCrmMetrics,
   CRM_STAGE_META,
   CRM_STAGES,
+  formatLeadEmailDisplay,
+  isSyntheticLeadEmail,
   LEAD_TYPE_META,
   LEAD_TYPES,
   type CrmStage,
   type DealCurrency,
   type LeadType,
+  type ScheduledEventType,
 } from "@/lib/leads/crm";
 import type {
   EnrichedProspect,
@@ -56,6 +61,7 @@ type CrmTab =
   | "overview"
   | "board"
   | "table"
+  | "calendar"
   | "workbench"
   | "converted"
   | "logs";
@@ -84,7 +90,11 @@ function getDisplayName(lead: EnrichedProspect): string {
     [lead.first_name, lead.last_name]
       .filter((v): v is string => Boolean(v && v.trim()))
       .join(" ")
-      .trim() || lead.email
+      .trim() ||
+    formatLeadEmailDisplay(lead.email) ||
+    lead.company_name ||
+    lead.analysis.phone ||
+    "Unnamed Lead"
   );
 }
 
@@ -296,8 +306,11 @@ export default function LeadPipelineClient() {
       const haystack = [
         p.first_name,
         p.last_name || "",
-        p.email,
+        formatLeadEmailDisplay(p.email),
+        p.analysis.phone || "",
         p.company_name || "",
+        p.crm.address || p.analysis.address || "",
+        p.crm.designation || p.analysis.designation || "",
         p.pain_point || "",
         p.analysis.category,
         p.analysis.requirementSummary,
@@ -726,6 +739,9 @@ export default function LeadPipelineClient() {
     email: string;
     companyName: string;
     phone: string;
+    address: string;
+    website: string;
+    designation: string;
     requirement: string;
     dealValue: number;
     currency: DealCurrency;
@@ -733,6 +749,14 @@ export default function LeadPipelineClient() {
     leadType: LeadType;
     priority: LeadPriority;
     leadSource: string;
+    nextFollowUpAt: string | null;
+    initialEvent?: {
+      title: string;
+      dateTime: string;
+      type: ScheduledEventType;
+      location?: string | null;
+      notes?: string | null;
+    };
   }) => {
     const headers = buildAuthHeaders();
     const res = await fetch("/api/leads", {
@@ -863,6 +887,7 @@ export default function LeadPipelineClient() {
       icon: Table2,
       badge: metrics.totalStored,
     },
+    { id: "calendar", label: "Calendar & Events", icon: Calendar },
     { id: "workbench", label: "Email Workbench", icon: Mail },
     {
       id: "converted",
@@ -1020,6 +1045,15 @@ export default function LeadPipelineClient() {
           />
         )}
 
+        {activeCrmTab === "calendar" && (
+          <CrmCalendarTab
+            prospects={prospects}
+            logs={logs}
+            onSelectLead={openDossier}
+            onSaveEvent={patchLead}
+          />
+        )}
+
         {activeCrmTab === "converted" && (
           <CrmConvertedTab
             prospects={prospects}
@@ -1119,7 +1153,8 @@ export default function LeadPipelineClient() {
                     >
                       <div>
                         <div className="font-bold text-sm text-[#240747]">
-                          {getDisplayName(lead)} ({lead.email})
+                          {getDisplayName(lead)} (
+                          {formatLeadEmailDisplay(lead.email) || "No email"})
                         </div>
                         <div className="text-xs text-[#5C5266]">
                           {lead.analysis.category} &middot;{" "}
@@ -1288,7 +1323,10 @@ export default function LeadPipelineClient() {
                           ) : null}
                         </div>
                         <div className="text-xs font-medium text-[#5C5266] mt-0.5">
-                          {lead.email} &middot;{" "}
+                          {formatLeadEmailDisplay(lead.email) ||
+                            lead.analysis.phone ||
+                            "No email"}{" "}
+                          &middot;{" "}
                           {lead.analysis.ageLabel ||
                             formatIstDate(lead.created_at)}
                         </div>
@@ -1435,7 +1473,8 @@ export default function LeadPipelineClient() {
                       <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
                         <Mail className="h-4 w-4 text-[#F6851B]" />
                         <span className="font-semibold text-[#1E1926] break-all">
-                          {selectedLead.email}
+                          {formatLeadEmailDisplay(selectedLead.email) ||
+                            "No email on file (add in Dossier to send mail)"}
                         </span>
                       </div>
                       <div className="flex items-center gap-2 rounded-xl bg-[#FAF7F4] px-3 py-2 border border-[#240747]/15">
@@ -1602,7 +1641,15 @@ export default function LeadPipelineClient() {
                           type="button"
                           onClick={() => void handleApproveAndSend()}
                           disabled={
-                            sendingEmail || savingDraft || rewritingDraft
+                            sendingEmail ||
+                            savingDraft ||
+                            rewritingDraft ||
+                            isSyntheticLeadEmail(selectedLead.email)
+                          }
+                          title={
+                            isSyntheticLeadEmail(selectedLead.email)
+                              ? "Add a real email address in Lead Dossier before sending"
+                              : undefined
                           }
                           className="inline-flex items-center gap-2 rounded-xl border-2 border-[#240747] bg-[#F6851B] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-[#1E1926] shadow-[3px_3px_0_#240747] transition hover:translate-y-[-1px] disabled:opacity-60"
                         >
