@@ -1,7 +1,7 @@
 
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import nodemailer from "npm:nodemailer@6.9.13";
+import { sendEdgeEmail } from "../_shared/email.ts";
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -76,39 +76,18 @@ serve(async (req) => {
       </div>
     `;
 
-        // 3. Send Emails via Titan Mail / SMTP
-        const smtpUser =
+        // 3. Send Emails via shared SMTP helper (auto-BCCs default admin recipients)
+        const adminEmail =
             Deno.env.get("SMTP_USER") ||
             Deno.env.get("TITAN_EMAIL") ||
             Deno.env.get("GMAIL_USER") ||
             "info@rootedai.co.in";
-        const smtpPass =
-            Deno.env.get("SMTP_PASS") ||
-            Deno.env.get("TITAN_PASSWORD") ||
-            Deno.env.get("GMAIL_APP_PASSWORD");
-        const smtpHost =
-            Deno.env.get("SMTP_HOST") ||
-            (smtpUser.toLowerCase().endsWith("@gmail.com")
-                ? "smtp.gmail.com"
-                : "smtpout.secureserver.net");
-        const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
-        const transporter = nodemailer.createTransport({
-            host: smtpHost,
-            port: smtpPort,
-            secure: smtpPort === 465,
-            auth: {
-                user: smtpUser,
-                pass: smtpPass,
-            },
-        });
-
         const subscribersEmails = subscribers.map(s => s.email);
 
-        // Use BCC to send ONE email to admin with all subscribers hidden in BCC
-        await transporter.sendMail({
-            from: `RootedAI Insights <${smtpUser}>`,
-            to: [smtpUser], // To oneself
-            bcc: subscribersEmails, // Hidden recipients
+        await sendEdgeEmail({
+            fromLabel: "RootedAI Insights",
+            to: adminEmail,
+            bcc: subscribersEmails,
             subject: emailSubject,
             html: emailHtml,
         });

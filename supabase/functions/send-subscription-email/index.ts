@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import nodemailer from "npm:nodemailer@6.9.13";
+import { sendEdgeEmail } from "../_shared/email.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,39 +20,6 @@ const handler = async (req: Request): Promise<Response> => {
   try {
     const { email }: SubscriptionRequest = await req.json();
     console.log("Attempting to send email to:", email);
-
-    const gmailUser =
-      Deno.env.get("SMTP_USER") ||
-      Deno.env.get("TITAN_EMAIL") ||
-      Deno.env.get("GMAIL_USER") ||
-      "info@rootedai.co.in";
-    const gmailPass =
-      Deno.env.get("SMTP_PASS") ||
-      Deno.env.get("TITAN_PASSWORD") ||
-      Deno.env.get("GMAIL_APP_PASSWORD");
-
-    if (!gmailUser || !gmailPass) {
-      console.error("Missing SMTP / Titan / Gmail secrets");
-      throw new Error("Missing email SMTP configuration");
-    }
-
-    const smtpHost =
-      Deno.env.get("SMTP_HOST") ||
-      (gmailUser.toLowerCase().endsWith("@gmail.com")
-        ? "smtp.gmail.com"
-        : "smtpout.secureserver.net");
-    const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
-
-    // Create a transporter using Titan Mail / SMTP
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: smtpPort,
-      secure: smtpPort === 465,
-      auth: {
-        user: gmailUser,
-        pass: gmailPass,
-      },
-    });
 
     const htmlTemplate = `
       <!DOCTYPE html>
@@ -126,16 +93,13 @@ const handler = async (req: Request): Promise<Response> => {
       </html>
     `;
 
-    const mailOptions = {
-      from: `RootedAI <${gmailUser}>`,
-      replyTo: gmailUser,
+    await sendEdgeEmail({
+      fromLabel: "RootedAI",
       to: email,
       subject: `Welcome to RootedAI`,
       text: `Welcome to RootedAI Solutions!\n\nThank you for subscribing. Visit us at https://www.rootedai.co.in/`,
       html: htmlTemplate,
-    };
-
-    await transporter.sendMail(mailOptions);
+    });
 
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },

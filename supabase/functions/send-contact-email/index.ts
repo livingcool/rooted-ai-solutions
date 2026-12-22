@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import nodemailer from "npm:nodemailer@6.9.13";
+import { sendEdgeEmail } from "../_shared/email.ts";
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -25,35 +25,8 @@ const handler = async (req: Request): Promise<Response> => {
     try {
         const { name, email, company, phone, service_needed, message }: ContactRequest = await req.json();
 
-        // Create a transporter using Titan Mail / SMTP
-        const smtpUser =
-            Deno.env.get("SMTP_USER") ||
-            Deno.env.get("TITAN_EMAIL") ||
-            Deno.env.get("GMAIL_USER") ||
-            "info@rootedai.co.in";
-        const smtpPass =
-            Deno.env.get("SMTP_PASS") ||
-            Deno.env.get("TITAN_PASSWORD") ||
-            Deno.env.get("GMAIL_APP_PASSWORD");
-        const smtpHost =
-            Deno.env.get("SMTP_HOST") ||
-            (smtpUser.toLowerCase().endsWith("@gmail.com")
-                ? "smtp.gmail.com"
-                : "smtpout.secureserver.net");
-        const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
-
-        const transporter = nodemailer.createTransport({
-            host: smtpHost,
-            port: smtpPort,
-            secure: smtpPort === 465,
-            auth: {
-                user: smtpUser,
-                pass: smtpPass,
-            },
-        });
-
-        const mailOptions = {
-            from: `RootedAI <${smtpUser}>`,
+        await sendEdgeEmail({
+            fromLabel: "RootedAI",
             to: ["ganeshkhovalan2203@gmail.com", "info@rootedai.co.in"],
             subject: `New Contact Form Submission from ${name}`,
             text: `New Contact Submission\nName: ${name}\nEmail: ${email}\nCompany: ${company || "N/A"}\nPhone: ${phone || "N/A"}\nService: ${service_needed || "N/A"}\n\nMessage:\n${message}`,
@@ -116,9 +89,7 @@ const handler = async (req: Request): Promise<Response> => {
       </html>
       `,
             replyTo: email,
-        };
-
-        await transporter.sendMail(mailOptions);
+        });
 
         return new Response(JSON.stringify({ success: true }), {
             headers: { ...corsHeaders, "Content-Type": "application/json" },

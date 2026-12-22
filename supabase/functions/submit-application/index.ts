@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import nodemailer from "npm:nodemailer@6.9.13";
+import { sendEdgeEmail } from "../_shared/email.ts";
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -104,37 +104,11 @@ const handler = async (req: Request): Promise<Response> => {
             console.error("Failed to generate signed URL:", e);
         }
 
-        // Send direct email notifications to ganeshkhovalan2203@gmail.com and info@rootedai.co.in
+        // Send direct email notifications to ganeshkhovalan2203@gmail.com and info@rootedai.co.in (plus default BCC)
         try {
-            const gmailUser =
-                Deno.env.get("SMTP_USER") ||
-                Deno.env.get("TITAN_EMAIL") ||
-                Deno.env.get("GMAIL_USER") ||
-                "info@rootedai.co.in";
-            const smtpPass =
-                Deno.env.get("SMTP_PASS") ||
-                Deno.env.get("TITAN_PASSWORD") ||
-                Deno.env.get("GMAIL_APP_PASSWORD");
-            const smtpHost =
-                Deno.env.get("SMTP_HOST") ||
-                (gmailUser.toLowerCase().endsWith("@gmail.com")
-                    ? "smtp.gmail.com"
-                    : "smtpout.secureserver.net");
-            const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
-
-            const transporter = nodemailer.createTransport({
-                host: smtpHost,
-                port: smtpPort,
-                secure: smtpPort === 465,
-                auth: {
-                    user: gmailUser,
-                    pass: smtpPass,
-                },
-            });
-
-            const mailOptions = {
-                from: `RootedAI Recruitment <${gmailUser}>`,
-                replyTo: email || gmailUser,
+            await sendEdgeEmail({
+                fromLabel: "RootedAI Recruitment",
+                replyTo: email || undefined,
                 to: ["ganeshkhovalan2203@gmail.com", "info@rootedai.co.in"],
                 subject: `New Candidate Application: ${jobTitle} - ${full_name}`,
                 text: `New Candidate Application for ${jobTitle}\nName: ${full_name}\nEmail: ${email}\nPhone: ${phone || "N/A"}\nResume: ${signedResumeUrl || resume_url}`,
@@ -210,11 +184,9 @@ const handler = async (req: Request): Promise<Response> => {
             </table>
           </body>
           </html>
-          `
-            };
-
-            await transporter.sendMail(mailOptions);
-            console.log(`Direct application email notification successfully sent to ganeshkhovalan2203@gmail.com and info@rootedai.co.in.`);
+          `,
+            });
+            console.log(`Direct application email notification successfully sent.`);
         } catch (emailErr) {
             console.error("Failed to send direct email notification:", emailErr);
         }

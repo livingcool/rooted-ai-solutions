@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import nodemailer from "npm:nodemailer@6.9.13";
+import { sendEdgeEmail } from "../_shared/email.ts";
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -110,53 +110,20 @@ const handler = async (req: Request): Promise<Response> => {
             });
         }
 
-        const gmailUser =
-            Deno.env.get("SMTP_USER") ||
-            Deno.env.get("TITAN_EMAIL") ||
-            Deno.env.get("GMAIL_USER") ||
-            "info@rootedai.co.in";
-        const smtpPass =
-            Deno.env.get("SMTP_PASS") ||
-            Deno.env.get("TITAN_PASSWORD") ||
-            Deno.env.get("GMAIL_APP_PASSWORD");
-        const smtpHost =
-            Deno.env.get("SMTP_HOST") ||
-            (gmailUser.toLowerCase().endsWith("@gmail.com")
-                ? "smtp.gmail.com"
-                : "smtpout.secureserver.net");
-        const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
-        const transporter = nodemailer.createTransport({
-            host: smtpHost,
-            port: smtpPort,
-            secure: smtpPort === 465,
-            auth: {
-                user: gmailUser,
-                pass: smtpPass,
-            },
-        });
-
         const rawBody = String(body || "");
         const isFullHtml = Boolean(html) || /<\s*(!doctype|html|table|div|p)\b/i.test(rawBody);
 
         const finalHtml = html || (isFullHtml ? rawBody : formatPlainBodyToHtml(subject, rawBody));
         const finalText = text || (isFullHtml ? htmlToPlainText(finalHtml) : rawBody.replace(/\*\*([^*]+)\*\*/g, "$1"));
 
-        const defaultBcc = [
-            "ganeshkhovalan2203@gmail.com",
-            "rootedaiofficial@gmail.com",
-        ].filter((addr) => addr.toLowerCase() !== String(email || "").trim().toLowerCase());
-
-        const mailOptions = {
-            from: `RootedAI Hiring Team <${gmailUser}>`,
-            replyTo: replyTo || gmailUser,
+        await sendEdgeEmail({
+            fromLabel: "RootedAI Hiring Team",
+            replyTo,
             to: email,
-            ...(defaultBcc.length > 0 ? { bcc: defaultBcc } : {}),
             subject,
             text: finalText,
             html: finalHtml,
-        };
-
-        await transporter.sendMail(mailOptions);
+        });
 
         return new Response(JSON.stringify({ success: true }), {
             headers: { ...corsHeaders, "Content-Type": "application/json" },

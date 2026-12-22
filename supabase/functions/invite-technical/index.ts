@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import nodemailer from "npm:nodemailer@6.9.13";
+import { sendEdgeEmail } from "../_shared/email.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -82,31 +82,6 @@ const handler = async (req: Request): Promise<Response> => {
 
     if (updateError) throw updateError;
 
-    const gmailUser =
-      Deno.env.get("SMTP_USER") ||
-      Deno.env.get("TITAN_EMAIL") ||
-      Deno.env.get("GMAIL_USER") ||
-      "info@rootedai.co.in";
-    const smtpPass =
-      Deno.env.get("SMTP_PASS") ||
-      Deno.env.get("TITAN_PASSWORD") ||
-      Deno.env.get("GMAIL_APP_PASSWORD");
-    const smtpHost =
-      Deno.env.get("SMTP_HOST") ||
-      (gmailUser.toLowerCase().endsWith("@gmail.com")
-        ? "smtp.gmail.com"
-        : "smtpout.secureserver.net");
-    const smtpPort = Number(Deno.env.get("SMTP_PORT") || "465");
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: smtpPort,
-      secure: smtpPort === 465,
-      auth: {
-        user: gmailUser,
-        pass: smtpPass,
-      },
-    });
-
     const baseUrl = resolveFrontendUrl(req, frontendUrl);
     const loginLink = `${baseUrl}/candidate-login`;
     const formattedDeadline = new Date(deadline).toLocaleString("en-US", {
@@ -141,9 +116,8 @@ const handler = async (req: Request): Promise<Response> => {
       `https://www.rootedai.co.in`,
     ].join("\n");
 
-    const mailOptions = {
-      from: `RootedAI Hiring Team <${gmailUser}>`,
-      replyTo: gmailUser,
+    await sendEdgeEmail({
+      fromLabel: "RootedAI Hiring Team",
       to: app.email,
       subject,
       text: plainText,
@@ -210,9 +184,7 @@ const handler = async (req: Request): Promise<Response> => {
   </table>
 </body>
 </html>`,
-    };
-
-    await transporter.sendMail(mailOptions);
+    });
 
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
