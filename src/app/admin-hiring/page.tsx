@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import ReactMarkdown from 'react-markdown';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,14 +11,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { Job, JobApplication } from "@/types/hiring";
 import { Loader2, Sparkles, LogOut, FileText, Briefcase, Plus, Users, Mail, FileSearch } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog";
 
 // Imported Components
 import { CandidateDetailDialog } from "@/components/admin/dashboard/CandidateDetailDialog";
@@ -32,10 +23,12 @@ import { JobPostingsList } from "@/components/admin/dashboard/JobPostingsList";
 import { JobPostingDialog } from "@/components/admin/dashboard/JobPostingDialog";
 import { EnhancedTokenUsageStats } from "@/components/admin/dashboard/EnhancedTokenUsageStats";
 import { ResumeScreenerPanel } from "@/components/admin/dashboard/ResumeScreenerPanel";
+import { MissionIntelligenceDialog } from "@/components/admin/dashboard/MissionIntelligenceDialog";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import RootedLogo from "@/components/ui/RootedLogo";
 import { LillyLogo } from "@/components/ui/LillyLogo";
 import type { UiCommand } from "@/lib/hiring/agent";
+import type { MissionReportData } from "@/lib/hiring/mission-report";
 
 export default function AdminHiringDashboardPage() {
     const { toast } = useToast();
@@ -68,7 +61,9 @@ export default function AdminHiringDashboardPage() {
 
     // Report State
     const [isReportOpen, setIsReportOpen] = useState(false);
-    const [hiringReport, setHiringReport] = useState("");
+    const [hiringReport, setHiringReport] = useState<MissionReportData | null>(null);
+    const [reportError, setReportError] = useState<string | null>(null);
+    const [reportJobId, setReportJobId] = useState<string>("");
     const [isGeneratingReport, setIsGeneratingReport] = useState(false);
 
     const checkUser = useCallback(async () => {
@@ -284,18 +279,36 @@ export default function AdminHiringDashboardPage() {
         }
     };
 
-    const handleGenerateReport = async () => {
+    const handleGenerateReport = async (overrideJobId?: string) => {
+        const targetJobId = overrideJobId !== undefined ? overrideJobId : reportJobId;
         setIsGeneratingReport(true);
         setIsReportOpen(true);
-        setHiringReport("");
+        setReportError(null);
         try {
-            const { data, error } = await supabase.functions.invoke('generate-hiring-report');
-            if (error) throw error;
-            setHiringReport(data.report);
+            const headers: Record<string, string> = { "Content-Type": "application/json" };
+            const { data: { session } } = await supabase.auth.getSession();
+            if (session?.access_token) {
+                headers["Authorization"] = `Bearer ${session.access_token}`;
+            }
+            const res = await fetch("/api/admin/hiring/mission-report", {
+                method: "POST",
+                headers,
+                credentials: "include",
+                body: JSON.stringify({ jobId: targetJobId || "" }),
+            });
+            const payload = (await res.json()) as {
+                success?: boolean;
+                report?: MissionReportData;
+                error?: string;
+            };
+            if (!res.ok || !payload.report) {
+                throw new Error(payload.error || "Failed to generate mission report.");
+            }
+            setHiringReport(payload.report);
         } catch (error: unknown) {
             const msg = error instanceof Error ? error.message : "Failed to generate report.";
             console.error("Error generating report:", error);
-            setHiringReport("**Error generating report.** Please try again.");
+            setReportError(msg);
             toast({ title: "Error", description: msg, variant: "destructive" });
         } finally {
             setIsGeneratingReport(false);
@@ -372,7 +385,7 @@ export default function AdminHiringDashboardPage() {
                             Lead Pipeline
                         </Link>
                         <button 
-                            onClick={handleGenerateReport} 
+                            onClick={() => void handleGenerateReport()} 
                             disabled={isGeneratingReport}
                             className="ai-glossy-btn rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-60"
                         >
@@ -516,43 +529,21 @@ export default function AdminHiringDashboardPage() {
                 fetchData={fetchData}
             />
 
-            <Dialog open={isReportOpen} onOpenChange={setIsReportOpen}>
-                <DialogContent className="bg-[#FAF7F4]/90 backdrop-blur-2xl border border-[#240747]/15 p-0 overflow-hidden max-w-4xl h-[85vh] flex flex-col shadow-[0_28px_80px_-16px_rgba(36,7,71,0.38)] ring-1 ring-white/60 rounded-3xl">
-                    <div className="relative overflow-hidden bg-gradient-to-r from-[#240747]/95 via-[#351162]/90 to-[#240747]/95 backdrop-blur-xl p-8 border-b border-white/15">
-                        <div className="pointer-events-none absolute -top-12 right-8 h-40 w-40 rounded-full bg-[#F6851B]/25 blur-2xl" />
-                        <DialogHeader className="relative z-10">
-                            <DialogTitle className="text-3xl font-black uppercase tracking-tight flex items-center gap-3" style={{ color: "#FFFFFF" }}>
-                                <LillyLogo size={36} /> AI Mission Intelligence
-                            </DialogTitle>
-                            <DialogDescription className="text-xs font-bold uppercase tracking-widest mt-1" style={{ color: "rgba(249, 239, 233, 0.72)" }}>
-                                Tactical candidate assessment and operational ranking.
-                            </DialogDescription>
-                        </DialogHeader>
-                    </div>
-                    <div className="flex-1 overflow-hidden p-8 flex flex-col gap-6">
-                        <ScrollArea className="flex-1 bg-white/80 backdrop-blur-xl border border-[#240747]/12 p-8 rounded-2xl shadow-[0_14px_34px_-12px_rgba(36,7,71,0.14)] ring-1 ring-white/70 overflow-y-auto">
-                            {hiringReport ? (
-                                <div className="prose prose-lg max-w-none prose-headings:text-[#240747] prose-headings:font-black prose-p:text-[#240747]/80 prose-p:font-medium prose-strong:text-[#F6851B]">
-                                    <ReactMarkdown>{hiringReport}</ReactMarkdown>
-                                </div>
-                            ) : (
-                                <div className="flex flex-col items-center justify-center h-full gap-6">
-                                    <LillyLogo size={56} />
-                                    <div className="text-center space-y-2">
-                                        <p className="font-black text-xl text-[#240747] uppercase tracking-tight">Synthesizing Intelligence...</p>
-                                        <p className="text-[#240747]/50 text-[0.65rem] font-bold uppercase tracking-[0.2em]">Analyzing operational performance and candidate fit.</p>
-                                    </div>
-                                </div>
-                            )}
-                        </ScrollArea>
-                        <div className="flex justify-end pt-2">
-                            <button onClick={() => setIsReportOpen(false)} className="rounded-xl bg-[#240747] px-8 py-3 text-sm font-bold text-white shadow-lg shadow-[#240747]/20 transition hover:bg-[#351162]">
-                                Acknowledge Brief
-                            </button>
-                        </div>
-                    </div>
-                </DialogContent>
-            </Dialog>
+            <MissionIntelligenceDialog
+                open={isReportOpen}
+                onOpenChange={setIsReportOpen}
+                report={hiringReport}
+                loading={isGeneratingReport}
+                errorMessage={reportError}
+                jobs={jobs}
+                selectedJobId={reportJobId}
+                onSelectJobId={setReportJobId}
+                onRegenerate={(nextJobId) => void handleGenerateReport(nextJobId)}
+                onInspectCandidate={(appId) => {
+                    setIsReportOpen(false);
+                    handleOpenCandidateById(appId);
+                }}
+            />
             <HiringAgentCopilot
                 open={isCopilotOpen}
                 onOpenChange={setIsCopilotOpen}
