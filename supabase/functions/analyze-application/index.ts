@@ -182,8 +182,9 @@ Provide your analysis in JSON format with these fields:
 
         console.log("AI Success, Match Score:", analysisData.match_score);
 
-        // 6. Save Results
-        const status = analysisData.match_score >= 70 ? 'AI Assessed' : 'Rejected';
+        // 6. Save Results (auto-reject only below 50 without sending email; 50+ awaits admin review)
+        const numericScore = Number(analysisData.match_score);
+        const status = Number.isFinite(numericScore) && numericScore < 50 ? 'Rejected' : 'AI Assessed';
 
         const updateResult = await supabaseAdmin
             .from('applications')

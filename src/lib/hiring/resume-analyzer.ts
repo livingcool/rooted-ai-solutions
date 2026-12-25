@@ -1192,8 +1192,8 @@ export interface ExistingApplicationRecord {
 }
 
 export type PersistApplicationResult =
-  | { status: "saved"; applicationId: string; storagePath: string }
-  | { status: "replaced"; applicationId: string; storagePath: string }
+  | { status: "saved"; applicationId: string; storagePath: string; assignedStatus: "AI Assessed" | "Rejected" }
+  | { status: "replaced"; applicationId: string; storagePath: string; assignedStatus: "AI Assessed" | "Rejected" }
   | { status: "duplicate"; applicationId: string };
 
 /**
@@ -1310,6 +1310,10 @@ export async function persistScreenedApplication(
     throw new Error(`Failed to upload resume to storage: ${uploadError.message}`);
   }
 
+  const roundedScore = Math.round(input.aiScore);
+  const assignedStatus: "AI Assessed" | "Rejected" =
+    roundedScore < 50 ? "Rejected" : "AI Assessed";
+
   if (existingId && input.replaceExisting) {
     const { error: updateError } = await supabase
       .from("applications")
@@ -1319,8 +1323,8 @@ export async function persistScreenedApplication(
         resume_url: storagePath,
         cover_letter: input.coverLetter || null,
         portfolio_url: input.portfolioUrl || null,
-        status: "AI Assessed",
-        ai_score: Math.round(input.aiScore),
+        status: assignedStatus,
+        ai_score: roundedScore,
         ai_feedback: input.aiFeedback,
         resume_text: input.resumeText || null,
       })
@@ -1334,6 +1338,7 @@ export async function persistScreenedApplication(
       status: "replaced",
       applicationId: existingId,
       storagePath,
+      assignedStatus,
     };
   }
 
@@ -1347,8 +1352,8 @@ export async function persistScreenedApplication(
     resume_url: storagePath,
     cover_letter: input.coverLetter || null,
     portfolio_url: input.portfolioUrl || null,
-    status: "AI Assessed",
-    ai_score: Math.round(input.aiScore),
+    status: assignedStatus,
+    ai_score: roundedScore,
     ai_feedback: input.aiFeedback,
     resume_text: input.resumeText || null,
   });
@@ -1361,5 +1366,6 @@ export async function persistScreenedApplication(
     status: "saved",
     applicationId,
     storagePath,
+    assignedStatus,
   };
 }

@@ -117,6 +117,7 @@ export async function POST(request: NextRequest) {
       success: true,
       applicationId: result.applicationId,
       storagePath: result.storagePath,
+      assignedStatus: result.assignedStatus,
     });
   } catch (err) {
     const message =
