@@ -1028,7 +1028,7 @@ export async function planHiringAgentCommand(
 
   const crmContractDocs = includeLeads
     ? `  "crmUiCommand": {
-    "tab": "overview" | "board" | "table" | "calendar" | "workbench" | "flows" | "converted" | "logs" | null,
+    "tab": "overview" | "board" | "table" | "calendar" | "workbench" | "approvals" | "flows" | "converted" | "logs" | null,
     "search": "string or null",
     "crmStageFilter": "new_lead|contacted|replied|meeting_booked|proposal_sent|converted|lost|spam|'all'|null",
     "leadTypeFilter": "inbound|outbound|referral|partner_vendor|internal_test|'all'|null",
@@ -1178,6 +1178,9 @@ ${JSON.stringify(
 
 CRM_LEAD_ROSTER (${crmCtx.compactLeadRoster.length}):
 ${JSON.stringify(crmCtx.compactLeadRoster)}
+
+PENDING_OUTBOUND_APPROVALS (${crmCtx.pendingOutboundApprovals.length}):
+${JSON.stringify(crmCtx.pendingOutboundApprovals)}
 
 AUTOMATION_FLOWS (${crmCtx.automationFlows.length}):
 ${JSON.stringify(crmCtx.automationFlows)}

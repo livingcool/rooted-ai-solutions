@@ -36,9 +36,15 @@ export interface DiscoveredCompanyCandidate {
   primaryPhone?: string | null;
   mxVerified?: boolean;
   icpScore?: number;
+  isApplicable?: boolean;
+  applicableOffering?: string | null;
+  nonApplicableReason?: string | null;
+  acquisitionAngle?: string | null;
+  targetDecisionMaker?: string | null;
   inspectionFitSummary?: string | null;
   websiteSummary?: string | null;
   extractedTags?: string[];
+  alreadyExtracted?: boolean;
 }
 
 export const FLOW_FUNCTION_KEYS = [
@@ -272,6 +278,8 @@ export function shouldRunFlowNow(
 export interface FlowRunSummaryMetrics {
   discoveredCount: number;
   contactsExtractedCount: number;
+  rejectedCount?: number;
+  searchRounds?: number;
   storedLeadCount: number;
   qualifiedCount: number;
   draftedCount: number;

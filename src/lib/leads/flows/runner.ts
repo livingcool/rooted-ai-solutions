@@ -15,7 +15,7 @@ import {
 } from "@/lib/leads/crm";
 import {
   crawlCompanyWebsiteForContacts,
-  discoverFreeManufacturingLeads,
+  discoverAndQualifyApplicableLeads,
   TARGET_CITIES,
   TARGET_INSPECTION_NICHES,
   type DiscoveredCompanyCandidate,
@@ -40,6 +40,8 @@ import type {
 
 interface FlowExecutionContext {
   candidates: DiscoveredCompanyCandidate[];
+  rejectedCandidates: DiscoveredCompanyCandidate[];
+  searchRounds: number;
   storedProspects: EnrichedProspect[];
   qualifiedProspects: EnrichedProspect[];
   draftedLeadIds: string[];
@@ -231,6 +233,8 @@ export async function executeAutomationFlow(
   };
   const ctx: FlowExecutionContext = {
     candidates: [],
+    rejectedCandidates: [],
+    searchRounds: 0,
     storedProspects: [],
     qualifiedProspects: [],
     draftedLeadIds: [],
@@ -352,6 +356,8 @@ export async function executeAutomationFlow(
     contactsExtractedCount: ctx.candidates.filter(
       (c) => Boolean(c.primaryEmail || c.primaryPhone)
     ).length,
+    rejectedCount: ctx.rejectedCandidates.length,
+    searchRounds: ctx.searchRounds,
     storedLeadCount: ctx.storedProspects.length,
     qualifiedCount: ctx.qualifiedProspects.length,
     draftedCount: ctx.draftedLeadIds.length,
@@ -410,20 +416,57 @@ async function executeSingleNode(
         "niches",
         TARGET_INSPECTION_NICHES
       );
-      const maxResults = getNumberConfig(cfg, "maxResults", 12, 1, 40);
+      const maxResults = getNumberConfig(cfg, "maxResults", 10, 1, 40);
       const seedUrls = getStringArrayConfig(cfg, "seedUrls", []);
-      const { candidates, sourceCounts } = await discoverFreeManufacturingLeads({
+
+      // Pull downstream qualification criteria + existing CRM domains so we search until target applicable companies are found
+      const scoreNode = flow.nodes_json.find((n) => n.functionKey === "score_icp");
+      const extractNode = flow.nodes_json.find((n) => n.functionKey === "extract_contacts");
+      const minIcpScore = getNumberConfig(scoreNode?.config || {}, "minIcpScore", 55, 0, 100);
+      const requireVerifiedEmail =
+        getBooleanConfig(scoreNode?.config || {}, "requireVerifiedEmail", true) &&
+        getBooleanConfig(extractNode?.config || {}, "requireMxVerification", true);
+      const concurrency = getNumberConfig(extractNode?.config || {}, "maxConcurrency", 3, 1, 6);
+
+      const { data: existingWebsites } = await supabase
+        .from("prospects")
+        .select("website, email");
+      const excludeDomains = new Set<string>();
+      for (const row of existingWebsites || []) {
+        const w = (row as { website?: string | null; email?: string | null }).website;
+        if (w) {
+          try {
+            excludeDomains.add(new URL(w.startsWith("http") ? w : `https://${w}`).hostname.toLowerCase().replace(/^www\./, ""));
+          } catch {
+            // ignore invalid stored website
+          }
+        }
+      }
+
+      const {
+        applicableCandidates,
+        rejectedCandidates,
+        sourceCounts,
+        roundsExecuted,
+      } = await discoverAndQualifyApplicableLeads({
         cities,
         niches,
-        maxResults,
+        targetApplicableCount: maxResults,
+        minIcpScore,
+        requireVerifiedEmail,
         sources: {
           overpass: getBooleanConfig(cfg, "useOverpass", true),
           wikidata: getBooleanConfig(cfg, "useWikidata", true),
           duckduckgo: getBooleanConfig(cfg, "useDuckDuckGo", true),
         },
         seedUrls,
+        excludeDomains,
+        concurrency,
       });
-      ctx.candidates = candidates.slice(0, maxResults);
+
+      ctx.candidates = applicableCandidates;
+      ctx.rejectedCandidates = rejectedCandidates;
+      ctx.searchRounds = roundsExecuted;
       return {
         nodeId: node.id,
         functionKey: node.functionKey,
@@ -431,9 +474,11 @@ async function executeSingleNode(
         status: "completed",
         inputCount: cities.length * niches.length,
         outputCount: ctx.candidates.length,
-        summary: `Discovered ${ctx.candidates.length} companies across ${cities.join(
+        summary: `Searched ${roundsExecuted} round(s) across ${cities.join(
           ", "
-        )} (OSM: ${sourceCounts.overpass_osm || 0}, Wikidata: ${
+        )}: found ${ctx.candidates.length} applicable companies (filtered ${
+          rejectedCandidates.length
+        } non-applicable/unreachable; OSM: ${sourceCounts.overpass_osm || 0}, Wikidata: ${
           sourceCounts.wikidata || 0
         }, Web: ${sourceCounts.duckduckgo_web || 0}, Seeds: ${
           sourceCounts.seed_url || 0
@@ -451,18 +496,22 @@ async function executeSingleNode(
           status: "completed",
           inputCount: 0,
           outputCount: 0,
-          summary: "No discovered candidates to crawl.",
+          summary: "No applicable candidates to crawl.",
         };
       }
       const concurrency = getNumberConfig(cfg, "maxConcurrency", 3, 1, 6);
       const requireMx = getBooleanConfig(cfg, "requireMxVerification", true);
-      const crawled = await runWithConcurrency(
-        ctx.candidates,
-        concurrency,
-        crawlCompanyWebsiteForContacts
+      const needCrawl = ctx.candidates.filter((c) => !c.alreadyExtracted);
+      const alreadyDone = ctx.candidates.filter((c) => Boolean(c.alreadyExtracted));
+      const newlyCrawled =
+        needCrawl.length > 0
+          ? await runWithConcurrency(needCrawl, concurrency, crawlCompanyWebsiteForContacts)
+          : [];
+      const merged = [...alreadyDone, ...newlyCrawled].filter(
+        (c) => c.isApplicable !== false
       );
-      ctx.candidates = crawled;
-      const withEmail = crawled.filter((c) =>
+      ctx.candidates = merged;
+      const withEmail = merged.filter((c) =>
         requireMx ? Boolean(c.primaryEmail && c.mxVerified) : Boolean(c.primaryEmail)
       );
       return {
@@ -472,9 +521,9 @@ async function executeSingleNode(
         status: "completed",
         inputCount,
         outputCount: withEmail.length,
-        summary: `Crawled ${crawled.length} websites; extracted ${withEmail.length} ${
+        summary: `Verified ${merged.length} applicable companies with ${withEmail.length} ${
           requireMx ? "MX-verified " : ""
-        }business email contacts.`,
+        }contacts (${alreadyDone.length} researched during discovery loop).`,
       };
     }
 
@@ -557,24 +606,44 @@ async function executeSingleNode(
         const score = cand.icpScore ?? 60;
         const priority = score >= 75 ? "high" : score >= 50 ? "medium" : "low";
         const analysis: LeadAnalysis = {
-          category: "Industrial Vision / Rooted Inspect",
+          category:
+            cand.applicableOffering === "AI Agents & Process Automation"
+              ? "AI Agents & Process Automation"
+              : cand.applicableOffering === "Custom AI / ML & Computer Vision"
+              ? "Custom AI / ML Platform"
+              : "Industrial Vision / Rooted Inspect",
           priority,
           isActionable: true,
           requirementSummary:
             cand.inspectionFitSummary ||
             `Outbound Rooted Inspect prospect (${cand.niche} in ${cand.city}).`,
           recommendedAction:
+            cand.acquisitionAngle ||
             "Send tailored Rooted Inspect sample assessment email.",
           relevantUrl: "https://www.rootedai.co.in/rooted-inspect",
           submittedAt: nowIso,
           ageLabel: "Automated Outbound",
           phone: cand.primaryPhone || null,
           address: cand.address || `${cand.city}, India`,
-          designation: cand.designation || null,
+          designation: cand.designation || cand.targetDecisionMaker || null,
           hasEmail: Boolean(email),
           projectType: cand.niche,
           businessType: `${cand.city} Manufacturing`,
           source: cand.source,
+          researchDossier: {
+            websiteSummary: cand.websiteSummary || null,
+            applicableOffering: cand.applicableOffering || "Rooted Inspect",
+            isApplicable: cand.isApplicable !== false,
+            acquisitionAngle: cand.acquisitionAngle || null,
+            targetDecisionMaker: cand.targetDecisionMaker || null,
+            industrialCluster: cand.industrialCluster || cand.city,
+            icpScore: score,
+            mxVerified: Boolean(cand.mxVerified),
+            allEmailsFound: cand.rawEmails || [],
+            allPhonesFound: cand.rawPhones || [],
+            discoverySource: cand.source,
+            researchedAt: nowIso,
+          },
           analyzedAt: nowIso,
         };
 
@@ -587,7 +656,7 @@ async function executeSingleNode(
           leadSource,
           nextFollowUpAt: null,
           convertedAt: null,
-          designation: cand.designation || null,
+          designation: cand.designation || cand.targetDecisionMaker || null,
           address: cand.address || `${cand.city}, India`,
           websiteEnrichedAt: nowIso,
           websiteSummary: cand.websiteSummary || null,
@@ -596,7 +665,9 @@ async function executeSingleNode(
               id: `flow-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
               timestamp: nowIso,
               type: "created",
-              summary: `Discovered via "${flow.name}" (${cand.source}, ${cand.city}, ICP ${score}/100)`,
+              summary: `Researched via "${flow.name}" (${cand.source}, ${cand.city}, ICP ${score}/100). Target angle: ${
+                cand.acquisitionAngle || cand.inspectionFitSummary || cand.niche
+              }`,
             },
           ],
         };
@@ -618,9 +689,10 @@ async function executeSingleNode(
           company_name: cand.companyName,
           website: cand.website,
           pain_point:
+            cand.acquisitionAngle ||
             cand.inspectionFitSummary ||
             `${cand.niche} in ${cand.city} — Rooted Inspect candidate`,
-          status: "drafted",
+          status: "queued",
           detected_tools: packDetectedTools(tags, analysis, crm),
         });
       }
@@ -918,6 +990,29 @@ async function executeSingleNode(
       }
 
       if (mode === "approval_gate") {
+        // Ensure all batch leads are marked queued for the CRM Outbound Approvals tab
+        const queuedNow = new Date().toISOString();
+        for (const lead of batch) {
+          const updatedCrm: LeadCrmData = {
+            ...lead.crm,
+            activities: [
+              {
+                id: `approval-q-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                timestamp: queuedNow,
+                type: "note" as const,
+                summary: `Queued in CRM Outbound Approvals tab & digest sent for approval ("${lead.humanized_subject || "Rooted Inspect Outreach"}")`,
+              },
+              ...lead.crm.activities,
+            ].slice(0, 50),
+          };
+          await supabase
+            .from("prospects")
+            .update({
+              status: "queued",
+              detected_tools: packDetectedTools(lead.tools, lead.analysis, updatedCrm),
+            })
+            .eq("id", lead.id);
+        }
         const digest = await sendApprovalDigestEmail(supabase, batch);
         ctx.digestQueuedIds = batch.map((b) => b.id);
         return {
@@ -927,7 +1022,7 @@ async function executeSingleNode(
           status: "completed",
           inputCount: candidatesForOutreach.length,
           outputCount: batch.length,
-          summary: `Queued ${batch.length} Rooted Inspect drafts in Workbench & emailed approval digest to ${digest.sentTo}.`,
+          summary: `Queued ${batch.length} outbound approvals in CRM "Outbound Approvals" tab & emailed preview digest to ${digest.sentTo}.`,
         };
       }
 

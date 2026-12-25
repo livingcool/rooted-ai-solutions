@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { CrmAutomationFlowTab } from "@/components/admin/leads/CrmAutomationFlowTab";
+import { CrmOutboundApprovalsTab } from "@/components/admin/leads/CrmOutboundApprovalsTab";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { LillyLogo } from "@/components/ui/LillyLogo";
@@ -74,6 +75,7 @@ type CrmTab =
   | "table"
   | "calendar"
   | "workbench"
+  | "approvals"
   | "flows"
   | "converted"
   | "logs";
@@ -130,6 +132,7 @@ export default function LeadPipelineClient() {
 
   const urlLeadId = searchParams.get("leadId");
   const urlToken = searchParams.get("token");
+  const urlTab = searchParams.get("tab");
 
   const [prospects, setProspects] = useState<EnrichedProspect[]>([]);
   const [logs, setLogs] = useState<OutreachLogRow[]>([]);
@@ -140,9 +143,22 @@ export default function LeadPipelineClient() {
   const [loginPassword, setLoginPassword] = useState("");
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
-  const [activeCrmTab, setActiveCrmTab] = useState<CrmTab>(
-    urlLeadId ? "workbench" : "overview"
-  );
+  const initialTab: CrmTab =
+    urlTab === "approvals" ||
+    urlTab === "flows" ||
+    urlTab === "workbench" ||
+    urlTab === "board" ||
+    urlTab === "table" ||
+    urlTab === "calendar" ||
+    urlTab === "converted" ||
+    urlTab === "logs" ||
+    urlTab === "overview"
+      ? urlTab
+      : urlLeadId
+      ? "workbench"
+      : "overview";
+
+  const [activeCrmTab, setActiveCrmTab] = useState<CrmTab>(initialTab);
   const [workbenchFilter, setWorkbenchFilter] =
     useState<WorkbenchFilter>("actionable");
   const [workbenchLeadType, setWorkbenchLeadType] = useState<"all" | LeadType>(
@@ -905,6 +921,22 @@ export default function LeadPipelineClient() {
     setActiveCrmTab("workbench");
   };
 
+  const pendingApprovalsCount = useMemo(
+    () =>
+      prospects.filter(
+        (p) =>
+          (p.crm.leadType === "outbound" ||
+            Boolean(p.analysis.researchDossier)) &&
+          p.analysis.isActionable &&
+          p.crm.crmStage !== "spam" &&
+          p.crm.crmStage !== "lost" &&
+          (p.status === "queued" ||
+            p.status === "drafted" ||
+            p.status === "pending")
+      ).length,
+    [prospects]
+  );
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#FAF7F4] pt-28 px-4 flex items-center justify-center">
@@ -995,6 +1027,12 @@ export default function LeadPipelineClient() {
     },
     { id: "calendar", label: "Calendar & Events", icon: Calendar },
     { id: "workbench", label: "Email Workbench", icon: Mail },
+    {
+      id: "approvals",
+      label: "Outbound Approvals",
+      icon: CheckCircle2,
+      badge: pendingApprovalsCount,
+    },
     { id: "flows", label: "Automation Flow", icon: Workflow },
     {
       id: "converted",
@@ -1192,6 +1230,21 @@ export default function LeadPipelineClient() {
             metrics={metrics}
             onSelectLead={openDossier}
           />
+        )}
+
+        {activeCrmTab === "approvals" && (
+          <ErrorBoundary>
+            <CrmOutboundApprovalsTab
+              prospects={prospects}
+              initialSelectedLeadId={urlLeadId}
+              buildAuthHeaders={buildAuthHeaders}
+              onSelectLeadDossier={openDossier}
+              onRefreshPipeline={async () => {
+                await fetchPipeline(false);
+              }}
+              onJumpToFlows={() => setActiveCrmTab("flows")}
+            />
+          </ErrorBoundary>
         )}
 
         {activeCrmTab === "flows" && (

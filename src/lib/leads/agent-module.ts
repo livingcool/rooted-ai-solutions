@@ -44,6 +44,7 @@ export interface CrmUiCommand {
     | "table"
     | "calendar"
     | "workbench"
+    | "approvals"
     | "flows"
     | "converted"
     | "logs";
@@ -432,6 +433,7 @@ export async function fetchCompactCrmContext(
       sentAt: p.sent_at,
       tags: p.tools.slice(0, 5),
       websiteSummary: p.crm.websiteSummary?.slice(0, 220) || null,
+      researchDossier: p.analysis.researchDossier || null,
       requirement: p.analysis.requirementSummary.slice(0, 220),
       latestReply: latestReply ? latestReply.summary.slice(0, 200) : null,
       scheduledEventsCount: (p.crm.scheduledEvents || []).length,
@@ -523,6 +525,34 @@ export async function fetchCompactCrmContext(
     sentAt: l.created_at,
   }));
 
+  const pendingOutboundApprovals = prospects
+    .filter(
+      (p) =>
+        (p.crm.leadType === "outbound" || Boolean(p.analysis.researchDossier)) &&
+        p.analysis.isActionable &&
+        p.crm.crmStage !== "spam" &&
+        p.crm.crmStage !== "lost" &&
+        (p.status === "queued" || p.status === "drafted" || p.status === "pending")
+    )
+    .slice(0, 20)
+    .map((p) => ({
+      id: p.id,
+      company: p.company_name || p.first_name,
+      email: formatLeadEmailDisplay(p.email) || null,
+      phone: p.analysis.phone || null,
+      address: p.analysis.address || p.crm.address || null,
+      website: p.website || null,
+      icpScore: p.analysis.researchDossier?.icpScore ?? null,
+      applicableOffering:
+        p.analysis.researchDossier?.applicableOffering || p.analysis.category,
+      acquisitionAngle:
+        p.analysis.researchDossier?.acquisitionAngle || p.analysis.recommendedAction,
+      websiteSummary:
+        p.analysis.researchDossier?.websiteSummary || p.crm.websiteSummary || null,
+      subject: p.humanized_subject || null,
+      status: p.status,
+    }));
+
   return {
     prospects,
     prospectMap,
@@ -530,6 +560,7 @@ export async function fetchCompactCrmContext(
     crmSummary,
     focusLeads,
     compactLeadRoster,
+    pendingOutboundApprovals,
     automationFlows,
     recentFlowRuns,
     recentOutreachLogs,
@@ -555,6 +586,7 @@ export function sanitizeCrmUiCommand(
     u.tab === "table" ||
     u.tab === "calendar" ||
     u.tab === "workbench" ||
+    u.tab === "approvals" ||
     u.tab === "flows" ||
     u.tab === "converted" ||
     u.tab === "logs"

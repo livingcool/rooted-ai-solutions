@@ -461,16 +461,34 @@ LIMIT ${Math.min(limit * 3, 30)}
   }
 }
 
+const CITY_ESTATE_KEYWORDS: Record<string, string> = {
+  Hosur: "SIPCOT Hosur",
+  Bangalore: "Peenya OR Bommasandra Bangalore",
+  Coimbatore: "SIDCO OR Kurichi Coimbatore",
+  Chennai: "Ambattur OR Oragadam OR Sriperumbudur Chennai",
+};
+
 /**
  * Free Source 3: DuckDuckGo public HTML search (no API key, filters out portals)
  */
 async function discoverViaDuckDuckGo(
   city: string,
   niche: string,
-  limit: number
+  limit: number,
+  variant = 0
 ): Promise<DiscoveredCompanyCandidate[]> {
   const keywords = NICHE_QUERY_KEYWORDS[niche] || [`${niche} manufacturer`];
-  const query = `${keywords[0]} ${city} contact email -site:indiamart.com -site:justdial.com -site:linkedin.com -site:tradeindia.com`;
+  const estate = CITY_ESTATE_KEYWORDS[city] || city;
+  const baseExclude =
+    "-site:indiamart.com -site:justdial.com -site:linkedin.com -site:tradeindia.com -site:wikipedia.org -site:naukri.com";
+  const query =
+    variant === 0
+      ? `${keywords[0]} ${city} contact email ${baseExclude}`
+      : variant === 1
+      ? `${keywords[1] || keywords[0]} "${estate}" manufacturing ${baseExclude}`
+      : variant === 2
+      ? `"ISO 9001" ${keywords[0]} ${city} plant contact ${baseExclude}`
+      : `${niche} factory ${city} "sales@" OR "info@" OR "quality" ${baseExclude}`;
   try {
     const res = await fetchWithTimeout(
       `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
@@ -734,18 +752,29 @@ export async function crawlCompanyWebsiteForContacts(
     : false;
   const combinedText = textChunks.join(" \n ").slice(0, 4500);
 
-  // Deterministic baseline scoring & inspection fit
+  // Deterministic baseline scoring & applicability check
+  const corpus = `${detectedOrgName} ${candidate.niche} ${combinedText}`;
   const isIndustrialText =
-    /manufactur|machin|cnc|cast|forg|assembl|pcb|ems|inspect|quality|iso\s*9001|iatf|auto|ev|pharma|packag|fabricat|mould|die|weld|stamping/i.test(
-      `${detectedOrgName} ${candidate.niche} ${combinedText}`
+    /manufactur|machin|cnc|cast|forg|assembl|pcb|ems|inspect|quality|iso\s*9001|iatf|auto|ev|pharma|packag|fabricat|mould|die|weld|stamping|extrusion|foundry|valves|pumps|precision/i.test(
+      corpus
     );
+  const isClearlyNonApplicable =
+    /\b(school|college|university|hospital|clinic|restaurant|hotel|resort|real estate|apartments|matrimony|astrology|beauty salon|digital marketing agency|seo agency|recruitment agency|staffing)\b/i.test(
+      corpus
+    ) && !isIndustrialText;
 
-  let icpScore = 35;
-  if (isIndustrialText) icpScore += 30;
+  let icpScore = 30;
+  if (isIndustrialText) icpScore += 35;
   if (primaryEmail) icpScore += 15;
   if (mxVerified) icpScore += 10;
   if (allPhones.length > 0) icpScore += 5;
   if (combinedText.length > 200) icpScore += 5;
+  if (isClearlyNonApplicable || combinedText.length < 50) icpScore = Math.min(icpScore, 25);
+
+  const deterministicApplicable =
+    !isClearlyNonApplicable &&
+    combinedText.length >= 50 &&
+    (isIndustrialText || candidate.source === "seed_url");
 
   let enriched: DiscoveredCompanyCandidate = {
     ...candidate,
@@ -757,9 +786,25 @@ export async function crawlCompanyWebsiteForContacts(
     address: bestAddress,
     mxVerified,
     icpScore: Math.min(100, icpScore),
-    inspectionFitSummary: `Suitable for Rooted Inspect automated visual quality inspection (${candidate.niche} in ${candidate.city}).`,
+    isApplicable: deterministicApplicable,
+    applicableOffering: deterministicApplicable
+      ? "Rooted Inspect"
+      : "Not Applicable",
+    nonApplicableReason: deterministicApplicable
+      ? null
+      : combinedText.length < 50
+      ? "Website unreachable or insufficient business content."
+      : "No manufacturing / visual inspection or RootedAI service fit detected.",
+    acquisitionAngle: deterministicApplicable
+      ? `Target manual visual inspection bottlenecks on their ${candidate.niche} line in ${candidate.city} — propose a rapid 15-min sample-part defect detection POC with Rooted Inspect.`
+      : null,
+    targetDecisionMaker: "QA/QC Head, Plant Manager, or Operations Director",
+    inspectionFitSummary: deterministicApplicable
+      ? `Suitable for Rooted Inspect automated visual quality inspection (${candidate.niche} in ${candidate.city}).`
+      : "Not applicable for Rooted Inspect or RootedAI automation.",
     websiteSummary: combinedText.slice(0, 320) || null,
-    extractedTags: [candidate.city, candidate.niche, "Rooted Inspect Fit"],
+    extractedTags: [candidate.city, candidate.niche, deterministicApplicable ? "Rooted Inspect Fit" : "Not Applicable"],
+    alreadyExtracted: true,
   };
 
   if (combinedText.length >= 80) {
@@ -768,7 +813,11 @@ export async function crawlCompanyWebsiteForContacts(
         model: GROQ_AGENT_MODELS[0],
         fallbackModels: GROQ_AGENT_MODELS.slice(1),
         systemPrompt: `You are RootedAI's B2B industrial researcher in South India.
-Analyze the crawled manufacturing company website text and return strict JSON:
+Evaluate whether this company is genuinely applicable for RootedAI's products/services:
+- Primary product: "Rooted Inspect" (AI visual quality inspection for manufacturing defects: surface scratches, burrs, casting flaws, dimensional checks, PCB/assembly/packaging verification).
+- Secondary services: "AI Agents & Process Automation", "Custom AI / ML & Computer Vision".
+Mark isApplicable=false if it is a school, restaurant, pure retail shop, directory, BPO/staffing agency, competing IT outsourcing shop, or unrelated business.
+Return strict JSON:
 {
   "companyName": "Clean official company name",
   "contactName": "Named decision maker or null if none explicitly listed",
@@ -776,9 +825,14 @@ Analyze the crawled manufacturing company website text and return strict JSON:
   "city": "Hosur | Bangalore | Coimbatore | Chennai | Other",
   "niche": "Automotive & EV Components | Precision Machining & CNC | Foundry, Pumps & Castings | Electronics & PCB/EMS | Pharma, Medical & Packaging | Aerospace & Heavy Engineering | Non-Manufacturing",
   "address": "Short factory/office address if visible or null",
+  "isApplicable": true or false,
+  "applicableOffering": "Rooted Inspect | AI Agents & Process Automation | Custom AI / ML & Computer Vision | Not Applicable",
+  "nonApplicableReason": "Short reason if isApplicable is false, else null",
   "icpScore": 0-100,
-  "websiteSummary": "2 crisp sentences describing what they manufacture",
-  "inspectionFitSummary": "1 specific sentence explaining what defects or parts Rooted Inspect visual AI can inspect on their line",
+  "websiteSummary": "2 crisp sentences describing what they manufacture/operate and scale",
+  "inspectionFitSummary": "1 specific sentence explaining what defects, parts, or workflows RootedAI can solve for them",
+  "acquisitionAngle": "1-2 actionable sentences on how & what pain point to target to win/acquire this company",
+  "targetDecisionMaker": "Best role to target e.g. Head of Quality / Plant Head / Managing Director",
   "tags": ["up to 4 short tags"]
 }`,
         userPrompt: JSON.stringify({
@@ -790,7 +844,7 @@ Analyze the crawled manufacturing company website text and return strict JSON:
           phonesFound: allPhones,
           crawledText: combinedText.slice(0, 3500),
         }),
-        maxTokens: 600,
+        maxTokens: 700,
         functionName: "extract_free_manufacturing_contacts",
         reasoningEffort: "low",
       });
@@ -799,6 +853,10 @@ Analyze the crawled manufacturing company website text and return strict JSON:
         typeof ai.icpScore === "number"
           ? Math.max(0, Math.min(100, Math.round(ai.icpScore)))
           : enriched.icpScore;
+      const aiApplicable =
+        typeof ai.isApplicable === "boolean"
+          ? ai.isApplicable
+          : enriched.isApplicable;
 
       enriched = {
         ...enriched,
@@ -826,7 +884,18 @@ Analyze the crawled manufacturing company website text and return strict JSON:
           typeof ai.address === "string" && ai.address.trim().length > 3
             ? ai.address.trim()
             : enriched.address,
-        icpScore: aiScore,
+        isApplicable: aiApplicable,
+        applicableOffering:
+          typeof ai.applicableOffering === "string" && ai.applicableOffering.trim()
+            ? ai.applicableOffering.trim()
+            : aiApplicable
+            ? "Rooted Inspect"
+            : "Not Applicable",
+        nonApplicableReason:
+          typeof ai.nonApplicableReason === "string" && ai.nonApplicableReason.trim()
+            ? ai.nonApplicableReason.trim()
+            : null,
+        icpScore: aiApplicable ? aiScore : Math.min(aiScore ?? 30, 35),
         websiteSummary:
           typeof ai.websiteSummary === "string"
             ? ai.websiteSummary.trim()
@@ -835,9 +904,18 @@ Analyze the crawled manufacturing company website text and return strict JSON:
           typeof ai.inspectionFitSummary === "string"
             ? ai.inspectionFitSummary.trim()
             : enriched.inspectionFitSummary,
+        acquisitionAngle:
+          typeof ai.acquisitionAngle === "string" && ai.acquisitionAngle.trim()
+            ? ai.acquisitionAngle.trim()
+            : enriched.acquisitionAngle,
+        targetDecisionMaker:
+          typeof ai.targetDecisionMaker === "string" && ai.targetDecisionMaker.trim()
+            ? ai.targetDecisionMaker.trim()
+            : enriched.targetDecisionMaker,
         extractedTags: Array.isArray(ai.tags)
           ? ai.tags.filter((t): t is string => typeof t === "string").slice(0, 4)
           : enriched.extractedTags,
+        alreadyExtracted: true,
       };
     } catch (err) {
       console.warn(
@@ -848,4 +926,130 @@ Analyze the crawled manufacturing company website text and return strict JSON:
   }
 
   return enriched;
+}
+
+export async function discoverAndQualifyApplicableLeads(options: {
+  cities: string[];
+  niches: string[];
+  targetApplicableCount: number;
+  minIcpScore: number;
+  requireVerifiedEmail: boolean;
+  sources: {
+    overpass: boolean;
+    wikidata: boolean;
+    duckduckgo: boolean;
+  };
+  seedUrls?: string[];
+  excludeDomains?: Set<string>;
+  concurrency?: number;
+  timeBudgetMs?: number;
+}): Promise<{
+  applicableCandidates: DiscoveredCompanyCandidate[];
+  rejectedCandidates: DiscoveredCompanyCandidate[];
+  sourceCounts: Record<string, number>;
+  roundsExecuted: number;
+}> {
+  const startMs = Date.now();
+  const timeBudgetMs = options.timeBudgetMs ?? 36000;
+  const cities =
+    options.cities.length > 0 ? options.cities : [...TARGET_CITIES];
+  const niches =
+    options.niches.length > 0
+      ? options.niches
+      : [...TARGET_INSPECTION_NICHES];
+
+  const seenDomains = new Set<string>(options.excludeDomains || []);
+  const sourceCounts: Record<string, number> = {
+    seed_url: 0,
+    overpass_osm: 0,
+    wikidata: 0,
+    duckduckgo_web: 0,
+  };
+  const applicableCandidates: DiscoveredCompanyCandidate[] = [];
+  const rejectedCandidates: DiscoveredCompanyCandidate[] = [];
+
+  const crawlBatch = async (rawList: DiscoveredCompanyCandidate[]) => {
+    const unseen: DiscoveredCompanyCandidate[] = [];
+    for (const cand of rawList) {
+      const root = getHostnameRoot(cand.website);
+      if (!root || seenDomains.has(root)) continue;
+      seenDomains.add(root);
+      sourceCounts[cand.source] = (sourceCounts[cand.source] || 0) + 1;
+      unseen.push(cand);
+    }
+    if (unseen.length === 0) return;
+
+    const concurrency = Math.max(1, Math.min(options.concurrency ?? 3, 5));
+    let cursor = 0;
+    const crawled: DiscoveredCompanyCandidate[] = [];
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, unseen.length) }, async () => {
+        while (cursor < unseen.length) {
+          const idx = cursor++;
+          crawled[idx] = await crawlCompanyWebsiteForContacts(unseen[idx]);
+        }
+      })
+    );
+
+    for (const c of crawled) {
+      const emailOk = options.requireVerifiedEmail
+        ? Boolean(c.primaryEmail && c.mxVerified)
+        : Boolean(c.primaryEmail);
+      const scoreOk = (c.icpScore ?? 0) >= options.minIcpScore;
+      if (c.isApplicable && emailOk && scoreOk) {
+        applicableCandidates.push(c);
+      } else {
+        rejectedCandidates.push(c);
+      }
+    }
+  };
+
+  let roundsExecuted = 0;
+
+  // Round 1: Seed URLs + Overpass + Wikidata + initial DuckDuckGo queries
+  roundsExecuted += 1;
+  const initialPool = await discoverFreeManufacturingLeads({
+    cities,
+    niches,
+    maxResults: Math.max(options.targetApplicableCount * 2, 10),
+    sources: options.sources,
+    seedUrls: options.seedUrls,
+  });
+  await crawlBatch(initialPool.candidates);
+
+  // Rounds 2..4: Keep searching across city-niche variants until targetApplicableCount is met
+  if (options.sources.duckduckgo) {
+    const pairs: Array<{ city: string; niche: string }> = [];
+    for (const city of cities) {
+      for (const niche of niches) {
+        pairs.push({ city, niche });
+      }
+    }
+
+    for (let variant = 1; variant <= 3; variant++) {
+      if (
+        applicableCandidates.length >= options.targetApplicableCount ||
+        Date.now() - startMs >= timeBudgetMs
+      ) {
+        break;
+      }
+      roundsExecuted += 1;
+      const roundRaw: DiscoveredCompanyCandidate[] = [];
+      const sliceStart = ((variant - 1) * 4) % Math.max(1, pairs.length);
+      for (let i = 0; i < Math.min(5, pairs.length); i++) {
+        if (Date.now() - startMs >= timeBudgetMs) break;
+        const pair = pairs[(sliceStart + i) % pairs.length];
+        const found = await discoverViaDuckDuckGo(pair.city, pair.niche, 5, variant);
+        roundRaw.push(...found);
+      }
+      await crawlBatch(roundRaw);
+    }
+  }
+
+  return {
+    applicableCandidates: applicableCandidates.slice(0, options.targetApplicableCount),
+    rejectedCandidates,
+    sourceCounts,
+    roundsExecuted,
+  };
 }

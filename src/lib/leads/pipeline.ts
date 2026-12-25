@@ -38,6 +38,21 @@ export type LeadCategory =
   | "Paid Media / Solicitation"
   | "Internal Test / Junk";
 
+export interface LeadResearchDossier {
+  websiteSummary?: string | null;
+  applicableOffering?: string | null;
+  isApplicable?: boolean;
+  acquisitionAngle?: string | null;
+  targetDecisionMaker?: string | null;
+  industrialCluster?: string | null;
+  icpScore?: number | null;
+  mxVerified?: boolean;
+  allEmailsFound?: string[];
+  allPhonesFound?: string[];
+  discoverySource?: string | null;
+  researchedAt?: string | null;
+}
+
 export interface LeadAnalysis {
   category: LeadCategory;
   priority: LeadPriority;
@@ -55,6 +70,7 @@ export interface LeadAnalysis {
   businessType?: string | null;
   source?: string | null;
   correctionNotes?: string | null;
+  researchDossier?: LeadResearchDossier | null;
   analyzedAt: string;
   approvedAt?: string | null;
   digestSentAt?: string | null;
@@ -1547,7 +1563,7 @@ export async function sendApprovalDigestEmail(
     const approveUrl = `${cleanBase}/api/leads/action?token=${encodeURIComponent(
       approveToken
     )}`;
-    const correctUrl = `${cleanBase}/lead-pipeline?leadId=${encodeURIComponent(
+    const correctUrl = `${cleanBase}/lead-pipeline?tab=approvals&leadId=${encodeURIComponent(
       lead.id
     )}&token=${encodeURIComponent(correctToken)}`;
     const skipUrl = `${cleanBase}/api/leads/action?token=${encodeURIComponent(
@@ -1578,6 +1594,27 @@ export async function sendApprovalDigestEmail(
     const priorityColor =
       lead.analysis.priority === "high" ? "#1E1926" : "#FFFFFF";
 
+    const dossier = lead.analysis.researchDossier;
+    const dossierText = dossier
+      ? [
+          dossier.applicableOffering
+            ? `Applicable Product/Service: ${dossier.applicableOffering} (ICP ${dossier.icpScore ?? "-"}/100)`
+            : null,
+          dossier.targetDecisionMaker
+            ? `Target Decision Maker: ${dossier.targetDecisionMaker}`
+            : null,
+          dossier.websiteSummary
+            ? `Research Findings: ${dossier.websiteSummary}`
+            : null,
+          dossier.acquisitionAngle
+            ? `Acquisition Strategy: ${dossier.acquisitionAngle}`
+            : null,
+          dossier.allPhonesFound && dossier.allPhonesFound.length > 0
+            ? `All Phones Found: ${dossier.allPhonesFound.join(", ")}`
+            : null,
+        ].filter((v): v is string => Boolean(v))
+      : [];
+
     textSections.push(
       `LEAD: ${fullName} (${lead.company_name || "N/A"})`,
       `Submitted: ${lead.analysis.ageLabel || lead.created_at}`,
@@ -1586,17 +1623,57 @@ export async function sendApprovalDigestEmail(
       }`,
       `Category: ${lead.analysis.category} | Priority: ${lead.analysis.priority.toUpperCase()}`,
       `What They Require: ${lead.analysis.requirementSummary}`,
+      ...dossierText,
       `Attached Link: ${lead.analysis.relevantUrl || "https://www.rootedai.co.in"}`,
       `Recommended Action: ${lead.analysis.recommendedAction}`,
-      `--- DRAFT REPLY ---`,
+      `--- DRAFT REPLY (BCC: rootedaiofficial@gmail.com) ---`,
       `Subject: ${lead.humanized_subject || ""}`,
       `${lead.humanized_body || ""}`,
       `--- OPTIONS ---`,
       `1) Approve & Send Now: ${approveUrl}`,
-      `2) Correct & Approve (Dashboard Editor): ${correctUrl}`,
+      `2) Review & Approve in CRM Approvals Tab: ${correctUrl}`,
       `3) Skip / Mark Spam: ${skipUrl}`,
       `============================================================`
     );
+
+    const dossierHtml = dossier
+      ? `<div style="background:#FFFFFF;border:1px solid #240747;border-radius:10px;padding:12px 14px;margin:10px 0;font-size:12px;color:#1E1926;">
+          <p style="margin:0 0 6px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;color:#240747;">
+            Research &amp; Acquisition Intelligence ${
+              dossier.icpScore !== undefined && dossier.icpScore !== null
+                ? `· ICP ${escapeHtml(String(dossier.icpScore))}/100`
+                : ""
+            } ${dossier.mxVerified ? "· MX Verified" : ""}
+          </p>
+          ${
+            dossier.applicableOffering
+              ? `<p style="margin:0 0 4px;"><strong>Applicable Offering:</strong> ${escapeHtml(
+                  dossier.applicableOffering
+                )}${
+                  dossier.targetDecisionMaker
+                    ? ` &nbsp;|&nbsp; <strong>Target Role:</strong> ${escapeHtml(
+                        dossier.targetDecisionMaker
+                      )}`
+                    : ""
+                }</p>`
+              : ""
+          }
+          ${
+            dossier.websiteSummary
+              ? `<p style="margin:0 0 4px;"><strong>What We Found:</strong> ${escapeHtml(
+                  dossier.websiteSummary
+                )}</p>`
+              : ""
+          }
+          ${
+            dossier.acquisitionAngle
+              ? `<p style="margin:0;color:#240747;"><strong>How to Target &amp; Acquire:</strong> ${escapeHtml(
+                  dossier.acquisitionAngle
+                )}</p>`
+              : ""
+          }
+        </div>`
+      : "";
 
     htmlCards.push(`
       <div style="background:#FFFFFF;border:2px solid #240747;border-radius:14px;padding:20px;margin-bottom:20px;box-shadow:4px 4px 0 #240747;">
@@ -1639,6 +1716,8 @@ export async function sendApprovalDigestEmail(
             )}
           </p>
         </div>
+
+        ${dossierHtml}
 
         <div style="background:#FAF7F4;border:1px solid #D9CBBF;border-radius:10px;padding:14px;margin:12px 0;">
           <p style="margin:0 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#240747;">
