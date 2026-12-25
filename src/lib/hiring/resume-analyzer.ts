@@ -564,7 +564,7 @@ async function callGeminiJsonFallback(params: {
   userPrompt: string;
   maxTokens: number;
 }): Promise<Record<string, unknown>> {
-  const geminiModels = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const geminiModels = ["gemini-2.5-flash", "gemini-3.8-flash"];
   let lastErr: Error | null = null;
   for (const gm of geminiModels) {
     try {

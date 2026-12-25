@@ -11,6 +11,8 @@ const SendLeadEmailSchema = z.object({
   subject: z.string().min(1, "Subject is required").max(300),
   body: z.string().min(5, "Email body is required").max(15000),
   correctionNotes: z.string().max(1000).optional(),
+  cc: z.array(z.string().trim().email()).max(20).optional(),
+  replyTo: z.string().trim().email().optional().or(z.literal("")),
 });
 
 export const dynamic = "force-dynamic";
@@ -41,6 +43,8 @@ export async function POST(request: NextRequest) {
       subject: parsed.data.subject,
       body: parsed.data.body,
       correctionNotes: parsed.data.correctionNotes,
+      cc: parsed.data.cc,
+      replyTo: parsed.data.replyTo || undefined,
     });
 
     return NextResponse.json({

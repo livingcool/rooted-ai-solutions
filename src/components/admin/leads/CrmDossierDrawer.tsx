@@ -5,6 +5,7 @@ import {
   Calendar,
   CalendarPlus,
   CheckCircle2,
+  Globe,
   Loader2,
   Mail,
   MessageSquarePlus,
@@ -76,6 +77,7 @@ interface CrmDossierDrawerProps {
     }
   ) => Promise<void>;
   onOpenWorkbench: (lead: EnrichedProspect) => void;
+  onEnrichWebsite?: (leadId: string) => Promise<void>;
   onDeleteLead: (leadId: string) => Promise<void>;
 }
 
@@ -85,6 +87,7 @@ export function CrmDossierDrawer({
   onOpenChange,
   onSaveCrm,
   onOpenWorkbench,
+  onEnrichWebsite,
   onDeleteLead,
 }: CrmDossierDrawerProps) {
   const [firstName, setFirstName] = useState("");
@@ -115,6 +118,7 @@ export function CrmDossierDrawer({
   const [newEventLocation, setNewEventLocation] = useState("");
   const [schedulingEvent, setSchedulingEvent] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [enriching, setEnriching] = useState(false);
 
   useEffect(() => {
     if (!lead) return;
@@ -521,6 +525,28 @@ export function CrmDossierDrawer({
                     ? "No Email Set"
                     : "Open Email Workbench"}
                 </button>
+                {onEnrichWebsite && (
+                  <button
+                    type="button"
+                    disabled={enriching || (!website.trim() && isSyntheticLeadEmail(lead.email))}
+                    onClick={async () => {
+                      setEnriching(true);
+                      try {
+                        await onEnrichWebsite(lead.id);
+                      } finally {
+                        setEnriching(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#240747] bg-[#F9EFE9] px-3.5 py-2 text-xs font-bold uppercase text-[#240747] hover:bg-[#F0DCC8] disabled:opacity-45"
+                  >
+                    {enriching ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Globe className="h-3.5 w-3.5 text-[#F6851B]" />
+                    )}
+                    Enrich Website
+                  </button>
+                )}
               </div>
 
               <button
@@ -689,26 +715,35 @@ export function CrmDossierDrawer({
               </p>
             ) : (
               <div className="space-y-1.5 max-h-44 overflow-y-auto">
-                {lead.crm.activities.map((act) => (
-                  <div
-                    key={act.id}
-                    className="rounded-lg border border-[#240747]/15 bg-[#FFFFFF] px-3 py-2 text-xs"
-                  >
-                    <div className="flex justify-between text-[10px] font-bold uppercase text-[#5C5266]">
-                      <span>{act.type.replace("_", " ")}</span>
-                      <span>
-                        {new Date(act.timestamp).toLocaleString("en-IN", {
-                          timeZone: "Asia/Kolkata",
-                          day: "2-digit",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
+                {lead.crm.activities.map((act) => {
+                  const isReply = act.type === "email_reply";
+                  return (
+                    <div
+                      key={act.id}
+                      className={`rounded-lg border px-3 py-2 text-xs ${
+                        isReply
+                          ? "border-emerald-500 bg-emerald-50/80"
+                          : "border-[#240747]/15 bg-[#FFFFFF]"
+                      }`}
+                    >
+                      <div className="flex justify-between text-[10px] font-bold uppercase text-[#5C5266]">
+                        <span className={isReply ? "text-emerald-800" : undefined}>
+                          {isReply ? "CLIENT EMAIL REPLY" : act.type.replace("_", " ")}
+                        </span>
+                        <span>
+                          {new Date(act.timestamp).toLocaleString("en-IN", {
+                            timeZone: "Asia/Kolkata",
+                            day: "2-digit",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[#1E1926]">{act.summary}</div>
                     </div>
-                    <div className="mt-0.5 text-[#1E1926]">{act.summary}</div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

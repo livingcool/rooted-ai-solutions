@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorizeLeadRequest } from "@/lib/leads/auth";
+import { syncInboundEmailsToCrm } from "@/lib/email/imap-sync";
 import {
   getSupabaseAdmin,
   sendApprovalDigestEmail,
@@ -9,9 +10,11 @@ import {
 
 const SyncLeadsSchema = z.object({
   sendDigest: z.boolean().optional().default(false),
+  syncInboundMail: z.boolean().optional().default(true),
 });
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
@@ -33,6 +36,11 @@ export async function POST(request: NextRequest) {
 
     const supabase = getSupabaseAdmin();
     const syncResult = await syncAndAnalyzeLeads(supabase);
+
+    let inboundSummary = null;
+    if (parsed.data.syncInboundMail) {
+      inboundSummary = await syncInboundEmailsToCrm(supabase);
+    }
 
     let digestResult: {
       sentTo: string;
@@ -57,6 +65,7 @@ export async function POST(request: NextRequest) {
       backfilledCount: syncResult.backfilledCount,
       analyzedCount: syncResult.analyzedCount,
       totalProspects: syncResult.prospects.length,
+      inboundSummary,
       digest: digestResult,
     });
   } catch (err) {

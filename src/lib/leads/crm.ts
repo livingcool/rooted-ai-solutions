@@ -23,6 +23,7 @@ export type CrmActivityType =
   | "note"
   | "stage_change"
   | "email_sent"
+  | "email_reply"
   | "call"
   | "meeting"
   | "created";
@@ -67,6 +68,65 @@ export function isSyntheticLeadEmail(email?: string | null): boolean {
 export function formatLeadEmailDisplay(email?: string | null): string {
   if (!email || isSyntheticLeadEmail(email)) return "";
   return email;
+}
+
+export interface DuplicateLeadCluster {
+  reason: string;
+  leads: EnrichedProspect[];
+}
+
+export function findDuplicateLeadClusters(
+  prospects: EnrichedProspect[]
+): DuplicateLeadCluster[] {
+  const emailGroups = new Map<string, EnrichedProspect[]>();
+  const phoneGroups = new Map<string, EnrichedProspect[]>();
+  const companyGroups = new Map<string, EnrichedProspect[]>();
+
+  for (const p of prospects) {
+    if (!isSyntheticLeadEmail(p.email)) {
+      const em = p.email.trim().toLowerCase();
+      emailGroups.set(em, [...(emailGroups.get(em) || []), p]);
+    }
+    const digits = String(p.analysis.phone || "").replace(/\D+/g, "");
+    if (digits.length >= 10) {
+      const tail = digits.slice(-10);
+      phoneGroups.set(tail, [...(phoneGroups.get(tail) || []), p]);
+    }
+    const company = (p.company_name || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\b(pvt|ltd|inc|llc|solutions|technologies)\b/g, "")
+      .replace(/[^a-z0-9]/g, "");
+    if (company.length >= 4) {
+      companyGroups.set(company, [...(companyGroups.get(company) || []), p]);
+    }
+  }
+
+  const seenPairs = new Set<string>();
+  const clusters: DuplicateLeadCluster[] = [];
+
+  const pushGroup = (reason: string, list: EnrichedProspect[]) => {
+    if (list.length < 2) return;
+    const key = list
+      .map((l) => l.id)
+      .sort()
+      .join("|");
+    if (seenPairs.has(key)) return;
+    seenPairs.add(key);
+    clusters.push({ reason, leads: list });
+  };
+
+  Array.from(emailGroups.entries()).forEach(([em, list]) =>
+    pushGroup(`Same Email (${em})`, list)
+  );
+  Array.from(phoneGroups.entries()).forEach(([ph, list]) =>
+    pushGroup(`Same Phone (${ph})`, list)
+  );
+  Array.from(companyGroups.entries()).forEach(([co, list]) =>
+    pushGroup(`Matching Company (${co})`, list)
+  );
+
+  return clusters;
 }
 
 export interface CrmActivity {
@@ -144,6 +204,9 @@ export interface LeadCrmData {
   designation?: string | null;
   address?: string | null;
   scheduledEvents?: ScheduledLeadEvent[];
+  inboundMessageIds?: string[];
+  websiteEnrichedAt?: string | null;
+  websiteSummary?: string | null;
   activities: CrmActivity[];
 }
 

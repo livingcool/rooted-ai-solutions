@@ -43,10 +43,13 @@ import type {
   AgentMetricItem,
   AgentPlanResponse,
   AgentProposal,
+  CrmUiCommand,
   ExecutedActionResult,
   RollbackStatusEntry,
   UiCommand,
 } from "@/lib/hiring/agent";
+
+type LillyWorkspaceScope = "hiring" | "leads" | "both";
 
 interface CopilotMessage {
   id: string;
@@ -61,11 +64,15 @@ interface CopilotMessage {
 interface HiringAgentCopilotProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  jobs: Job[];
-  applications: JobApplication[];
+  jobs?: Job[];
+  applications?: JobApplication[];
   activeJobId?: string;
-  onApplyUiCommand: (cmd: UiCommand) => void;
-  onOpenCandidate: (appId: string) => void;
+  crmCount?: number;
+  defaultScope?: LillyWorkspaceScope;
+  onApplyUiCommand?: (cmd: UiCommand) => void;
+  onOpenCandidate?: (appId: string) => void;
+  onApplyCrmUiCommand?: (cmd: CrmUiCommand) => void;
+  onOpenLead?: (leadId: string) => void;
   onRefresh: () => void | Promise<void>;
 }
 
@@ -89,38 +96,92 @@ interface ExecutionProgressState {
 const LILLY_CHAT_STORAGE_KEY = "rooted_lilly_copilot_history_v1";
 const AUTO_BCC_NOTE = "ganeshkhovalan2203@gmail.com, rootedaiofficial@gmail.com";
 
-const QUICK_COMMANDS: Array<{ label: string; prompt: string }> = [
-  {
-    label: "Pipeline stats",
-    prompt:
-      "Give me a concise hiring analytics breakdown with KPI metrics and a stage-by-stage breakdown table.",
-  },
-  {
-    label: "Rank top 10",
-    prompt:
-      "Show a ranked data table of our top 10 candidates with role, location, status, resume score, final interview fit, and key signal.",
-  },
-  {
-    label: "Compare top 3",
-    prompt:
-      "Compare the top 3 highest-scoring candidates side-by-side with strengths, risks, and verdict.",
-  },
-  {
-    label: "Re-run Resume AI",
-    prompt:
-      "Propose re-running the Resume AI round on the latest Applied or AI Assessed candidates.",
-  },
-  {
-    label: "Interview Qs",
-    prompt:
-      "Generate 5 targeted technical interview questions for our highest-scoring candidate.",
-  },
-  {
-    label: "New role draft",
-    prompt:
-      "Create a new Full-time Remote Senior AI Systems Engineer role in Engineering (₹18–26 LPA) with AI-enhanced JD.",
-  },
-];
+const QUICK_COMMANDS_BY_SCOPE: Record<
+  LillyWorkspaceScope,
+  Array<{ label: string; prompt: string }>
+> = {
+  hiring: [
+    {
+      label: "Pipeline stats",
+      prompt:
+        "Give me a concise hiring analytics breakdown with KPI metrics and a stage-by-stage breakdown table.",
+    },
+    {
+      label: "Rank top 10",
+      prompt:
+        "Show a ranked data table of our top 10 candidates with role, location, status, resume score, final interview fit, and key signal.",
+    },
+    {
+      label: "Compare top 3",
+      prompt:
+        "Compare the top 3 highest-scoring candidates side-by-side with strengths, risks, and verdict.",
+    },
+    {
+      label: "Re-run Resume AI",
+      prompt:
+        "Propose re-running the Resume AI round on the latest Applied or AI Assessed candidates.",
+    },
+    {
+      label: "Interview Qs",
+      prompt:
+        "Generate 5 targeted technical interview questions for our highest-scoring candidate.",
+    },
+    {
+      label: "New role draft",
+      prompt:
+        "Create a new Full-time Remote Senior AI Systems Engineer role in Engineering (₹18–26 LPA) with AI-enhanced JD.",
+    },
+  ],
+  leads: [
+    {
+      label: "CRM metrics & funnel",
+      prompt:
+        "Give me a full Lead CRM KPI snapshot and a stage-by-stage + stale follow-up breakdown table.",
+    },
+    {
+      label: "Sync inbound mail",
+      prompt:
+        "Sync inbound emails from info@rootedai.co.in and rootedaiofficial@gmail.com and map replies to CRM leads.",
+    },
+    {
+      label: "Follow-ups due",
+      prompt:
+        "List all contacted leads with no reply after 4+ days in a table and prepare polite follow-up emails.",
+    },
+    {
+      label: "Replied & hot leads",
+      prompt:
+        "Show a ranked table of replied, meeting-booked, and high-priority leads with deal value and latest inbound reply.",
+    },
+    {
+      label: "Enrich websites",
+      prompt:
+        "Propose website AI enrichment for active leads that have websites so we get tailored pitch insights.",
+    },
+  ],
+  both: [
+    {
+      label: "Executive brief",
+      prompt:
+        "Give me a unified RootedAI executive brief covering Hiring Pipeline KPIs and Lead CRM revenue/replies with structured tables.",
+    },
+    {
+      label: "Sync inbound mail",
+      prompt:
+        "Sync inbound client emails and match any replies or new enquiries to Lead CRM.",
+    },
+    {
+      label: "Top candidates table",
+      prompt:
+        "Show a ranked data table of the top 8 hiring candidates across active roles.",
+    },
+    {
+      label: "Hot CRM deals",
+      prompt:
+        "Show a ranked table of active high-priority and replied leads in the CRM with next steps.",
+    },
+  ],
+};
 
 const METRIC_TONE_STYLE: Record<
   NonNullable<AgentMetricItem["tone"]>,
@@ -220,12 +281,14 @@ function AgentDataTableCard({
   expanded,
   onExpand,
   onOpenCandidate,
+  onOpenLead,
   onCopyTable,
 }: {
   table: AgentDataTable;
   expanded: boolean;
   onExpand: () => void;
-  onOpenCandidate: (appId: string) => void;
+  onOpenCandidate?: (appId: string) => void;
+  onOpenLead?: (leadId: string) => void;
   onCopyTable: (text: string) => void;
 }) {
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -385,7 +448,7 @@ function AgentDataTableCard({
                   </th>
                 );
               })}
-              {sortedRows.some((r) => Boolean(r.applicationId)) && (
+              {sortedRows.some((r) => Boolean(r.applicationId || r.leadId)) && (
                 <th className="w-9 px-2 py-2 text-right text-[10px] font-bold uppercase">
                   Open
                 </th>
@@ -395,11 +458,11 @@ function AgentDataTableCard({
           <tbody className="divide-y divide-[#240747]/8 bg-white">
             {sortedRows.map((row, rIdx) => {
               const hasAnyActionCol = sortedRows.some((r) =>
-                Boolean(r.applicationId)
+                Boolean(r.applicationId || r.leadId)
               );
               return (
                 <motion.tr
-                  key={row.applicationId || `row-${rIdx}`}
+                  key={row.applicationId || row.leadId || `row-${rIdx}`}
                   initial={{ opacity: 0, x: -4 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: Math.min(rIdx * 0.025, 0.25) }}
@@ -458,7 +521,25 @@ function AgentDataTableCard({
                   })}
                   {hasAnyActionCol && (
                     <td className="px-2 py-2 text-right align-top">
-                      {row.applicationId ? (
+                      {row.leadId ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onOpenLead) {
+                              onOpenLead(row.leadId!);
+                            } else {
+                              window.open(
+                                `/lead-pipeline?leadId=${encodeURIComponent(row.leadId!)}`,
+                                "_blank"
+                              );
+                            }
+                          }}
+                          aria-label="Open lead dossier"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#FAF7F4] text-[#240747] ring-1 ring-[#240747]/12 hover:bg-[#F6851B] hover:text-[#1E1926]"
+                        >
+                          <Eye className="h-3 w-3" />
+                        </button>
+                      ) : row.applicationId && onOpenCandidate ? (
                         <button
                           type="button"
                           onClick={() => onOpenCandidate(row.applicationId!)}
@@ -546,14 +627,20 @@ const RISK_STYLE: Record<string, string> = {
 export function HiringAgentCopilot({
   open,
   onOpenChange,
-  jobs,
-  applications,
+  jobs = [],
+  applications = [],
   activeJobId,
+  crmCount = 0,
+  defaultScope = "hiring",
   onApplyUiCommand,
   onOpenCandidate,
+  onApplyCrmUiCommand,
+  onOpenLead,
   onRefresh,
 }: HiringAgentCopilotProps) {
   const { toast } = useToast();
+  const [workspaceScope, setWorkspaceScope] =
+    useState<LillyWorkspaceScope>(defaultScope);
   const [promptInput, setPromptInput] = useState("");
   const [activePlanningPrompt, setActivePlanningPrompt] = useState("");
   const [messages, setMessages] = useState<CopilotMessage[]>([]);
@@ -731,6 +818,7 @@ export function HiringAgentCopilot({
           prompt: text,
           history: historyPayload,
           activeJobId: activeJobId || "",
+          workspaceScope,
         }),
       });
 
@@ -748,8 +836,11 @@ export function HiringAgentCopilot({
         throw new Error(data?.error || "Lilly failed to process command.");
       }
 
-      if (data.uiCommand) {
+      if (data.uiCommand && onApplyUiCommand) {
         onApplyUiCommand(data.uiCommand);
+      }
+      if (data.crmUiCommand && onApplyCrmUiCommand) {
+        onApplyCrmUiCommand(data.crmUiCommand);
       }
 
       const assistantMsg: CopilotMessage = {
@@ -818,12 +909,27 @@ export function HiringAgentCopilot({
       };
     }
 
+    if ("leadIds" in updated) {
+      const remainingLeadIds = updated.leadIds.filter(
+        (id) => !excluded?.has(id)
+      );
+      if (remainingLeadIds.length === 0) return null;
+      updated = {
+        ...updated,
+        leadIds: remainingLeadIds,
+        leadsPreview: updated.leadsPreview.filter((l) =>
+          remainingLeadIds.includes(l.id)
+        ),
+      };
+    }
+
     if (
       edit &&
       (updated.actionType === "bulk_email" ||
         updated.actionType === "bulk_reject" ||
         updated.actionType === "schedule_final_interview" ||
-        updated.actionType === "assign_technical_assessment")
+        updated.actionType === "assign_technical_assessment" ||
+        updated.actionType === "crm_bulk_email")
     ) {
       const parsedCc =
         edit.ccText !== undefined
@@ -850,13 +956,15 @@ export function HiringAgentCopilot({
         ...(parsedCc !== undefined &&
         (updated.actionType === "bulk_email" ||
           updated.actionType === "bulk_reject" ||
-          updated.actionType === "schedule_final_interview")
+          updated.actionType === "schedule_final_interview" ||
+          updated.actionType === "crm_bulk_email")
           ? { cc: parsedCc }
           : {}),
         ...(validReplyTo !== undefined &&
         (updated.actionType === "bulk_email" ||
           updated.actionType === "bulk_reject" ||
-          updated.actionType === "schedule_final_interview")
+          updated.actionType === "schedule_final_interview" ||
+          updated.actionType === "crm_bulk_email")
           ? { replyTo: validReplyTo }
           : {}),
         ...(updated.actionType === "bulk_reject" && edit.reason !== undefined
@@ -982,8 +1090,109 @@ export function HiringAgentCopilot({
           prop.actionType === "assign_technical_assessment") &&
         prop.applicationIds.length > 0;
 
+      const shouldStreamPerLead = (prop: AgentProposal): boolean =>
+        (prop.actionType === "crm_bulk_email" ||
+          prop.actionType === "crm_enrich_websites" ||
+          prop.actionType === "crm_schedule_event") &&
+        prop.leadIds.length > 0;
+
       for (const prop of hydrated) {
-        if (shouldStreamPerCandidate(prop) && "applicationIds" in prop) {
+        if (shouldStreamPerLead(prop) && "leadIds" in prop) {
+          const total = prop.leadIds.length;
+          const stepDetails: string[] = [];
+          const liveDetails: Array<{
+            index: number;
+            candidate: string;
+            label: string;
+            ok: boolean;
+          }> = [];
+          let failedCount = 0;
+          let stoppedEarly = false;
+
+          for (let i = 0; i < prop.leadIds.length; i++) {
+            if (cancelExecutionRef.current) {
+              stoppedEarly = true;
+              break;
+            }
+            const lid = prop.leadIds[i];
+            const leadMeta = prop.leadsPreview.find((l) => l.id === lid);
+            const leadName = leadMeta?.name || `Lead ${i + 1}`;
+
+            setExecutionProgress({
+              msgId,
+              title: prop.title,
+              actionType: prop.actionType,
+              total,
+              completed: i,
+              currentIndex: i + 1,
+              currentCandidate: leadName,
+              liveDetails: [...liveDetails],
+            });
+
+            const singleProp = {
+              ...prop,
+              leadIds: [lid],
+              leadsPreview: leadMeta ? [leadMeta] : [],
+            } as AgentProposal;
+
+            const stepRes = await executeBatchRequest(authHeaders, [singleProp]);
+            for (const r of stepRes.results) {
+              if (r.status === "failed") failedCount += 1;
+              if (r.details.length > 0) {
+                for (const d of r.details) {
+                  stepDetails.push(d);
+                  const isOk = !d.includes("FAILED") && r.status !== "failed";
+                  liveDetails.unshift({
+                    index: i + 1,
+                    candidate: leadName,
+                    label: d,
+                    ok: isOk,
+                  });
+                }
+              } else {
+                stepDetails.push(r.summary);
+                liveDetails.unshift({
+                  index: i + 1,
+                  candidate: leadName,
+                  label: r.summary,
+                  ok: r.status !== "failed",
+                });
+              }
+            }
+
+            setExecutionProgress({
+              msgId,
+              title: prop.title,
+              actionType: prop.actionType,
+              total,
+              completed: i + 1,
+              currentIndex: Math.min(total, i + 2),
+              currentCandidate:
+                i + 1 < total
+                  ? prop.leadsPreview[i + 1]?.name || "Next lead"
+                  : "Completed",
+              liveDetails: [...liveDetails],
+            });
+          }
+
+          const processedCount = liveDetails.length;
+          const succeeded = Math.max(0, processedCount - failedCount);
+          aggregatedResults.push({
+            proposalId: prop.id,
+            actionType: prop.actionType,
+            title: prop.title,
+            status:
+              stoppedEarly || failedCount > 0
+                ? succeeded > 0
+                  ? "partial"
+                  : "failed"
+                : "success",
+            summary: `Processed ${succeeded}/${total} CRM lead(s)${
+              stoppedEarly ? " (stopped early)" : ""
+            }.`,
+            details: stepDetails,
+          });
+        } else if (shouldStreamPerCandidate(prop) && "applicationIds" in prop) {
           const total = prop.applicationIds.length;
           const stepDetails: string[] = [];
           const liveDetails: Array<{
@@ -1262,12 +1471,32 @@ export function HiringAgentCopilot({
                   className="truncate text-[11px] font-medium"
                   style={{ color: "rgba(249, 239, 233, 0.72)" }}
                 >
-                  {jobs.length} roles · {applications.length} candidates
+                  {workspaceScope === "leads"
+                    ? `${crmCount} CRM leads`
+                    : workspaceScope === "both"
+                    ? `${applications.length} candidates · ${crmCount} CRM leads`
+                    : `${jobs.length} roles · ${applications.length} candidates`}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-1">
+              <div className="hidden sm:flex items-center rounded-full bg-white/10 p-0.5 text-[10px] font-bold">
+                {(["hiring", "leads", "both"] as const).map((sc) => (
+                  <button
+                    key={sc}
+                    type="button"
+                    onClick={() => setWorkspaceScope(sc)}
+                    className={`rounded-full px-2 py-0.5 capitalize transition ${
+                      workspaceScope === sc
+                        ? "bg-[#F6851B] text-[#1E1926]"
+                        : "text-white/75 hover:text-white"
+                    }`}
+                  >
+                    {sc === "both" ? "Unified" : sc}
+                  </button>
+                ))}
+              </div>
               {messages.length > 0 && (
                 <button
                   type="button"
@@ -1324,16 +1553,21 @@ export function HiringAgentCopilot({
               >
                 <div className="space-y-1 px-1">
                   <p className="text-sm font-bold text-[#240747]">
-                    Hey! What should we do in hiring?
+                    {workspaceScope === "leads"
+                      ? "Hey! What should we do in Lead CRM?"
+                      : workspaceScope === "both"
+                      ? "Hey! Ask across Hiring & Lead CRM."
+                      : "Hey! What should we do in hiring?"}
                   </p>
                   <p className="text-xs text-[#5C5266]">
-                    Filter candidates, compare profiles, move stages, or send
-                    emails.
+                    {workspaceScope === "leads"
+                      ? "Sync replies, rank leads, enrich sites, send follow-ups, or move stages."
+                      : "Filter candidates, compare profiles, rerun AI, or manage leads."}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {QUICK_COMMANDS.map((cmd, idx) => (
+                  {QUICK_COMMANDS_BY_SCOPE[workspaceScope].map((cmd, idx) => (
                     <motion.button
                       key={cmd.label}
                       type="button"
@@ -1461,6 +1695,7 @@ export function HiringAgentCopilot({
                           expanded={expanded}
                           onExpand={() => setExpanded(true)}
                           onOpenCandidate={onOpenCandidate}
+                          onOpenLead={onOpenLead}
                           onCopyTable={(text) => {
                             void copyQuestions(msg.id, text);
                             toast({
@@ -2011,12 +2246,55 @@ export function HiringAgentCopilot({
                                     </div>
                                   )}
 
+                                {"leadsPreview" in prop &&
+                                  prop.leadsPreview.length > 0 && (
+                                    <div className="max-h-32 overflow-y-auto space-y-1">
+                                      {prop.leadsPreview.map((lead) => {
+                                        const included = !excludedSet.has(
+                                          lead.id
+                                        );
+                                        return (
+                                          <label
+                                            key={lead.id}
+                                            className="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1 text-[11px]"
+                                          >
+                                            <span className="flex items-center gap-1.5 font-semibold text-[#240747] truncate">
+                                              <input
+                                                type="checkbox"
+                                                checked={included}
+                                                onChange={() =>
+                                                  toggleCandidateInProposal(
+                                                    prop.id,
+                                                    lead.id
+                                                  )
+                                                }
+                                                className="h-3.5 w-3.5 accent-[#240747]"
+                                              />
+                                              <span className="truncate">
+                                                {lead.name}
+                                              </span>
+                                              {lead.company && (
+                                                <span className="text-[10px] font-normal text-[#5C5266]">
+                                                  · {lead.company}
+                                                </span>
+                                              )}
+                                            </span>
+                                            <span className="shrink-0 text-[10px] text-[#5C5266]">
+                                              {lead.crmStage}
+                                            </span>
+                                          </label>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
                                 {(prop.actionType === "bulk_email" ||
                                   prop.actionType === "bulk_reject" ||
                                   prop.actionType ===
                                     "schedule_final_interview" ||
                                   prop.actionType ===
-                                    "assign_technical_assessment") && (
+                                    "assign_technical_assessment" ||
+                                  prop.actionType === "crm_bulk_email") && (
                                   <div className="space-y-1.5">
                                     <div className="flex flex-wrap items-center justify-between gap-1">
                                       <div className="inline-flex items-center gap-1 text-[10px] font-bold text-[#5C5266]">
@@ -2043,10 +2321,27 @@ export function HiringAgentCopilot({
                                             ))}
                                         </div>
                                       )}
+                                    {"leadsPreview" in prop &&
+                                      prop.leadsPreview.length > 0 && (
+                                        <div className="flex flex-wrap gap-1">
+                                          {prop.leadsPreview
+                                            .filter((l) => !excludedSet.has(l.id))
+                                            .slice(0, 6)
+                                            .map((l) => (
+                                              <span
+                                                key={l.id}
+                                                className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-[#240747] ring-1 ring-[#240747]/12"
+                                              >
+                                                To: {l.email}
+                                              </span>
+                                            ))}
+                                        </div>
+                                      )}
                                     {(prop.actionType === "bulk_email" ||
                                       prop.actionType === "bulk_reject" ||
                                       prop.actionType ===
-                                        "schedule_final_interview") && (
+                                        "schedule_final_interview" ||
+                                      prop.actionType === "crm_bulk_email") && (
                                       <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                                         <input
                                           type="text"

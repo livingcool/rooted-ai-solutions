@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Clock,
   Filter,
+  Inbox,
   KanbanSquare,
   Loader2,
   Lock,
@@ -32,16 +33,22 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { LillyLogo } from "@/components/ui/LillyLogo";
 import { AddLeadDialog } from "@/components/admin/leads/AddLeadDialog";
+import { BulkEmailDialog } from "@/components/admin/leads/BulkEmailDialog";
 import { CrmCalendarTab } from "@/components/admin/leads/CrmCalendarTab";
 import { CrmConvertedTab } from "@/components/admin/leads/CrmConvertedTab";
 import { CrmDossierDrawer } from "@/components/admin/leads/CrmDossierDrawer";
 import { CrmKanbanTab } from "@/components/admin/leads/CrmKanbanTab";
 import { CrmOverviewTab } from "@/components/admin/leads/CrmOverviewTab";
 import { CrmTableTab } from "@/components/admin/leads/CrmTableTab";
+import { CsvImportDialog } from "@/components/admin/leads/CsvImportDialog";
+import { DuplicateLeadsDialog } from "@/components/admin/leads/DuplicateLeadsDialog";
+import { HiringAgentCopilot } from "@/components/admin/dashboard/HiringAgentCopilot";
+import type { CrmUiCommand } from "@/lib/hiring/agent";
 import {
   computeCrmMetrics,
   CRM_STAGE_META,
   CRM_STAGES,
+  findDuplicateLeadClusters,
   formatLeadEmailDisplay,
   isSyntheticLeadEmail,
   LEAD_TYPE_META,
@@ -146,12 +153,17 @@ export default function LeadPipelineClient() {
   const [dossierLeadId, setDossierLeadId] = useState<string | null>(null);
   const [isDossierOpen, setIsDossierOpen] = useState(false);
   const [isAddLeadOpen, setIsAddLeadOpen] = useState(false);
+  const [isCsvImportOpen, setIsCsvImportOpen] = useState(false);
+  const [isDuplicatesOpen, setIsDuplicatesOpen] = useState(false);
+  const [bulkEmailLeads, setBulkEmailLeads] = useState<EnrichedProspect[] | null>(null);
+  const [isLillyOpen, setIsLillyOpen] = useState(false);
 
   const [draftSubject, setDraftSubject] = useState("");
   const [draftBody, setDraftBody] = useState("");
   const [correctionNotes, setCorrectionNotes] = useState("");
 
   const [syncing, setSyncing] = useState(false);
+  const [syncingInbox, setSyncingInbox] = useState(false);
   const [sendingDigest, setSendingDigest] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [rewritingDraft, setRewritingDraft] = useState(false);
@@ -273,6 +285,11 @@ export default function LeadPipelineClient() {
     [prospects, logs]
   );
 
+  const duplicateCount = useMemo(
+    () => findDuplicateLeadClusters(prospects).length,
+    [prospects]
+  );
+
   const selectedLead = useMemo(
     () => prospects.find((p) => p.id === selectedId) || null,
     [prospects, selectedId]
@@ -376,10 +393,17 @@ export default function LeadPipelineClient() {
         error?: string;
         backfilledCount?: number;
         analyzedCount?: number;
+        inboundSummary?: {
+          matchedRepliesCount: number;
+          createdInboundLeadsCount: number;
+        } | null;
         digest?: { sentTo: string; draftedCount: number } | null;
       };
       if (!res.ok) throw new Error(data.error || "Sync failed");
 
+      const inboundNote = data.inboundSummary
+        ? ` · Inbox: ${data.inboundSummary.matchedRepliesCount} replies matched, ${data.inboundSummary.createdInboundLeadsCount} new leads`
+        : "";
       toast({
         title: sendDigest ? "Approval Digest Sent" : "Pipeline Synced",
         description: sendDigest
@@ -388,7 +412,7 @@ export default function LeadPipelineClient() {
             }.`
           : `Backfilled ${data.backfilledCount || 0} leads, analyzed ${
               data.analyzedCount || 0
-            } leads.`,
+            } leads${inboundNote}.`,
       });
       await fetchPipeline(false);
     } catch (err) {
@@ -400,6 +424,79 @@ export default function LeadPipelineClient() {
     } finally {
       setSyncing(false);
       setSendingDigest(false);
+    }
+  };
+
+  const handleSyncInboundMail = async () => {
+    setSyncingInbox(true);
+    try {
+      const headers = buildAuthHeaders();
+      const res = await fetch("/api/leads/imap-sync", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ daysBack: 14, maxMessagesPerBox: 35 }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        checkedMessages?: number;
+        matchedRepliesCount?: number;
+        createdInboundLeadsCount?: number;
+        mailboxReports?: Array<{ mailbox: string; ok: boolean; error?: string }>;
+      };
+      if (!res.ok) throw new Error(data.error || "Inbound mail sync failed");
+
+      const failedBoxes = (data.mailboxReports || []).filter((m) => !m.ok);
+      toast({
+        title: "Inbound Mail Synced",
+        description: `Checked ${data.checkedMessages || 0} emails · ${
+          data.matchedRepliesCount || 0
+        } client replies matched · ${
+          data.createdInboundLeadsCount || 0
+        } new inbound leads created.${
+          failedBoxes.length > 0
+            ? ` (${failedBoxes[0].mailbox}: ${failedBoxes[0].error || "error"})`
+            : ""
+        }`,
+      });
+      await fetchPipeline(false);
+    } catch (err) {
+      toast({
+        title: "Inbound Mail Sync Failed",
+        description: err instanceof Error ? err.message : "IMAP sync error",
+        variant: "destructive",
+      });
+    } finally {
+      setSyncingInbox(false);
+    }
+  };
+
+  const handleEnrichWebsite = async (leadId: string) => {
+    try {
+      const headers = buildAuthHeaders();
+      const res = await fetch(`/api/leads/${leadId}/enrich`, {
+        method: "POST",
+        headers,
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        prospect?: EnrichedProspect;
+      };
+      if (!res.ok || !data.prospect) {
+        throw new Error(data.error || "Website enrichment failed");
+      }
+      setProspects((curr) =>
+        curr.map((p) => (p.id === data.prospect!.id ? data.prospect! : p))
+      );
+      toast({
+        title: "Website Enriched",
+        description: "Extracted company summary and RootedAI fit into Lead Dossier.",
+      });
+    } catch (err) {
+      toast({
+        title: "Enrichment Failed",
+        description: err instanceof Error ? err.message : "Could not enrich",
+        variant: "destructive",
+      });
     }
   };
 
@@ -937,6 +1034,27 @@ export default function LeadPipelineClient() {
             <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
+                onClick={() => setIsLillyOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl border-2 border-[#F6851B] bg-[#340E63] px-3.5 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-[3px_3px_0_#F6851B] transition hover:translate-y-[-1px]"
+              >
+                <LillyLogo size={18} animated={false} variant="bare" />
+                Ask Lilly
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSyncInboundMail()}
+                disabled={syncingInbox || syncing || sendingDigest}
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#F9EFE9]/40 bg-[#FFFFFF] px-3.5 py-2.5 text-xs font-black uppercase tracking-wider text-[#240747] hover:bg-[#F0DCC8] disabled:opacity-60"
+              >
+                {syncingInbox ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-[#F6851B]" />
+                ) : (
+                  <Inbox className="h-4 w-4 text-[#F6851B]" />
+                )}
+                Sync Mail
+              </button>
+              <button
+                type="button"
                 onClick={() => setIsAddLeadOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#F9EFE9]/40 bg-[#F9EFE9] px-3.5 py-2.5 text-xs font-black uppercase tracking-wider text-[#240747] hover:bg-[#F0DCC8]"
               >
@@ -946,7 +1064,7 @@ export default function LeadPipelineClient() {
               <button
                 type="button"
                 onClick={() => void handleSync(false)}
-                disabled={syncing || sendingDigest}
+                disabled={syncing || sendingDigest || syncingInbox}
                 className="ai-glossy-btn rounded-xl px-4 py-2.5 text-xs font-bold uppercase tracking-wider disabled:opacity-60"
               >
                 {syncing ? (
@@ -959,7 +1077,7 @@ export default function LeadPipelineClient() {
               <button
                 type="button"
                 onClick={() => void handleSync(true)}
-                disabled={syncing || sendingDigest}
+                disabled={syncing || sendingDigest || syncingInbox}
                 className="inline-flex items-center gap-2 rounded-xl border-2 border-[#1E1926] bg-[#F6851B] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-[#1E1926] shadow-[3px_3px_0_#FAF7F4] transition hover:translate-y-[-1px] disabled:opacity-60"
               >
                 {sendingDigest ? (
@@ -1038,6 +1156,10 @@ export default function LeadPipelineClient() {
             onSelectLead={openDossier}
             onOpenWorkbench={openInWorkbench}
             onOpenAddLead={() => setIsAddLeadOpen(true)}
+            duplicateCount={duplicateCount}
+            onOpenCsvImport={() => setIsCsvImportOpen(true)}
+            onOpenDuplicates={() => setIsDuplicatesOpen(true)}
+            onBulkEmail={(selected) => setBulkEmailLeads(selected)}
             onChangeStage={handleChangeStage}
             onChangeLeadType={handleChangeLeadType}
             onChangePriority={handleChangePriority}
@@ -1683,6 +1805,7 @@ export default function LeadPipelineClient() {
           await patchLead(leadId, payload, "CRM Details Saved");
         }}
         onOpenWorkbench={openInWorkbench}
+        onEnrichWebsite={handleEnrichWebsite}
         onDeleteLead={handleDeleteLead}
       />
 
@@ -1690,6 +1813,71 @@ export default function LeadPipelineClient() {
         open={isAddLeadOpen}
         onOpenChange={setIsAddLeadOpen}
         onCreateLead={handleCreateLead}
+      />
+
+      <CsvImportDialog
+        open={isCsvImportOpen}
+        onOpenChange={setIsCsvImportOpen}
+        existingProspects={prospects}
+        buildAuthHeaders={buildAuthHeaders}
+        onImported={async () => {
+          await fetchPipeline(false);
+        }}
+      />
+
+      <DuplicateLeadsDialog
+        open={isDuplicatesOpen}
+        onOpenChange={setIsDuplicatesOpen}
+        prospects={prospects}
+        buildAuthHeaders={buildAuthHeaders}
+        onMerged={async () => {
+          await fetchPipeline(false);
+        }}
+      />
+
+      <BulkEmailDialog
+        open={Boolean(bulkEmailLeads && bulkEmailLeads.length > 0)}
+        onOpenChange={(next) => {
+          if (!next) setBulkEmailLeads(null);
+        }}
+        leads={bulkEmailLeads || []}
+        buildAuthHeaders={buildAuthHeaders}
+        onCompleted={async () => {
+          await fetchPipeline(false);
+        }}
+      />
+
+      <HiringAgentCopilot
+        open={isLillyOpen}
+        onOpenChange={setIsLillyOpen}
+        defaultScope="leads"
+        crmCount={prospects.length}
+        onApplyCrmUiCommand={(cmd: CrmUiCommand) => {
+          if (cmd.tab) setActiveCrmTab(cmd.tab);
+          if (cmd.search !== undefined) setSearchQuery(cmd.search);
+          if (cmd.leadTypeFilter) {
+            setTableLeadTypeFilter(
+              cmd.leadTypeFilter as "all" | LeadType
+            );
+          }
+          if (cmd.openLeadId) {
+            const match = prospects.find((p) => p.id === cmd.openLeadId);
+            if (match) openDossier(match);
+          }
+          if (cmd.openWorkbenchLeadId) {
+            const match = prospects.find(
+              (p) => p.id === cmd.openWorkbenchLeadId
+            );
+            if (match) openInWorkbench(match);
+          }
+        }}
+        onOpenLead={(leadId) => {
+          const match = prospects.find((p) => p.id === leadId);
+          if (match) openDossier(match);
+        }}
+        onRefresh={async () => {
+          await fetchPipeline(false);
+        }}
       />
     </div>
   );

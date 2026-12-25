@@ -11,6 +11,16 @@ import {
   GroqRateLimitError,
   JobRecordSchema,
 } from "@/lib/hiring/resume-analyzer";
+import {
+  CRM_PROPOSAL_ACTION_TYPES,
+  CrmProposalSchemas,
+  executeCrmProposal,
+  fetchCompactCrmContext,
+  normalizeCrmProposalFields,
+  sanitizeCrmUiCommand,
+  type CrmUiCommand,
+} from "@/lib/leads/agent-module";
+import type { EnrichedProspect } from "@/lib/leads/pipeline";
 import { CALENDLY_URL, getSupabaseAdmin } from "@/lib/leads/pipeline";
 import { extractCandidateLocation } from "@/types/hiring";
 
@@ -53,6 +63,10 @@ export const AgentPlanRequestSchema = z.object({
     .optional()
     .default([]),
   activeJobId: z.string().uuid().optional().or(z.literal("")),
+  workspaceScope: z
+    .enum(["hiring", "leads", "both"])
+    .optional()
+    .default("hiring"),
 });
 
 export type AgentPlanRequest = z.infer<typeof AgentPlanRequestSchema>;
@@ -202,6 +216,7 @@ export const AgentProposalSchema = z.discriminatedUnion("actionType", [
     applicationIds: z.array(z.string().uuid()).min(1).max(100),
     candidatesPreview: z.array(CandidatePreviewSchema).default([]),
   }),
+  ...CrmProposalSchemas,
 ]);
 
 export type AgentProposal = z.infer<typeof AgentProposalSchema>;
@@ -310,8 +325,11 @@ export interface AgentDataTableColumn {
   kind?: "text" | "score" | "status" | "badge" | "date";
 }
 
+export type { CrmUiCommand };
+
 export interface AgentDataTableRow {
   applicationId?: string;
+  leadId?: string;
   cells: Record<string, string | number | null>;
 }
 
@@ -326,6 +344,7 @@ export interface AgentPlanResponse {
   assistantMessage: string;
   summaryBullets: string[];
   uiCommand: UiCommand | null;
+  crmUiCommand?: CrmUiCommand | null;
   comparison: ComparisonRow[];
   interviewQuestions: InterviewQuestionSet | null;
   analytics: HiringAnalyticsSnapshot | null;
@@ -891,21 +910,36 @@ export async function planHiringAgentCommand(
   input: AgentPlanRequest
 ): Promise<AgentPlanResponse> {
   const supabase = getSupabaseAdmin();
+  const scope = input.workspaceScope ?? "hiring";
+  const includeHiring = scope === "hiring" || scope === "both";
+  const includeLeads = scope === "leads" || scope === "both";
 
-  const [jobsRes, appsRes] = await Promise.all([
-    supabase
-      .from("jobs")
-      .select(
-        "id, title, description, requirements, type, location, salary_range, department, technical_problem_statement, is_active, created_at"
-      )
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("applications")
-      .select(
-        "id, job_id, full_name, email, phone, cover_letter, resume_url, resume_text, portfolio_url, status, ai_score, ai_feedback, created_at, jobs(id, title), final_interviews(id, status, ai_confidence_score, ai_role_fit_score, ai_recommendation, ai_feedback, scheduled_at, transcript)"
-      )
-      .order("created_at", { ascending: false })
-      .limit(300),
+  const [jobsRes, appsRes, crmCtx] = await Promise.all([
+    includeHiring
+      ? supabase
+          .from("jobs")
+          .select(
+            "id, title, description, requirements, type, location, salary_range, department, technical_problem_statement, is_active, created_at"
+          )
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+    includeHiring
+      ? supabase
+          .from("applications")
+          .select(
+            "id, job_id, full_name, email, phone, cover_letter, resume_url, resume_text, portfolio_url, status, ai_score, ai_feedback, created_at, jobs(id, title), final_interviews(id, status, ai_confidence_score, ai_role_fit_score, ai_recommendation, ai_feedback, scheduled_at, transcript)"
+          )
+          .order("created_at", { ascending: false })
+          .limit(300)
+      : Promise.resolve({ data: [], error: null }),
+    includeLeads
+      ? fetchCompactCrmContext(
+          supabase,
+          input.prompt,
+          input.history,
+          scope === "both" ? 20 : 35
+        )
+      : Promise.resolve(null),
   ]);
 
   if (jobsRes.error) {
@@ -917,6 +951,8 @@ export async function planHiringAgentCommand(
 
   const jobs = (jobsRes.data || []) as RawJobRow[];
   const apps = (appsRes.data || []) as RawApplicationRow[];
+  const prospectMap: Map<string, EnrichedProspect> =
+    crmCtx?.prospectMap ?? new Map<string, EnrichedProspect>();
 
   const appMap = new Map<string, RawApplicationRow>();
   for (const app of apps) {
@@ -946,15 +982,31 @@ export async function planHiringAgentCommand(
     scoreBuckets,
     topFocusApp,
     topFocusRelevance,
-  } = buildSmartCandidateContext({
-    apps,
-    jobs,
-    prompt: input.prompt,
-    history: input.history,
-    activeJobId: input.activeJobId,
-  });
+  } = includeHiring
+    ? buildSmartCandidateContext({
+        apps,
+        jobs,
+        prompt: input.prompt,
+        history: input.history,
+        activeJobId: input.activeJobId,
+      })
+    : {
+        focusDossiers: [],
+        compactRoster: [],
+        scoreBuckets: {
+          gte80: 0,
+          from70to79: 0,
+          from50to69: 0,
+          from40to49: 0,
+          lt40: 0,
+          noScore: 0,
+        },
+        topFocusApp: null,
+        topFocusRelevance: 0,
+      };
 
-  const deepContextRequested = shouldIncludeDeepInspectContext(input.prompt);
+  const deepContextRequested =
+    includeHiring && shouldIncludeDeepInspectContext(input.prompt);
   const focusedDeepContext =
     deepContextRequested && topFocusApp && topFocusRelevance >= 80
       ? {
@@ -974,29 +1026,69 @@ export async function planHiringAgentCommand(
         }
       : null;
 
-  const systemPrompt = `You are Lilly, RootedAI's Principal Technical Recruiter & Autonomous Hiring Agent inside /admin-hiring.
-You receive natural-language commands from the hiring manager, conversation history, pre-computed pipeline analytics, detailed candidate dossiers (with resume evaluations & Final Interview feedback), and the prioritized candidate roster.
-You MUST respond with valid JSON ONLY (no markdown fences) matching this exact contract:
+  const crmContractDocs = includeLeads
+    ? `  "crmUiCommand": {
+    "tab": "overview" | "board" | "table" | "calendar" | "workbench" | "converted" | "logs" | null,
+    "search": "string or null",
+    "crmStageFilter": "new_lead|contacted|replied|meeting_booked|proposal_sent|converted|lost|spam|'all'|null",
+    "leadTypeFilter": "inbound|outbound|referral|partner_vendor|internal_test|'all'|null",
+    "openLeadId": "prospect UUID or null",
+    "openWorkbenchLeadId": "prospect UUID or null"
+  },`
+    : "";
+
+  const crmProposalsDocs = includeLeads
+    ? `    // CRM Actions:
+    // - "crm_bulk_stage_update": { actionType, title, description, riskLevel: "low"|"medium", targetStage: "new_lead"|"contacted"|"replied"|"meeting_booked"|"proposal_sent"|"converted"|"lost"|"spam", leadIds: [UUIDs] }
+    // - "crm_bulk_email": { actionType, title, description, riskLevel: "medium", leadIds: [UUIDs], subjectTemplate, bodyTemplate, cc?: ["email"], replyTo?: "email" } (supports {{firstName}}, {{name}}, {{company}}, {{requirement}})
+    // - "crm_schedule_event": { actionType, title, description, riskLevel: "low", leadIds: [UUIDs], eventTitle, dateTimeIso: "UTC ISO-8601", eventType: "meeting"|"demo"|"call"|"site_visit"|"follow_up"|"proposal_review"|"other", location?, notes? }
+    // - "crm_enrich_websites": { actionType, title, description, riskLevel: "low", leadIds: [UUIDs] }
+    // - "crm_sync_inbound_mail": { actionType, title, description, riskLevel: "low", daysBack: 14 }
+    // - "crm_delete_leads": { actionType, title, description, riskLevel: "high", leadIds: [UUIDs] }`
+    : "";
+
+  const hiringProposalsDocs = includeHiring
+    ? `    // Hiring Actions:
+    // 1) "bulk_status_update": { actionType, title, description, riskLevel: "low"|"medium", targetStatus, applicationIds: [UUIDs] }
+    // 2) "bulk_email": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, alsoUpdateStatus?: Status|null, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{score}})
+    // 3) "bulk_reject": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, reason, skipAlreadyRejected: true, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{reason}})
+    // 4) "schedule_final_interview": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], scheduledAtIso: "ISO-8601 UTC string", subjectTemplate, bodyTemplate, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{scheduledAt}})
+    // 5) "rerun_ai_round": { actionType, title, description, riskLevel: "low", round: "resume"|"final_interview", scope?: "all"|"applied"|"ai_assessed"|"final_interview"|"rejected"|"specific", applicationIds: [UUIDs or [] when scope is "all"/status] }
+    // 6) "create_job": { actionType, title, description, riskLevel: "low", job: { title, description, requirements: [...], type, location, salaryRange, department, technicalProblemStatement?, enhanceWithAi: true, isActive: true } }
+    // 7) "update_job": { actionType, title, description, riskLevel: "medium", jobId: UUID, updates: { title?, description?, requirements?, type?, location?, salaryRange?, department?, technicalProblemStatement?, enhanceDescription?, isActive? } }
+    // 8) "delete_applications": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs] }`
+    : "";
+
+  const scopeTitle =
+    scope === "both"
+      ? "Hiring Pipeline (/admin-hiring) AND Lead Pipeline CRM (/lead-pipeline)"
+      : scope === "leads"
+      ? "Lead Pipeline CRM (/lead-pipeline)"
+      : "Hiring Pipeline (/admin-hiring)";
+
+  const systemPrompt = `You are Lilly, RootedAI's Unified Executive AI Operator for ${scopeTitle}.
+You MUST respond with valid JSON ONLY (no markdown fences) matching this contract:
 
 {
-  "assistantMessage": "Clear, insightful explanation backed by real candidate evidence, scores, and specific rationale.",
-  "summaryBullets": ["concrete, data-backed bullet points citing names, scores, or numbers"],
+  "assistantMessage": "Clear, insightful explanation backed by real evidence, names, scores/deal values, and rationale.",
+  "summaryBullets": ["concrete data-backed bullet points"],
   "includeAnalytics": false,
   "metrics": [
     { "label": "Short KPI label", "value": "Concise stat (e.g. 14 / 38)", "subtext": "optional context", "tone": "default" | "accent" | "success" | "warning" | "danger" }
   ],
   "tables": [
     {
-      "title": "Table title (e.g. Top AI Assessed Candidates)",
+      "title": "Table title",
       "subtitle": "optional brief note",
       "columns": [
         { "key": "col_key", "label": "Display Header", "align": "left" | "center" | "right", "kind": "text" | "score" | "status" | "badge" | "date" }
       ],
       "rows": [
-        { "applicationId": "exact UUID if row is a candidate else null", "cells": { "col_key": "value or number" } }
+        { "applicationId": "candidate UUID or null", "leadId": "CRM lead UUID or null", "cells": { "col_key": "value or number" } }
       ]
     }
   ],
+${crmContractDocs}
   "uiCommand": {
     "tab": "applications" | "screener" | "jobs" | "usage" | null,
     "search": "string or null",
@@ -1008,10 +1100,10 @@ You MUST respond with valid JSON ONLY (no markdown fences) matching this exact c
   "comparison": [
     {
       "applicationId": "exact UUID from roster/dossiers",
-      "strengths": ["2-3 concrete strengths citing specific projects, skills, or interview proof from evaluation"],
-      "redFlags": ["1-2 concrete technical/experience/location risks or 'No major risk flagged'"],
-      "acceptableTradeoffs": ["specific coachable gaps or tradeoffs recruiter could accept"],
-      "verdict": "Crisp hiring verdict (e.g. Strong Hire / Advance to Final / Hold / Pass + concrete reason)"
+      "strengths": ["2-3 concrete strengths"],
+      "redFlags": ["1-2 concrete risks or 'No major risk flagged'"],
+      "acceptableTradeoffs": ["specific coachable gaps"],
+      "verdict": "Crisp hiring verdict"
     }
   ],
   "interviewQuestions": {
@@ -1019,33 +1111,25 @@ You MUST respond with valid JSON ONLY (no markdown fences) matching this exact c
     "applicationId": "exact UUID or null",
     "roleTitle": "string",
     "questions": [
-      { "question": "Deep role-specific technical/architectural probe referencing candidate background", "whyAsk": "Specific claim or gap in their profile to validate", "whatToLookFor": "Concrete green-flag vs red-flag answer signals" }
+      { "question": "Targeted probe", "whyAsk": "Reason", "whatToLookFor": "Signals" }
     ]
   },
-  "deepInspectIds": ["optional array of up to 3 candidate UUIDs when recruiter asks to inspect/read full resume, portfolio, or interview transcript"],
+  "deepInspectIds": ["optional array of up to 3 candidate UUIDs"],
   "proposals": [
-    // Include ONLY when user asks to create/modify/move/schedule/email/reject/rerun/delete.
-    // Supported actionType values:
-    // 1) "bulk_status_update": { actionType, title, description, riskLevel: "low"|"medium", targetStatus, applicationIds: [UUIDs] }
-    // 2) "bulk_email": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, alsoUpdateStatus?: Status|null, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{score}})
-    // 3) "bulk_reject": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, reason, skipAlreadyRejected: true, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{reason}})
-    // 4) "schedule_final_interview": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], scheduledAtIso: "ISO-8601 UTC string", subjectTemplate, bodyTemplate, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{scheduledAt}})
-    // 5) "rerun_ai_round": { actionType, title, description, riskLevel: "low", round: "resume"|"final_interview", scope?: "all"|"applied"|"ai_assessed"|"final_interview"|"rejected"|"specific", applicationIds: [UUIDs or [] when scope is "all"/status] }
-    // 6) "create_job": { actionType, title, description, riskLevel: "low", job: { title, description, requirements: [...], type, location, salaryRange, department, technicalProblemStatement?, enhanceWithAi: true, isActive: true } }
-    // 7) "update_job": { actionType, title, description, riskLevel: "medium", jobId: UUID, updates: { title?, description?, requirements?, type?, location?, salaryRange?, department?, technicalProblemStatement?, enhanceDescription?, isActive? } }
-    // 8) "delete_applications": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs] }
+${hiringProposalsDocs}
+${crmProposalsDocs}
   ]
 }
 
-CRITICAL INTELLIGENCE & ACCURACY RULES:
-1. ZERO HALLUCINATIONS: ONLY use real UUIDs, names, emails, scores, and counts from LIVE_JOBS, FOCUS_CANDIDATE_DOSSIERS, CANDIDATE_ROSTER, and LIVE_ANALYTICS_SUMMARY. Never invent UUIDs or metrics.
-2. CONTEXT UNDERSTANDING: Use RECENT_CONVERSATION to resolve pronouns and follow-ups ("them", "the first two", "schedule him", "also CC ...", "add raj@company.com in CC"). Keep track of candidates mentioned in earlier turns.
-3. EVIDENCE-BASED ASSESSMENT & DECISION MAKING: Read FOCUS_CANDIDATE_DOSSIERS (evaluation + finalInterview) deeply before comparing or deciding. Weigh hands-on engineering/builder proof, role requirements, AI scores, Final Interview fit, and real gaps (missing production stack, location mismatch, junior-only coursework). Never output vague filler like "Good candidate" or "Review in detail".
-4. PIPELINE RULES: Valid statuses are ONLY: Applied, AI Assessed, Final Interview, Offer Sent, Hired, Rejected. RootedAI uses a streamlined Final-Interview-only workflow — NEVER propose Communication Round or Technical Round. Candidates below score 50 may be auto-marked Rejected without email, whereas 50+ candidates require explicit recruiter review; NEVER propose sending rejection emails (bulk_reject) unless the recruiter explicitly asks to email candidates — use bulk_status_update when only changing status.
-5. CC EMAIL SUPPORT: Whenever the recruiter mentions CC / carbon copy / copying team members or founders on an email, bulk rejection, or interview invite, include all valid CC addresses in "cc": ["..."] on the proposal!
-6. TIMEZONE & BOOKING: Default recruiter local timezone is IST (Asia/Kolkata, UTC+05:30). Convert relative dates/times like "tomorrow 3pm" accurately into UTC ISO-8601 "scheduledAtIso" using CURRENT_TIME_UTC / CURRENT_TIME_IST. When the recruiter asks to include a Calendly link or schedule a call via Calendly, include ${CALENDLY_URL} in the drafted email.
-7. PURE QUESTIONS VS ACTIONS: For pure questions, comparisons, filtering, analytics, or interview questions, set "proposals": []. Populate "uiCommand" when asked to filter/open/view candidates. Set "includeAnalytics": true when asked for pipeline stats/bottlenecks/overview.
-8. DATA-WISE TABLES & METRICS: Whenever listing 2+ candidates, ranking applicants, showing stage/role/location breakdowns, auditing round scores, or responding to list/rank/table/breakdown prompts, ALWAYS populate "tables" with crisp columns + real candidate applicationId values and populate "metrics" with 2-4 summary KPI tiles. NEVER embed ASCII/markdown pipe tables in assistantMessage; keep assistantMessage concise and insight-led.`;
+CRITICAL RULES:
+1. ZERO HALLUCINATIONS: ONLY use real UUIDs, names, emails, scores, deal values, and counts from the live JSON context.
+2. CONTEXT: Resolve follow-up pronouns ("them", "this lead", "CC ...") from RECENT_CONVERSATION.
+3. HIRING RULES (when Hiring active): Statuses are ONLY Applied, AI Assessed, Final Interview, Offer Sent, Hired, Rejected. Below 50 auto-rejected without email; never send rejection emails unless asked.
+4. LEAD CRM RULES (when Leads active): CRM stages are new_lead, contacted, replied, meeting_booked, proposal_sent, converted, lost, spam. Lead types: inbound, outbound, referral, partner_vendor, internal_test. Flag contacted leads with daysSinceTouch >= 4 as needing follow-up. Include ${CALENDLY_URL} in outreach drafts when booking calls.
+5. CC EMAIL SUPPORT: Whenever user mentions CC / carbon copy, populate "cc": ["..."].
+6. TIMEZONE: Default local timezone is IST (Asia/Kolkata, UTC+05:30). Convert relative times into UTC ISO-8601.
+7. PURE QUESTIONS VS ACTIONS: Set "proposals": [] for read-only analysis. Populate "uiCommand" / "crmUiCommand" when asked to filter/open/view records.
+8. DATA-WISE TABLES & METRICS: Whenever listing 2+ candidates or leads, ranking, comparing cohorts, or breaking down stages, ALWAYS populate "tables" (with real applicationId or leadId) and 2-4 "metrics" tiles instead of markdown pipe tables.`;
 
   const nowUtc = new Date();
   const nowIst = nowUtc.toLocaleString("en-IN", {
@@ -1061,23 +1145,46 @@ CRITICAL INTELLIGENCE & ACCURACY RULES:
           .join("\n")}\n\n`
       : "";
 
-  const userPrompt = `CURRENT_TIME_UTC: ${nowUtc.toISOString()}
-CURRENT_TIME_IST: ${nowIst}
-ACTIVE_ROLE_FILTER_HINT: ${input.activeJobId || "none"}
-
-${historyText}LIVE_ANALYTICS_SUMMARY (computed across all ${apps.length} applications):
+  const hiringDataBlock = includeHiring
+    ? `LIVE_ANALYTICS_SUMMARY (${apps.length} applications):
 ${JSON.stringify({ ...analyticsSnapshot, scoreBuckets })}
 
 LIVE_JOBS (${compactJobs.length}):
 ${JSON.stringify(compactJobs)}
 
-FOCUS_CANDIDATE_DOSSIERS (detailed evaluations for ${focusDossiers.length} most relevant candidates):
-${JSON.stringify(focusDossiers)}
+FOCUS_CANDIDATE_DOSSIERS (${focusDossiers.length}):
+${JSON.stringify(
+  scope === "both" ? focusDossiers.slice(0, 4) : focusDossiers
+)}
 
-CANDIDATE_ROSTER (${compactRoster.length} prioritized of ${apps.length} total):
-${JSON.stringify(compactRoster)}
-${focusedDeepContext ? `\nFOCUSED_DEEP_INSPECT:\n${JSON.stringify(focusedDeepContext)}\n` : ""}
-RECRUITER_COMMAND:
+CANDIDATE_ROSTER (${compactRoster.length} of ${apps.length}):
+${JSON.stringify(scope === "both" ? compactRoster.slice(0, 22) : compactRoster)}
+${focusedDeepContext ? `\nFOCUSED_DEEP_INSPECT:\n${JSON.stringify(focusedDeepContext)}\n` : ""}`
+    : "";
+
+  const crmDataBlock =
+    includeLeads && crmCtx
+      ? `LIVE_CRM_SUMMARY (${crmCtx.crmSummary.totalStored} total leads):
+${JSON.stringify(crmCtx.crmSummary)}
+
+FOCUS_CRM_LEADS (${crmCtx.focusLeads.length}):
+${JSON.stringify(
+  scope === "both" ? crmCtx.focusLeads.slice(0, 4) : crmCtx.focusLeads
+)}
+
+CRM_LEAD_ROSTER (${crmCtx.compactLeadRoster.length}):
+${JSON.stringify(crmCtx.compactLeadRoster)}`
+      : "";
+
+  const userPrompt = `CURRENT_TIME_UTC: ${nowUtc.toISOString()}
+CURRENT_TIME_IST: ${nowIst}
+WORKSPACE_SCOPE: ${scope}
+ACTIVE_ROLE_FILTER_HINT: ${input.activeJobId || "none"}
+
+${historyText}${hiringDataBlock}
+${crmDataBlock}
+
+USER_COMMAND:
 ${input.prompt}`;
 
   let raw: Record<string, unknown>;
@@ -1096,12 +1203,20 @@ ${input.prompt}`;
     if (err instanceof GroqRateLimitError) {
       const compactUserPrompt = `CURRENT_TIME_UTC: ${nowUtc.toISOString()}
 CURRENT_TIME_IST: ${nowIst}
-ACTIVE_ROLE_FILTER_HINT: ${input.activeJobId || "none"}
-LIVE_ANALYTICS_SUMMARY: ${JSON.stringify({ ...analyticsSnapshot, scoreBuckets })}
-LIVE_JOBS: ${JSON.stringify(compactJobs.map((j) => ({ id: j.id, title: j.title, type: j.type, location: j.location, is_active: j.is_active })))}
-FOCUS_CANDIDATES: ${JSON.stringify(focusDossiers.slice(0, 4).map((d) => ({ id: d.id, name: d.name, email: d.email, role: d.role, status: d.status, score: d.score, eval: d.evaluation.slice(0, 140) })))}
-ROSTER_TOP: ${JSON.stringify(compactRoster.slice(0, 20))}
-RECRUITER_COMMAND: ${input.prompt}`;
+WORKSPACE_SCOPE: ${scope}
+${
+  includeHiring
+    ? `HIRING_SUMMARY: ${JSON.stringify({ ...analyticsSnapshot, scoreBuckets })}
+ROSTER_TOP: ${JSON.stringify(compactRoster.slice(0, 15))}`
+    : ""
+}
+${
+  includeLeads && crmCtx
+    ? `CRM_SUMMARY: ${JSON.stringify(crmCtx.crmSummary)}
+CRM_ROSTER_TOP: ${JSON.stringify(crmCtx.compactLeadRoster.slice(0, 15))}`
+    : ""
+}
+USER_COMMAND: ${input.prompt}`;
 
       raw = await callGroqJson({
         model: GROQ_AGENT_MODELS[1] || GROQ_AGENT_MODELS[0],
@@ -1241,10 +1356,21 @@ RECRUITER_COMMAND: ${input.prompt}`;
               : typeof rawCells.applicationId === "string" &&
                 appMap.has(rawCells.applicationId)
               ? rawCells.applicationId
-              : matchCandidateByCellValues(cells, apps);
+              : includeHiring
+              ? matchCandidateByCellValues(cells, apps)
+              : undefined;
+
+          const explicitLeadId =
+            typeof rObj.leadId === "string" && prospectMap.has(rObj.leadId)
+              ? rObj.leadId
+              : typeof rawCells.leadId === "string" &&
+                prospectMap.has(rawCells.leadId)
+              ? rawCells.leadId
+              : undefined;
 
           rows.push({
             applicationId: explicitAppId,
+            leadId: explicitLeadId,
             cells,
           });
         }
@@ -1382,6 +1508,14 @@ RECRUITER_COMMAND: ${input.prompt}`;
       if (!rawProp || typeof rawProp !== "object") return;
       const p = { ...(rawProp as Record<string, unknown>) };
       p.id = typeof p.id === "string" && p.id.trim() ? p.id : `prop-${Date.now()}-${idx}`;
+
+      if (CRM_PROPOSAL_ACTION_TYPES.has(String(p.actionType || ""))) {
+        const crmWarning = normalizeCrmProposalFields(p, prospectMap);
+        if (crmWarning) {
+          warnings.push(crmWarning);
+          return;
+        }
+      }
 
       if (p.actionType === "rerun_ai_round") {
         const rawRound = String(p.round || "").trim().toLowerCase();
@@ -1629,13 +1763,18 @@ RECRUITER_COMMAND: ${input.prompt}`;
       ? await hydrateDeepInspectCandidates(supabase, requestedInspectIds, appMap)
       : [];
 
+  const crmUiCommand = includeLeads
+    ? sanitizeCrmUiCommand(raw.crmUiCommand, prospectMap)
+    : null;
+
   return {
     assistantMessage,
     summaryBullets,
     uiCommand,
+    crmUiCommand,
     comparison,
     interviewQuestions,
-    analytics: includeAnalytics ? analyticsSnapshot : null,
+    analytics: includeHiring && includeAnalytics ? analyticsSnapshot : null,
     metrics,
     tables,
     deepInspect,
@@ -1878,6 +2017,23 @@ export async function executeHiringAgentActions(
 
   for (const proposal of input.proposals || []) {
     try {
+      if (CRM_PROPOSAL_ACTION_TYPES.has(proposal.actionType)) {
+        const crmRes = await executeCrmProposal(
+          supabase,
+          proposal as unknown as {
+            id: string;
+            actionType: string;
+            title: string;
+            [key: string]: unknown;
+          }
+        );
+        results.push({
+          ...crmRes,
+          actionType: proposal.actionType,
+        });
+        continue;
+      }
+
       if (proposal.actionType === "bulk_status_update") {
         const { data: currentRows, error: fetchErr } = await supabase
           .from("applications")

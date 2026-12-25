@@ -4,6 +4,8 @@ import React, { useMemo, useState } from "react";
 import {
   ArrowUpDown,
   Download,
+  FileSpreadsheet,
+  GitMerge,
   Mail,
   Plus,
   Search,
@@ -37,6 +39,10 @@ interface CrmTableTabProps {
   onSelectLead: (lead: EnrichedProspect) => void;
   onOpenWorkbench: (lead: EnrichedProspect) => void;
   onOpenAddLead: () => void;
+  duplicateCount?: number;
+  onOpenCsvImport?: () => void;
+  onOpenDuplicates?: () => void;
+  onBulkEmail?: (selectedLeads: EnrichedProspect[]) => void;
   onChangeStage: (leadId: string, nextStage: CrmStage) => Promise<void>;
   onChangeLeadType: (leadId: string, nextType: LeadType) => Promise<void>;
   onChangePriority: (leadId: string, nextPriority: LeadPriority) => Promise<void>;
@@ -72,6 +78,10 @@ export function CrmTableTab({
   onSelectLead,
   onOpenWorkbench,
   onOpenAddLead,
+  duplicateCount = 0,
+  onOpenCsvImport,
+  onOpenDuplicates,
+  onBulkEmail,
   onChangeStage,
   onChangeLeadType,
   onChangePriority,
@@ -341,6 +351,26 @@ export function CrmTableTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenDuplicates && (
+            <button
+              type="button"
+              onClick={onOpenDuplicates}
+              className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#240747] bg-[#FFFFFF] px-3 py-2 text-xs font-bold text-[#240747] hover:bg-[#F9EFE9]"
+            >
+              <GitMerge className="h-3.5 w-3.5 text-[#F6851B]" />
+              Duplicates ({duplicateCount})
+            </button>
+          )}
+          {onOpenCsvImport && (
+            <button
+              type="button"
+              onClick={onOpenCsvImport}
+              className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#240747] bg-[#FFFFFF] px-3 py-2 text-xs font-bold text-[#240747] hover:bg-[#F9EFE9]"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#F6851B]" />
+              Import CSV
+            </button>
+          )}
           <button
             type="button"
             onClick={exportCsv}
@@ -405,6 +435,18 @@ export function CrmTableTab({
             >
               Apply Type
             </button>
+            {onBulkEmail && (
+              <button
+                type="button"
+                onClick={() =>
+                  onBulkEmail(rows.filter((r) => selectedIds.has(r.id)))
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-[#240747] bg-[#F6851B] px-3 py-1 text-xs font-black text-[#1E1926]"
+              >
+                <Mail className="h-3 w-3" />
+                Bulk Email
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void runBulk("mark_spam")}
@@ -584,6 +626,14 @@ export function CrmTableTab({
                       <p className="line-clamp-2 text-xs text-[#1E1926]/85">
                         {lead.analysis.requirementSummary}
                       </p>
+                      {lead.crm.crmStage === "contacted" &&
+                        lead.sent_at &&
+                        Date.now() - new Date(lead.sent_at).getTime() >
+                          4 * 24 * 60 * 60 * 1000 && (
+                          <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                            Follow-up due (&gt;4d)
+                          </span>
+                        )}
                     </TableCell>
                     <TableCell>
                       <select

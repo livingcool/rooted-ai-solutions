@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorizeLeadRequest } from "@/lib/leads/auth";
 import {
+  callGroqJson,
+  GROQ_AGENT_MODELS,
+  GroqRateLimitError,
+} from "@/lib/hiring/resume-analyzer";
+import {
   enrichProspect,
   getSupabaseAdmin,
   packDetectedTools,
@@ -45,17 +50,6 @@ export async function POST(
       );
     }
 
-    const groqKey = process.env.GROQ_API_KEY;
-    if (!groqKey) {
-      return NextResponse.json(
-        {
-          error:
-            "Missing GROQ_API_KEY environment variable on the server. Add GROQ_API_KEY in Vercel or run locally.",
-        },
-        { status: 500 }
-      );
-    }
-
     const supabase = getSupabaseAdmin();
     const { data: existing, error: fetchErr } = await supabase
       .from("prospects")
@@ -69,79 +63,41 @@ export async function POST(
 
     const enriched = enrichProspect(existing as ProspectRow);
 
-    const groqRes = await fetch(
-      "https://api.groq.com/openai/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${groqKey}`,
-          "Content-Type": "application/json",
+    const rewritten = (await callGroqJson({
+      model: GROQ_AGENT_MODELS[0],
+      fallbackModels: GROQ_AGENT_MODELS.slice(1),
+      systemPrompt:
+        "You are an assistant for Ganesh K, Founder of RootedAI Solutions (industrial AI, Rooted Inspect visual inspection, computer vision, custom AI agents, and custom software engineering at https://www.rootedai.co.in, email info@rootedai.co.in). Rewrite the email draft strictly following the user's correction instructions. Keep the enquiry timing/delay calibration accurate, keep the relevant RootedAI URL and the Calendly scheduling CTA (https://calendly.com/rootedaiofficial) included, avoid markdown asterisks like **bold**, and return strict JSON with keys: subject, body.",
+      userPrompt: JSON.stringify({
+        prospect: {
+          name: [enriched.first_name, enriched.last_name]
+            .filter(Boolean)
+            .join(" "),
+          company: enriched.company_name,
+          email: enriched.email,
+          submitted: enriched.analysis.ageLabel || enriched.created_at,
+          rawEnquiry: enriched.pain_point,
+          relevantUrl:
+            enriched.analysis.relevantUrl || "https://www.rootedai.co.in",
         },
-        body: JSON.stringify({
-          model: "openai/gpt-oss-20b",
-          temperature: 0.3,
-          reasoning_effort: "low",
-          include_reasoning: false,
-          max_completion_tokens: 1500,
-          response_format: { type: "json_object" },
-          messages: [
-            {
-              role: "system",
-              content:
-                "You are an assistant for Ganesh K, Founder of RootedAI Solutions (industrial AI, Rooted Inspect visual inspection, computer vision, custom AI agents, and custom software engineering at https://www.rootedai.co.in, email info@rootedai.co.in). Rewrite the email draft strictly following the user's correction instructions. Keep the enquiry timing/delay calibration accurate, keep the relevant RootedAI URL and the Calendly scheduling CTA (https://calendly.com/rootedaiofficial) included, avoid markdown asterisks like **bold**, and return strict JSON with keys: subject, body.",
-            },
-            {
-              role: "user",
-              content: JSON.stringify({
-                prospect: {
-                  name: [enriched.first_name, enriched.last_name]
-                    .filter(Boolean)
-                    .join(" "),
-                  company: enriched.company_name,
-                  email: enriched.email,
-                  submitted: enriched.analysis.ageLabel || enriched.created_at,
-                  rawEnquiry: enriched.pain_point,
-                  relevantUrl:
-                    enriched.analysis.relevantUrl ||
-                    "https://www.rootedai.co.in",
-                },
-                currentDraft: {
-                  subject:
-                    parsed.data.currentSubject ?? enriched.humanized_subject,
-                  body: parsed.data.currentBody ?? enriched.humanized_body,
-                },
-                correctionInstructions: parsed.data.instructions,
-              }),
-            },
-          ],
-        }),
-      }
-    );
+        currentDraft: {
+          subject: parsed.data.currentSubject ?? enriched.humanized_subject,
+          body: parsed.data.currentBody ?? enriched.humanized_body,
+        },
+        correctionInstructions: parsed.data.instructions,
+      }),
+      maxTokens: 1400,
+      functionName: "lead-email-rewrite",
+      reasoningEffort: "low",
+    })) as { subject?: string; body?: string };
 
-    if (!groqRes.ok) {
-      const errTxt = await groqRes.text();
-      throw new Error(`Groq rewrite failed (${groqRes.status}): ${errTxt}`);
-    }
-
-    const groqJson = (await groqRes.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const rawContent = groqJson.choices?.[0]?.message?.content;
-    if (!rawContent) {
-      throw new Error("Empty rewrite response from Groq.");
-    }
-
-    const rewritten = JSON.parse(rawContent) as {
-      subject?: string;
-      body?: string;
-    };
     const nextSubject =
-      rewritten.subject?.trim() ||
+      (typeof rewritten.subject === "string" ? rewritten.subject.trim() : "") ||
       parsed.data.currentSubject ||
       enriched.humanized_subject ||
       "";
     const nextBody =
-      rewritten.body?.trim() ||
+      (typeof rewritten.body === "string" ? rewritten.body.trim() : "") ||
       parsed.data.currentBody ||
       enriched.humanized_body ||
       "";
@@ -178,6 +134,12 @@ export async function POST(
       prospect: enrichProspect(updated as ProspectRow),
     });
   } catch (err) {
+    if (err instanceof GroqRateLimitError) {
+      return NextResponse.json(
+        { error: err.message, retryAfterSeconds: err.retryAfterSeconds },
+        { status: 429, headers: { "Retry-After": String(err.retryAfterSeconds) } }
+      );
+    }
     const message =
       err instanceof Error ? err.message : "Failed to rewrite draft";
     console.error("POST /api/leads/[id]/rewrite error:", message);

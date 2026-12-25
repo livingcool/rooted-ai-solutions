@@ -1,11 +1,11 @@
 import crypto from "node:crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { sendGmail } from "@/lib/email/gmail";
+import { normalizeEmailRecipients, sendGmail } from "@/lib/email/gmail";
 import {
-  recordServerGroqHeaders,
-  reserveServerGroqSlot,
-} from "@/lib/ai/groq-gateway";
+  callGroqJson,
+  GROQ_AGENT_MODELS,
+} from "@/lib/hiring/resume-analyzer";
 import {
   deriveDefaultCrmData,
   type LeadCrmData,
@@ -935,84 +935,194 @@ export async function analyzeAndDraftWithOptionalLLM(
   }
 
   try {
-    const slot = await reserveServerGroqSlot("openai/gpt-oss-20b", 1200);
-    if (!slot.allowed) {
-      return base;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: "openai/gpt-oss-20b",
-        temperature: 0.35,
-        reasoning_effort: "low",
-        include_reasoning: false,
-        max_completion_tokens: 1500,
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "system",
-            content:
-              "You are a concise B2B technical solutions architect at RootedAI Solutions (industrial AI, computer vision / Rooted Inspect, custom AI agents, and custom software engineering, based in Hosur/Tamil Nadu, India, website rootedai.co.in). Analyze the prospect and refine the reply draft. Return strict JSON with keys: requirementSummary (1-2 crisp sentences), recommendedAction (1 crisp sentence), subject (concise email subject), body (professional, specific email reply signed by Ganesh K, RootedAI Solutions, info@rootedai.co.in, no fabricated metrics or claims).",
-          },
-          {
-            role: "user",
-            content: JSON.stringify({
-              name: cleanName(prospect.first_name, prospect.last_name),
-              email: prospect.email,
-              company: prospect.company_name || submissionMeta?.company || "",
-              projectType: submissionMeta?.project_type || "",
-              businessType: submissionMeta?.business_type || "",
-              rawRequirement: prospect.pain_point || submissionMeta?.message || "",
-              baselineDraft: {
-                subject: base.subject,
-                body: base.body,
-              },
-            }),
-          },
-        ],
+    const parsed = await callGroqJson({
+      model: GROQ_AGENT_MODELS[2] || GROQ_AGENT_MODELS[0],
+      fallbackModels: GROQ_AGENT_MODELS,
+      systemPrompt:
+        "You are a concise B2B technical solutions architect at RootedAI Solutions (industrial AI, computer vision / Rooted Inspect, custom AI agents, and custom software engineering, based in Hosur/Tamil Nadu, India, website rootedai.co.in). Analyze the prospect and refine the reply draft. Return strict JSON with keys: requirementSummary (1-2 crisp sentences), recommendedAction (1 crisp sentence), subject (concise email subject), body (professional, specific email reply signed by Ganesh K, RootedAI Solutions, info@rootedai.co.in, no fabricated metrics or claims).",
+      userPrompt: JSON.stringify({
+        name: cleanName(prospect.first_name, prospect.last_name),
+        email: prospect.email,
+        company: prospect.company_name || submissionMeta?.company || "",
+        projectType: submissionMeta?.project_type || "",
+        businessType: submissionMeta?.business_type || "",
+        rawRequirement: prospect.pain_point || submissionMeta?.message || "",
+        baselineDraft: {
+          subject: base.subject,
+          body: base.body,
+        },
       }),
+      maxTokens: 1300,
+      functionName: "lead-pipeline-draft-polish",
+      reasoningEffort: "low",
     });
-    clearTimeout(timer);
 
-    await recordServerGroqHeaders("openai/gpt-oss-20b", res);
-    if (!res.ok) return base;
-    const json = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const content = json.choices?.[0]?.message?.content;
-    if (!content) return base;
-
-    const parsed = JSON.parse(content) as Partial<{
-      requirementSummary: string;
-      recommendedAction: string;
-      subject: string;
-      body: string;
-    }>;
+    const reqSum =
+      typeof parsed.requirementSummary === "string"
+        ? parsed.requirementSummary.trim()
+        : "";
+    const recAct =
+      typeof parsed.recommendedAction === "string"
+        ? parsed.recommendedAction.trim()
+        : "";
+    const subj =
+      typeof parsed.subject === "string" ? parsed.subject.trim() : "";
+    const body = typeof parsed.body === "string" ? parsed.body.trim() : "";
 
     return {
       ...base,
       analysis: {
         ...base.analysis,
-        requirementSummary:
-          parsed.requirementSummary?.trim() || base.analysis.requirementSummary,
-        recommendedAction:
-          parsed.recommendedAction?.trim() || base.analysis.recommendedAction,
+        requirementSummary: reqSum || base.analysis.requirementSummary,
+        recommendedAction: recAct || base.analysis.recommendedAction,
       },
-      subject: parsed.subject?.trim() || base.subject,
-      body: parsed.body?.trim() || base.body,
+      subject: subj || base.subject,
+      body: body || base.body,
     };
   } catch (err) {
-    console.error("Groq draft polish skipped, using baseline:", err);
+    console.error("AI draft polish skipped, using baseline:", err);
     return base;
   }
+}
+
+export async function enrichLeadFromWebsite(
+  supabase: SupabaseClient,
+  leadId: string
+): Promise<EnrichedProspect> {
+  const { data: row, error } = await supabase
+    .from("prospects")
+    .select("*")
+    .eq("id", leadId)
+    .single();
+  if (error || !row) {
+    throw new Error(`Lead not found (${leadId})`);
+  }
+
+  const enriched = enrichProspect(row as ProspectRow);
+  const rawWebsite = (enriched.website || "").trim();
+  const domainFallback =
+    !rawWebsite &&
+    enriched.email &&
+    !enriched.email.endsWith("@lead.rootedai.local")
+      ? `https://${enriched.email.split("@")[1]}`
+      : rawWebsite;
+
+  const targetUrl =
+    domainFallback && !/^https?:\/\//i.test(domainFallback)
+      ? `https://${domainFallback}`
+      : domainFallback;
+
+  if (!targetUrl) {
+    throw new Error("No website or company domain available to enrich.");
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  let pageText = "";
+  try {
+    const res = await fetch(targetUrl, {
+      signal: controller.signal,
+      headers: { "User-Agent": "RootedAI-LeadResearch/1.0" },
+    });
+    if (!res.ok) {
+      throw new Error(`Website returned HTTP ${res.status}`);
+    }
+    const html = await res.text();
+    pageText = html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 3500);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!pageText || pageText.length < 40) {
+    throw new Error("Could not extract meaningful website content.");
+  }
+
+  const ai = await callGroqJson({
+    model: GROQ_AGENT_MODELS[0],
+    fallbackModels: GROQ_AGENT_MODELS.slice(1),
+    systemPrompt: `You are RootedAI's B2B Pre-Sales Researcher. Given a prospect company's homepage text, extract crisp intelligence.
+Return strict JSON:
+{
+  "industry": "Short industry vertical",
+  "websiteSummary": "2-sentence summary of what they manufacture/sell and scale",
+  "painPointFit": "Specific RootedAI fit (e.g., Rooted Inspect vision QC, custom AI agents, automation)",
+  "recommendedAction": "1 crisp next outreach/pitch angle",
+  "tags": ["up to 4 short capability/industry tags"]
+}`,
+    userPrompt: JSON.stringify({
+      company: enriched.company_name,
+      website: targetUrl,
+      existingPainPoint: enriched.pain_point,
+      websiteText: pageText,
+    }),
+    maxTokens: 700,
+    functionName: "lead-website-enrich",
+    reasoningEffort: "low",
+  });
+
+  const nowIso = new Date().toISOString();
+  const websiteSummary =
+    typeof ai.websiteSummary === "string" && ai.websiteSummary.trim()
+      ? ai.websiteSummary.trim()
+      : enriched.analysis.requirementSummary;
+  const recommendedAction =
+    typeof ai.recommendedAction === "string" && ai.recommendedAction.trim()
+      ? ai.recommendedAction.trim()
+      : enriched.analysis.recommendedAction;
+  const painPointFit =
+    typeof ai.painPointFit === "string" ? ai.painPointFit.trim() : "";
+  const extraTags = Array.isArray(ai.tags)
+    ? ai.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 4)
+    : [];
+
+  const nextTools = Array.from(new Set([...enriched.tools, ...extraTags])).slice(
+    0,
+    12
+  );
+  const nextAnalysis: LeadAnalysis = {
+    ...enriched.analysis,
+    requirementSummary: websiteSummary,
+    recommendedAction: painPointFit
+      ? `${recommendedAction} (${painPointFit})`
+      : recommendedAction,
+    analyzedAt: nowIso,
+  };
+  const nextCrm: LeadCrmData = {
+    ...enriched.crm,
+    websiteEnrichedAt: nowIso,
+    websiteSummary,
+    activities: [
+      {
+        id: `enrich-${Date.now()}`,
+        timestamp: nowIso,
+        type: "note" as const,
+        summary: `Enriched from ${targetUrl}: ${websiteSummary}`,
+      },
+      ...enriched.crm.activities,
+    ].slice(0, 50),
+  };
+
+  const { data: updated, error: updErr } = await supabase
+    .from("prospects")
+    .update({
+      website: enriched.website || targetUrl,
+      detected_tools: packDetectedTools(nextTools, nextAnalysis, nextCrm),
+      updated_at: nowIso,
+    })
+    .eq("id", leadId)
+    .select()
+    .single();
+
+  if (updErr || !updated) {
+    throw new Error(updErr?.message || "Failed to save enriched lead.");
+  }
+  return enrichProspect(updated as ProspectRow);
 }
 
 export function enrichProspect(row: ProspectRow): EnrichedProspect {
@@ -1216,6 +1326,8 @@ export async function approveAndSendLeadEmail(
     subject?: string;
     body?: string;
     correctionNotes?: string;
+    cc?: string[];
+    replyTo?: string;
   }
 ): Promise<{
   prospect: EnrichedProspect;
@@ -1270,12 +1382,14 @@ export async function approveAndSendLeadEmail(
         </a>
       </div>`;
 
+    const ccList = normalizeEmailRecipients(overrides?.cc, prospect.email);
     await sendGmail({
       to: prospect.email,
+      cc: ccList.length > 0 ? ccList : undefined,
       subject,
       text: textWithCalendly,
       html: `<div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 15px; line-height: 1.6; color: #1E1926; max-width: 640px;">${htmlBody}${calendlyCtaHtml}</div>`,
-      replyTo: SENDER_EMAIL,
+      replyTo: overrides?.replyTo?.trim() || SENDER_EMAIL,
       fromName: "Ganesh K | RootedAI Solutions",
     });
 
