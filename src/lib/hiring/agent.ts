@@ -129,7 +129,10 @@ export const AgentProposalSchema = z.discriminatedUnion("actionType", [
     description: z.string(),
     riskLevel: z.enum(["low", "medium", "high"]).default("low"),
     round: z.enum(["resume", "final_interview"]),
-    applicationIds: z.array(z.string().uuid()).min(1).max(25),
+    scope: z
+      .enum(["all", "applied", "ai_assessed", "final_interview", "rejected", "specific"])
+      .optional(),
+    applicationIds: z.array(z.string().uuid()).min(1).max(500),
     candidatesPreview: z.array(CandidatePreviewSchema).default([]),
   }),
   z.object({
@@ -1026,7 +1029,7 @@ You MUST respond with valid JSON ONLY (no markdown fences) matching this exact c
     // 2) "bulk_email": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, alsoUpdateStatus?: Status|null, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{score}})
     // 3) "bulk_reject": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, reason, skipAlreadyRejected: true, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{reason}})
     // 4) "schedule_final_interview": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], scheduledAtIso: "ISO-8601 UTC string", subjectTemplate, bodyTemplate, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{scheduledAt}})
-    // 5) "rerun_ai_round": { actionType, title, description, riskLevel: "low", round: "resume"|"final_interview", applicationIds: [UUIDs] } (use when recruiter asks to re-run/rescore/re-evaluate AI resume screening or AI final interview evaluation)
+    // 5) "rerun_ai_round": { actionType, title, description, riskLevel: "low", round: "resume"|"final_interview", scope?: "all"|"applied"|"ai_assessed"|"final_interview"|"rejected"|"specific", applicationIds: [UUIDs or [] when scope is "all"/status] }
     // 6) "create_job": { actionType, title, description, riskLevel: "low", job: { title, description, requirements: [...], type, location, salaryRange, department, technicalProblemStatement?, enhanceWithAi: true, isActive: true } }
     // 7) "update_job": { actionType, title, description, riskLevel: "medium", jobId: UUID, updates: { title?, description?, requirements?, type?, location?, salaryRange?, department?, technicalProblemStatement?, enhanceDescription?, isActive? } }
     // 8) "delete_applications": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs] }
@@ -1352,6 +1355,57 @@ ${input.prompt}`;
       const p = { ...(rawProp as Record<string, unknown>) };
       p.id = typeof p.id === "string" && p.id.trim() ? p.id : `prop-${Date.now()}-${idx}`;
 
+      if (p.actionType === "rerun_ai_round") {
+        const rawRound = String(p.round || "").trim().toLowerCase();
+        p.round =
+          rawRound.includes("final") || rawRound.includes("interview")
+            ? "final_interview"
+            : "resume";
+
+        const rawScope = String(p.scope || "").trim().toLowerCase();
+        const promptLower = input.prompt.toLowerCase();
+        const wantsAllByPrompt =
+          /\b(all candidates|all applications|every candidate|everyone|entire pipeline|whole pipeline|all applicants|rerun all|re-run all)\b/i.test(
+            promptLower
+          );
+        const isValidScope = [
+          "all",
+          "applied",
+          "ai_assessed",
+          "final_interview",
+          "rejected",
+          "specific",
+        ].includes(rawScope);
+
+        let scopedIds: string[] = [];
+        if (rawScope === "all" || (!isValidScope && wantsAllByPrompt)) {
+          scopedIds = apps.map((a) => a.id);
+          p.scope = "all";
+        } else if (rawScope === "applied") {
+          scopedIds = apps.filter((a) => a.status === "Applied").map((a) => a.id);
+          p.scope = "applied";
+        } else if (rawScope === "ai_assessed") {
+          scopedIds = apps.filter((a) => a.status === "AI Assessed").map((a) => a.id);
+          p.scope = "ai_assessed";
+        } else if (rawScope === "final_interview") {
+          scopedIds = apps
+            .filter((a) => a.status === "Final Interview" || (a.final_interviews || []).length > 0)
+            .map((a) => a.id);
+          p.scope = "final_interview";
+        } else if (rawScope === "rejected") {
+          scopedIds = apps.filter((a) => a.status === "Rejected").map((a) => a.id);
+          p.scope = "rejected";
+        } else if (isValidScope) {
+          p.scope = rawScope;
+        } else {
+          delete p.scope;
+        }
+
+        if (scopedIds.length > 0) {
+          p.applicationIds = scopedIds;
+        }
+      }
+
       if ("applicationIds" in p && Array.isArray(p.applicationIds)) {
         const validIds = Array.from(
           new Set(
@@ -1479,6 +1533,56 @@ ${input.prompt}`;
       }
       proposals.push(parsed.data);
     });
+  }
+
+  // Deterministic safety net if user explicitly ordered an AI round rerun and LLM forgot proposals
+  if (proposals.length === 0 && apps.length > 0) {
+    const promptLower = input.prompt.toLowerCase();
+    const asksRerun = /\b(re-?run|re-?score|re-?eval(?:uate)?|re-?analy[sz]e)\b/i.test(
+      promptLower
+    );
+    const asksRoundOrCandidates =
+      /\b(resume|cv|final interview|interview|candidate|application|applicant|all|every)\b/i.test(
+        promptLower
+      );
+    if (asksRerun && asksRoundOrCandidates) {
+      const round: "resume" | "final_interview" =
+        promptLower.includes("final interview") ||
+        (promptLower.includes("interview") && !promptLower.includes("resume"))
+          ? "final_interview"
+          : "resume";
+      const wantsAll =
+        /\b(all|every|everyone|entire|whole)\b/i.test(promptLower);
+      const targetIds = wantsAll
+        ? apps.map((a) => a.id)
+        : topFocusApp && topFocusRelevance >= 60
+        ? [topFocusApp.id]
+        : round === "final_interview"
+        ? apps
+            .filter((a) => (a.final_interviews || []).some((fi) => Boolean(fi.transcript)))
+            .map((a) => a.id)
+        : apps
+            .filter((a) => a.status === "Applied" || a.status === "AI Assessed")
+            .slice(0, 25)
+            .map((a) => a.id);
+
+      if (targetIds.length > 0) {
+        proposals.push({
+          id: `prop-rerun-${Date.now()}`,
+          actionType: "rerun_ai_round",
+          title:
+            round === "final_interview"
+              ? `Re-run Final Interview AI (${targetIds.length})`
+              : `Re-run Resume AI Analysis (${targetIds.length})`,
+          description: `Re-evaluate ${targetIds.length} candidate(s) using the upgraded RootedAI rubric.`,
+          riskLevel: "low",
+          round,
+          scope: wantsAll ? "all" : "specific",
+          applicationIds: targetIds,
+          candidatesPreview: buildCandidatesPreview(targetIds, appMap),
+        });
+      }
+    }
   }
 
   const requestedInspectIds = sanitizeArrayOfStrings(raw.deepInspectIds).filter((id) =>

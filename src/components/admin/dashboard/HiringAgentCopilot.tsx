@@ -76,8 +76,14 @@ interface ExecutionProgressState {
   round?: "resume" | "final_interview";
   total: number;
   completed: number;
+  currentIndex: number;
   currentCandidate: string;
-  liveDetails: Array<{ label: string; ok: boolean }>;
+  liveDetails: Array<{
+    index: number;
+    candidate: string;
+    label: string;
+    ok: boolean;
+  }>;
 }
 
 const LILLY_CHAT_STORAGE_KEY = "rooted_lilly_copilot_history_v1";
@@ -169,129 +175,41 @@ function getScoreBadgeClass(num: number): string {
   return "bg-red-100 text-red-800 ring-1 ring-red-200";
 }
 
-function getPlanningStages(prompt: string): Array<{ label: string; tag: string }> {
+function LillyPlanningBubble({ prompt }: { prompt: string }) {
   const lower = prompt.toLowerCase();
-  if (/re-?run|rescore|re-?evaluate|resume ai|final interview/.test(lower)) {
-    return [
-      { tag: "ROUND", label: "Scanning candidate round history & scores" },
-      { tag: "SELECT", label: "Matching eligible applications" },
-      { tag: "STAGE", label: "Preparing AI re-evaluation plan" },
-    ];
-  }
-  if (/inspect|resume|transcript|portfolio/.test(lower)) {
-    return [
-      { tag: "STORAGE", label: "Locating full resume & signed PDF link" },
-      { tag: "TRANSCRIPT", label: "Loading interview & cover context" },
-      { tag: "BRIEF", label: "Assembling deep candidate dossier" },
-    ];
-  }
-  if (/table|rank|list|compare|stats|breakdown|audit/.test(lower)) {
-    return [
-      { tag: "QUERY", label: "Aggregating live pipeline metrics" },
-      { tag: "RANK", label: "Cross-checking candidate scores & signals" },
-      { tag: "FORMAT", label: "Building sortable data table & KPIs" },
-    ];
-  }
-  return [
-    { tag: "CONTEXT", label: "Reading live roles & candidate roster" },
-    { tag: "REASON", label: "Evaluating candidate evidence & fit" },
-    { tag: "DELIVER", label: "Structuring data-backed response" },
-  ];
-}
-
-function LillyPlanningScanner({ prompt }: { prompt: string }) {
-  const stages = getPlanningStages(prompt);
-  const [stepIdx, setStepIdx] = useState(0);
-
-  useEffect(() => {
-    setStepIdx(0);
-    const id = window.setInterval(() => {
-      setStepIdx((prev) => (prev + 1) % stages.length);
-    }, 1700);
-    return () => window.clearInterval(id);
-  }, [prompt, stages.length]);
-
-  const current = stages[stepIdx] || stages[0];
+  const statusText = /re-?run|rescore|re-?eval|re-?analy/.test(lower)
+    ? "Preparing candidates for AI re-evaluation..."
+    : /table|rank|compare|stats/.test(lower)
+    ? "Organizing pipeline data & table..."
+    : /inspect|resume|portfolio/.test(lower)
+    ? "Fetching candidate dossier..."
+    : "Lilly is working on your request...";
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#240747] via-[#340E63] to-[#240747] p-3.5 text-white shadow-md ring-1 ring-[#F6851B]/35 space-y-2.5"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="flex items-center gap-3 rounded-2xl bg-white/95 px-3.5 py-3 shadow-sm ring-1 ring-[#240747]/12"
     >
-      {/* Sweeping radar highlight */}
-      <motion.div
-        aria-hidden
-        animate={{ x: ["-100%", "220%"] }}
-        transition={{ repeat: Infinity, duration: 2.1, ease: "easeInOut" }}
-        className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/10 to-transparent skew-x-[-20deg]"
-      />
-
-      <div className="relative flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center">
-            <motion.span
-              animate={{ scale: [1, 1.45], opacity: [0.6, 0] }}
-              transition={{ repeat: Infinity, duration: 1.6, ease: "easeOut" }}
-              className="absolute inset-0 rounded-full border border-[#F6851B]"
-            />
-            <LillyLogo size={32} animated variant="bare" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-extrabold tracking-wide text-white">
-                Lilly Neural Engine
-              </span>
-              <span className="rounded-full bg-[#F6851B]/25 px-1.5 py-0.5 text-[9px] font-bold text-[#FFB347] ring-1 ring-[#F6851B]/45">
-                {current.tag}
-              </span>
-            </div>
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={stepIdx}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.2 }}
-                className="truncate text-[11px] text-[#F9EFE9]/85"
-              >
-                {current.label}...
-              </motion.div>
-            </AnimatePresence>
-          </div>
-        </div>
-
-        {/* Animated signal equalizer */}
-        <div className="flex items-end gap-0.5 h-4 shrink-0">
-          {[0, 1, 2, 3].map((bar) => (
-            <motion.span
-              key={bar}
-              animate={{ height: ["35%", "100%", "40%"] }}
-              transition={{
-                repeat: Infinity,
-                duration: 0.75,
-                delay: bar * 0.14,
-                ease: "easeInOut",
-              }}
-              className="w-1 rounded-full bg-gradient-to-t from-[#F6851B] to-[#FFE1B2]"
-            />
-          ))}
-        </div>
+      <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+        <motion.span
+          animate={{ scale: [0.95, 1.35, 0.95], opacity: [0.55, 0.15, 0.55] }}
+          transition={{ repeat: Infinity, duration: 1.8, ease: "easeInOut" }}
+          className="absolute inset-0 rounded-full bg-[#F6851B]/25"
+        />
+        <LillyLogo size={26} animated variant="bare" />
       </div>
-
-      <div className="grid grid-cols-3 gap-1">
-        {stages.map((st, idx) => (
-          <div
-            key={st.tag}
-            className={`rounded-full px-2 py-0.5 text-center text-[9px] font-bold transition-colors ${
-              idx <= stepIdx
-                ? "bg-[#F6851B]/25 text-[#FFB347] ring-1 ring-[#F6851B]/45"
-                : "bg-white/5 text-white/45"
-            }`}
-          >
-            {idx + 1}. {st.tag}
-          </div>
-        ))}
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="truncate text-xs font-semibold text-[#240747]">
+          {statusText}
+        </div>
+        <div className="relative h-1 overflow-hidden rounded-full bg-[#240747]/10">
+          <motion.div
+            animate={{ x: ["-60%", "140%"] }}
+            transition={{ repeat: Infinity, duration: 1.35, ease: "easeInOut" }}
+            className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#240747] via-[#F6851B] to-[#FF9F43]"
+          />
+        </div>
       </div>
     </motion.div>
   );
@@ -668,6 +586,7 @@ export function HiringAgentCopilot({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const historyHydratedRef = useRef(false);
+  const cancelExecutionRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -840,6 +759,15 @@ export function HiringAgentCopilot({
         plan: data,
       };
       setMessages((prev) => [...prev, assistantMsg]);
+
+      const shouldAutoRunSafeRerun =
+        data.proposals.length > 0 &&
+        data.proposals.every((p) => p.actionType === "rerun_ai_round");
+      if (shouldAutoRunSafeRerun) {
+        setPlanning(false);
+        void handleExecuteProposals(assistantMsg.id, data.proposals);
+        return;
+      }
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to reach Lilly.";
@@ -1020,6 +948,7 @@ export function HiringAgentCopilot({
       return;
     }
 
+    cancelExecutionRef.current = false;
     setExecutingMsgId(msgId);
     try {
       const authHeaders = await getAuthHeaders();
@@ -1038,10 +967,20 @@ export function HiringAgentCopilot({
         if (shouldStreamPerCandidate(prop) && "applicationIds" in prop) {
           const total = prop.applicationIds.length;
           const stepDetails: string[] = [];
-          const liveDetails: Array<{ label: string; ok: boolean }> = [];
+          const liveDetails: Array<{
+            index: number;
+            candidate: string;
+            label: string;
+            ok: boolean;
+          }> = [];
           let failedCount = 0;
+          let stoppedEarly = false;
 
           for (let i = 0; i < prop.applicationIds.length; i++) {
+            if (cancelExecutionRef.current) {
+              stoppedEarly = true;
+              break;
+            }
             const candId = prop.applicationIds[i];
             const candMeta = prop.candidatesPreview.find((c) => c.id === candId);
             const candName = candMeta?.fullName || `Candidate ${i + 1}`;
@@ -1053,6 +992,7 @@ export function HiringAgentCopilot({
               round: prop.actionType === "rerun_ai_round" ? prop.round : undefined,
               total,
               completed: i,
+              currentIndex: i + 1,
               currentCandidate: candName,
               liveDetails: [...liveDetails],
             });
@@ -1072,49 +1012,63 @@ export function HiringAgentCopilot({
                 for (const d of r.details) {
                   stepDetails.push(d);
                   const isOk = !d.includes("FAILED") && r.status !== "failed";
-                  liveDetails.push({ label: d, ok: isOk });
+                  liveDetails.unshift({
+                    index: i + 1,
+                    candidate: candName,
+                    label: d,
+                    ok: isOk,
+                  });
                 }
               } else {
                 stepDetails.push(r.summary);
-                liveDetails.push({
+                liveDetails.unshift({
+                  index: i + 1,
+                  candidate: candName,
                   label: r.summary,
                   ok: r.status !== "failed",
                 });
               }
             }
+
+            setExecutionProgress({
+              msgId,
+              title: prop.title,
+              actionType: prop.actionType,
+              round: prop.actionType === "rerun_ai_round" ? prop.round : undefined,
+              total,
+              completed: i + 1,
+              currentIndex: Math.min(total, i + 2),
+              currentCandidate:
+                i + 1 < total
+                  ? prop.candidatesPreview[i + 1]?.fullName || "Next candidate"
+                  : "Completed",
+              liveDetails: [...liveDetails],
+            });
           }
 
-          setExecutionProgress({
-            msgId,
-            title: prop.title,
-            actionType: prop.actionType,
-            round: prop.actionType === "rerun_ai_round" ? prop.round : undefined,
-            total,
-            completed: total,
-            currentCandidate: "Finalizing results",
-            liveDetails: [...liveDetails],
-          });
-
-          const succeeded = total - failedCount;
+          const processedCount = liveDetails.length;
+          const succeeded = Math.max(0, processedCount - failedCount);
           const summaryVerb =
             prop.actionType === "rerun_ai_round"
-              ? `Re-evaluated ${
+              ? `Re-analyzed ${
                   prop.round === "final_interview"
                     ? "Final Interview"
                     : "Resume"
-                } AI round`
+                } AI`
               : "Processed";
           aggregatedResults.push({
             proposalId: prop.id,
             actionType: prop.actionType,
             title: prop.title,
             status:
-              failedCount === 0
-                ? "success"
-                : succeeded > 0
-                ? "partial"
-                : "failed",
-            summary: `${summaryVerb} for ${succeeded}/${total} candidate(s).`,
+              stoppedEarly || failedCount > 0
+                ? succeeded > 0
+                  ? "partial"
+                  : "failed"
+                : "success",
+            summary: `${summaryVerb}: ${succeeded}/${total} candidate(s)${
+              stoppedEarly ? " (stopped early)" : ""
+            }.`,
             details: stepDetails,
           });
         } else {
@@ -1124,6 +1078,7 @@ export function HiringAgentCopilot({
             actionType: prop.actionType,
             total: 1,
             completed: 0,
+            currentIndex: 1,
             currentCandidate: prop.title,
             liveDetails: [],
           });
@@ -1228,17 +1183,42 @@ export function HiringAgentCopilot({
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
-          initial={{ opacity: 0, y: 24, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 20, scale: 0.96 }}
-          transition={{ type: "spring", stiffness: 360, damping: 28 }}
-          className={`fixed bottom-4 right-4 z-50 flex flex-col overflow-hidden rounded-3xl border border-[#240747]/15 bg-[#FAF7F4]/95 backdrop-blur-xl shadow-[0_24px_64px_-12px_rgba(36,7,71,0.38)] ${
-            expanded
-              ? "h-[88vh] w-[calc(100vw-2rem)] sm:w-[700px]"
-              : "h-[min(620px,82vh)] w-[calc(100vw-2rem)] sm:w-[450px]"
-          }`}
-        >
+        <>
+          <motion.div
+            key="lilly-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => {
+              if (!planning && !executingMsgId) {
+                onOpenChange(false);
+              }
+            }}
+            style={{
+              backdropFilter:
+                planning || executingMsgId ? "blur(12px)" : "blur(6px)",
+              WebkitBackdropFilter:
+                planning || executingMsgId ? "blur(12px)" : "blur(6px)",
+            }}
+            className={`fixed inset-0 z-40 transition-colors duration-300 ${
+              planning || executingMsgId
+                ? "bg-[#18062E]/50"
+                : "bg-[#18062E]/30"
+            }`}
+          />
+          <motion.div
+            key="lilly-drawer"
+            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.96 }}
+            transition={{ type: "spring", stiffness: 360, damping: 28 }}
+            className={`fixed bottom-4 right-4 z-50 flex flex-col overflow-hidden rounded-3xl border border-[#240747]/15 bg-[#FAF7F4]/95 backdrop-blur-xl shadow-[0_24px_64px_-12px_rgba(36,7,71,0.38)] ${
+              expanded
+                ? "h-[88vh] w-[calc(100vw-2rem)] sm:w-[700px]"
+                : "h-[min(620px,82vh)] w-[calc(100vw-2rem)] sm:w-[450px]"
+            }`}
+          >
           {/* Sleek Gradient Header */}
           <div className="relative flex items-center justify-between gap-2 bg-gradient-to-r from-[#240747] via-[#340E63] to-[#240747] px-4 py-3.5">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1803,10 +1783,140 @@ export function HiringAgentCopilot({
                     </div>
                   )}
 
-                  {/* Sleek Action Preview Card */}
+                  {/* Sleek Action Preview Card or Live Batch Re-Analysis Progress */}
                   {plan?.proposals &&
                     plan.proposals.length > 0 &&
-                    !hasExecuted && (
+                    !hasExecuted &&
+                    (executionProgress && executionProgress.msgId === msg.id ? (
+                      (() => {
+                        const pct = Math.max(
+                          4,
+                          Math.round(
+                            (executionProgress.completed /
+                              Math.max(1, executionProgress.total)) *
+                              100
+                          )
+                        );
+                        const roundNoun =
+                          executionProgress.actionType === "rerun_ai_round"
+                            ? executionProgress.round === "final_interview"
+                              ? "final interview"
+                              : "resume"
+                            : "record";
+
+                        return (
+                          <motion.div
+                            initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#240747] via-[#340E63] to-[#240747] p-3.5 text-white shadow-lg ring-1 ring-[#F6851B]/45 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+                                  <motion.div
+                                    animate={{ rotate: 360 }}
+                                    transition={{
+                                      repeat: Infinity,
+                                      duration: 2.4,
+                                      ease: "linear",
+                                    }}
+                                    className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#F6851B]/70 border-t-white bg-white/10"
+                                  >
+                                    <LillyLogo
+                                      size={18}
+                                      animated={false}
+                                      variant="bare"
+                                    />
+                                  </motion.div>
+                                </div>
+
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
+                                    <span className="tabular-nums text-[#FFB347]">
+                                      {executionProgress.currentIndex}/
+                                      {executionProgress.total}
+                                    </span>
+                                    <span>
+                                      {executionProgress.actionType ===
+                                      "rerun_ai_round"
+                                        ? `Re-analyzing ${roundNoun}`
+                                        : executionProgress.title}
+                                    </span>
+                                  </div>
+                                  <AnimatePresence mode="wait">
+                                    <motion.div
+                                      key={`${executionProgress.currentIndex}-${executionProgress.currentCandidate}`}
+                                      initial={{ opacity: 0, y: 4 }}
+                                      animate={{ opacity: 1, y: 0 }}
+                                      exit={{ opacity: 0, y: -4 }}
+                                      transition={{ duration: 0.18 }}
+                                      className="truncate text-[11px] font-semibold text-[#F9EFE9]"
+                                    >
+                                      {executionProgress.currentCandidate}
+                                    </motion.div>
+                                  </AnimatePresence>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
+                                  {pct}%
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    cancelExecutionRef.current = true;
+                                  }}
+                                  className="rounded-full bg-red-500/20 px-2.5 py-0.5 text-[10px] font-bold text-red-200 ring-1 ring-red-400/40 hover:bg-red-500/35"
+                                >
+                                  Stop
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="relative h-2 overflow-hidden rounded-full bg-white/15">
+                              <motion.div
+                                className="h-full rounded-full bg-gradient-to-r from-[#F6851B] via-[#FFB347] to-emerald-400"
+                                initial={{ width: "4%" }}
+                                animate={{ width: `${pct}%` }}
+                                transition={{ duration: 0.28 }}
+                              />
+                            </div>
+
+                            {executionProgress.liveDetails.length > 0 && (
+                              <div className="max-h-32 overflow-y-auto space-y-1 border-t border-white/10 pt-2">
+                                {executionProgress.liveDetails.map((item) => (
+                                  <motion.div
+                                    key={`${item.index}-${item.candidate}`}
+                                    initial={{ opacity: 0, x: -6 }}
+                                    animate={{ opacity: 1, x: 0 }}
+                                    transition={{ duration: 0.18 }}
+                                    className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-[10px] ${
+                                      item.ok
+                                        ? "bg-white/8 text-emerald-100"
+                                        : "bg-red-500/15 text-red-200"
+                                    }`}
+                                  >
+                                    <span className="truncate font-semibold">
+                                      <span className="text-[#FFB347] tabular-nums">
+                                        {item.index}/{executionProgress.total}
+                                      </span>{" "}
+                                      · Re-analyzed {roundNoun} ·{" "}
+                                      {item.candidate}
+                                    </span>
+                                    <span className="shrink-0 opacity-90">
+                                      {item.ok
+                                        ? item.label.split(":").slice(1).join(":").trim()
+                                        : "Failed"}
+                                    </span>
+                                  </motion.div>
+                                ))}
+                              </div>
+                            )}
+                          </motion.div>
+                        );
+                      })()
+                    ) : (
                       <div className="rounded-2xl bg-white p-3.5 shadow-md ring-1 ring-[#F6851B]/40 space-y-2.5">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold uppercase tracking-wider text-[#F6851B]">
@@ -2116,164 +2226,6 @@ export function HiringAgentCopilot({
                           })}
                         </div>
 
-                        {executionProgress &&
-                          executionProgress.msgId === msg.id &&
-                          (() => {
-                            const pct = Math.max(
-                              6,
-                              Math.round(
-                                (executionProgress.completed /
-                                  Math.max(1, executionProgress.total)) *
-                                  100
-                              )
-                            );
-                            const isResumeRound =
-                              executionProgress.actionType === "rerun_ai_round" &&
-                              executionProgress.round !== "final_interview";
-                            const isInterviewRound =
-                              executionProgress.actionType === "rerun_ai_round" &&
-                              executionProgress.round === "final_interview";
-                            const stageLabels = isResumeRound
-                              ? ["Extract", "5D Rubric", "Sync"]
-                              : isInterviewRound
-                              ? ["Transcript", "4-Pillar Eval", "Save"]
-                              : ["Prepare", "Execute", "Verify"];
-
-                            return (
-                              <motion.div
-                                initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                                animate={{ opacity: 1, y: 0, scale: 1 }}
-                                className="relative overflow-hidden rounded-xl bg-gradient-to-br from-[#240747] via-[#340E63] to-[#240747] p-3 text-white shadow-inner ring-1 ring-[#F6851B]/40 space-y-2.5"
-                              >
-                                {/* Sweeping scanner light */}
-                                <motion.div
-                                  aria-hidden
-                                  animate={{ x: ["-100%", "220%"] }}
-                                  transition={{
-                                    repeat: Infinity,
-                                    duration: 1.9,
-                                    ease: "easeInOut",
-                                  }}
-                                  className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-[#F6851B]/15 to-transparent skew-x-[-18deg]"
-                                />
-
-                                <div className="relative flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
-                                      <motion.span
-                                        animate={{
-                                          scale: [1, 1.5],
-                                          opacity: [0.7, 0],
-                                        }}
-                                        transition={{
-                                          repeat: Infinity,
-                                          duration: 1.3,
-                                          ease: "easeOut",
-                                        }}
-                                        className="absolute inset-0 rounded-full border border-[#F6851B]"
-                                      />
-                                      <motion.div
-                                        animate={{ rotate: 360 }}
-                                        transition={{
-                                          repeat: Infinity,
-                                          duration: 2.2,
-                                          ease: "linear",
-                                        }}
-                                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 ring-1 ring-[#F6851B]/75"
-                                      >
-                                        <LillyLogo
-                                          size={18}
-                                          animated={false}
-                                          variant="bare"
-                                        />
-                                      </motion.div>
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="truncate text-[11px] font-extrabold text-white">
-                                          {isInterviewRound
-                                            ? "Final Interview AI Round"
-                                            : isResumeRound
-                                            ? "Resume Screening AI Round"
-                                            : executionProgress.title}
-                                        </span>
-                                      </div>
-                                      <div className="truncate text-[10px] font-semibold text-[#FFB347]">
-                                        Active: {executionProgress.currentCandidate}
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    {isInterviewRound && (
-                                      <div className="flex items-end gap-0.5 h-3.5">
-                                        {[0, 1, 2, 3].map((b) => (
-                                          <motion.span
-                                            key={b}
-                                            animate={{
-                                              height: ["30%", "100%", "35%"],
-                                            }}
-                                            transition={{
-                                              repeat: Infinity,
-                                              duration: 0.65,
-                                              delay: b * 0.12,
-                                            }}
-                                            className="w-0.5 rounded-full bg-emerald-300"
-                                          />
-                                        ))}
-                                      </div>
-                                    )}
-                                    <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
-                                      {executionProgress.completed}/
-                                      {executionProgress.total} · {pct}%
-                                    </span>
-                                  </div>
-                                </div>
-
-                                <div className="grid grid-cols-3 gap-1">
-                                  {stageLabels.map((lbl, idx) => (
-                                    <div
-                                      key={lbl}
-                                      className="rounded-full bg-white/10 px-2 py-0.5 text-center text-[9px] font-bold text-[#FFE1B2]"
-                                    >
-                                      {idx + 1}. {lbl}
-                                    </div>
-                                  ))}
-                                </div>
-
-                                <div className="relative h-2 overflow-hidden rounded-full bg-white/15">
-                                  <motion.div
-                                    className="h-full rounded-full bg-gradient-to-r from-[#F6851B] via-[#FFB347] to-emerald-400"
-                                    initial={{ width: "6%" }}
-                                    animate={{ width: `${pct}%` }}
-                                    transition={{ duration: 0.3 }}
-                                  />
-                                </div>
-
-                                {executionProgress.liveDetails.length > 0 && (
-                                  <div className="max-h-24 overflow-y-auto space-y-1 pt-0.5">
-                                    {executionProgress.liveDetails.map(
-                                      (item, idx) => (
-                                        <motion.div
-                                          key={idx}
-                                          initial={{ opacity: 0, x: -6 }}
-                                          animate={{ opacity: 1, x: 0 }}
-                                          className={`truncate text-[10px] ${
-                                            item.ok
-                                              ? "text-emerald-200"
-                                              : "text-red-200"
-                                          }`}
-                                        >
-                                          {item.ok ? "✓" : "✕"} {item.label}
-                                        </motion.div>
-                                      )
-                                    )}
-                                  </div>
-                                )}
-                              </motion.div>
-                            );
-                          })()}
-
                         <div className="flex justify-end">
                           <motion.button
                             type="button"
@@ -2297,7 +2249,7 @@ export function HiringAgentCopilot({
                           </motion.button>
                         </div>
                       </div>
-                    )}
+                    ))}
 
                   {/* Execution Result */}
                   {hasExecuted &&
@@ -2419,7 +2371,7 @@ export function HiringAgentCopilot({
             })}
 
             {planning && (
-              <LillyPlanningScanner prompt={activePlanningPrompt} />
+              <LillyPlanningBubble prompt={activePlanningPrompt} />
             )}
 
             <div ref={bottomRef} />
@@ -2464,6 +2416,7 @@ export function HiringAgentCopilot({
             </div>
           </form>
         </motion.div>
+        </>
       )}
     </AnimatePresence>
   );
