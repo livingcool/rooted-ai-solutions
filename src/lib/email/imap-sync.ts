@@ -2,6 +2,10 @@ import net from "node:net";
 import tls from "node:tls";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  callGroqJson,
+  GROQ_AGENT_MODELS,
+} from "@/lib/hiring/resume-analyzer";
+import {
   analyzeAndDraftWithOptionalLLM,
   enrichProspect,
   packDetectedTools,
@@ -23,6 +27,8 @@ export interface FetchedInboundEmail {
   uid: number;
   messageId: string;
   inReplyTo: string;
+  hasUnsubscribeHeader: boolean;
+  isBulkPrecedence: boolean;
   fromName: string;
   fromEmail: string;
   to: string;
@@ -38,6 +44,7 @@ export interface MailboxSyncReport {
   fetchedCount: number;
   matchedCount: number;
   createdCount: number;
+  filteredCount: number;
   error?: string;
 }
 
@@ -46,6 +53,7 @@ export interface InboundSyncSummary {
   checkedMessages: number;
   matchedRepliesCount: number;
   createdInboundLeadsCount: number;
+  filteredOutCount: number;
   skippedCount: number;
   details: string[];
 }
@@ -461,7 +469,7 @@ async function fetchRecentMessagesFromMailbox(
     // Fetch in small batches so literals stay cleanly ordered
     for (const uid of recentUids) {
       const fetchRes = await client.sendCommand(
-        `UID FETCH ${uid} (BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID IN-REPLY-TO)] BODY.PEEK[TEXT]<0.2400>)`
+        `UID FETCH ${uid} (BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID IN-REPLY-TO LIST-UNSUBSCRIBE PRECEDENCE AUTO-SUBMITTED)] BODY.PEEK[TEXT]<0.2400>)`
       );
       if (!fetchRes.statusLine.includes(" OK")) continue;
 
@@ -478,11 +486,21 @@ async function fetchRecentMessagesFromMailbox(
         ? new Date().toISOString()
         : parsedDate.toISOString();
 
+      const precedenceVal = (headers["precedence"] || "").toLowerCase();
+      const autoSubVal = (headers["auto-submitted"] || "").toLowerCase();
+      const isBulkPrecedence =
+        precedenceVal.includes("bulk") ||
+        precedenceVal.includes("list") ||
+        precedenceVal.includes("junk") ||
+        (Boolean(autoSubVal) && autoSubVal !== "no");
+
       messages.push({
         mailbox: box.email,
         uid,
         messageId: (headers["message-id"] || "").trim(),
         inReplyTo: (headers["in-reply-to"] || "").trim(),
+        hasUnsubscribeHeader: Boolean(headers["list-unsubscribe"]),
+        isBulkPrecedence,
         fromName: name,
         fromEmail: email,
         to: (headers["to"] || box.email).trim(),
@@ -498,13 +516,49 @@ async function fetchRecentMessagesFromMailbox(
   }
 }
 
+const NOISE_SENDER_DOMAINS = [
+  "calendly.com",
+  "vercel.com",
+  "supabase.",
+  "github.com",
+  "google.com",
+  "accounts.google",
+  "godaddy.com",
+  "secureserver.",
+  "linkedin.com",
+  "indeed.com",
+  "naukri.com",
+  "internshala.com",
+  "unstop.com",
+  "glassdoor.com",
+  "wellfound.com",
+  "stripe.com",
+  "razorpay.com",
+  "amazonaws.com",
+  "zoho.com",
+  "hubspot.com",
+  "mailchimp.com",
+  "sendgrid.",
+  "intercom.",
+  "notion.so",
+  "figma.com",
+  "slack.com",
+  "zoom.us",
+  "microsoft.com",
+  "apple.com",
+  "canva.com",
+  "cloudflare.com",
+  "namecheap.com",
+  "hostinger.com",
+];
+
 function isAutomatedOrInternalSender(
-  fromEmail: string,
-  subject: string,
+  msg: FetchedInboundEmail,
   ownMailboxEmails: Set<string>
 ): boolean {
-  const lower = fromEmail.toLowerCase();
+  const lower = msg.fromEmail.toLowerCase();
   if (ownMailboxEmails.has(lower)) return true;
+  if (msg.hasUnsubscribeHeader || msg.isBulkPrecedence) return true;
   if (
     lower.endsWith("@rootedai.co.in") ||
     lower === "ganeshkhovalan2203@gmail.com" ||
@@ -515,21 +569,268 @@ function isAutomatedOrInternalSender(
   }
   const [localPart = "", domain = ""] = lower.split("@");
   if (AUTOMATED_LOCAL_PARTS.some((p) => localPart.includes(p))) return true;
+  if (NOISE_SENDER_DOMAINS.some((d) => domain.includes(d))) return true;
   if (
-    domain.includes("calendly.com") ||
-    domain.includes("vercel.com") ||
-    domain.includes("supabase.") ||
-    domain.includes("github.com") ||
-    domain.includes("google.com") ||
-    domain.includes("accounts.google") ||
-    domain.includes("godaddy.com")
+    /^(delivery status|undeliverable|mail delivery|auto-?reply|security alert|verification code)/i.test(
+      msg.subject
+    )
   ) {
     return true;
   }
-  if (/^(delivery status|undeliverable|mail delivery|auto-?reply)/i.test(subject)) {
-    return true;
-  }
   return false;
+}
+
+export type InboundFilterCategory =
+  | "legitimate_client_inquiry"
+  | "job_application"
+  | "marketing_solicitation"
+  | "scam_phishing"
+  | "transactional_receipt"
+  | "spam_irrelevant";
+
+export function classifyInboundHeuristic(msg: {
+  fromEmail: string;
+  subject: string;
+  snippet: string;
+}): { rejectReason: InboundFilterCategory | null; detail: string } {
+  const text = `${msg.subject}\n${msg.snippet}`.toLowerCase();
+
+  // 1. Job applicants / resumes / internships / career enquiries
+  const jobMarkers = [
+    "applying for the",
+    "application for the position",
+    "application for",
+    "job application",
+    "internship opportunity",
+    "internship application",
+    "seeking a position",
+    "seeking employment",
+    "looking for job",
+    "looking for a role",
+    "attached is my resume",
+    "attached my resume",
+    "please find my resume",
+    "curriculum vitae",
+    "my cv",
+    "my resume",
+    "cover letter",
+    "recent graduate",
+    "fresher looking",
+    "open to work",
+    "hire me",
+    "candidate profile",
+    "interview availability",
+  ];
+  const explicitlyHiringRootedAi =
+    /\b(hire your|hiring your|engage rootedai|partner with rootedai|quote|proposal|build for us)\b/i.test(
+      text
+    );
+  if (!explicitlyHiringRootedAi && jobMarkers.some((m) => text.includes(m))) {
+    return {
+      rejectReason: "job_application",
+      detail: "Matched job/internship application keywords",
+    };
+  }
+
+  // 2. Scams / Phishing / Urgent Account / Crypto / Domain Renewal Scams
+  const scamMarkers = [
+    "verify your account",
+    "account suspended",
+    "account will be closed",
+    "unauthorized login",
+    "reset your password",
+    "claim your prize",
+    "you have won",
+    "lottery",
+    "inheritance",
+    "beneficiary",
+    "urgent wire",
+    "crypto investment",
+    "bitcoin",
+    "usdt",
+    "domain expiration",
+    "domain renewal notice",
+    "ssl certificate expiring",
+    "seo penalty",
+    "search engine registration",
+    "kindly confirm your banking",
+  ];
+  if (scamMarkers.some((m) => text.includes(m))) {
+    return {
+      rejectReason: "scam_phishing",
+      detail: "Matched scam/phishing keywords",
+    };
+  }
+
+  // 3. Cold Marketing / Vendor Pitch / SEO / Backlinks / Media Solicitations
+  const marketingMarkers = [
+    "unsubscribe",
+    "opt out",
+    "opt-out",
+    "guest post",
+    "backlink",
+    "link exchange",
+    "sponsored post",
+    "seo services",
+    "boost your seo",
+    "rank #1",
+    "first page of google",
+    "lead generation agency",
+    "we can bring you more",
+    "we help companies scale",
+    "offshore developers",
+    "staff augmentation",
+    "book a quick demo of our",
+    "paid cover story",
+    "participation fee",
+    "magazine feature",
+    "media kit",
+    "acquire the domain",
+    "list your company",
+    "getting listed is free",
+    "web design packages",
+    "cold email",
+  ];
+  if (marketingMarkers.some((m) => text.includes(m))) {
+    return {
+      rejectReason: "marketing_solicitation",
+      detail: "Matched marketing/vendor solicitation keywords",
+    };
+  }
+
+  // 4. Transactional / Receipts / Alerts
+  const transactionalMarkers = [
+    "your otp",
+    "one-time password",
+    "verification code",
+    "payment receipt",
+    "order confirmation",
+    "your invoice",
+    "tax invoice",
+    "subscription renewed",
+    "monthly statement",
+  ];
+  if (transactionalMarkers.some((m) => text.includes(m))) {
+    return {
+      rejectReason: "transactional_receipt",
+      detail: "Matched transactional alert/receipt keywords",
+    };
+  }
+
+  return { rejectReason: null, detail: "" };
+}
+
+async function classifyInboundEmailWithAi(msg: FetchedInboundEmail): Promise<{
+  isLegitimate: boolean;
+  category: InboundFilterCategory;
+  confidence: number;
+  reason: string;
+}> {
+  const heuristic = classifyInboundHeuristic(msg);
+  if (heuristic.rejectReason) {
+    return {
+      isLegitimate: false,
+      category: heuristic.rejectReason,
+      confidence: 95,
+      reason: heuristic.detail,
+    };
+  }
+
+  const combinedText = `${msg.subject}\n${msg.snippet}`.trim();
+  if (combinedText.length < 15) {
+    return {
+      isLegitimate: false,
+      category: "spam_irrelevant",
+      confidence: 90,
+      reason: "Message has insufficient inquiry content",
+    };
+  }
+
+  try {
+    const raw = await callGroqJson({
+      model: GROQ_AGENT_MODELS[1] || GROQ_AGENT_MODELS[0],
+      fallbackModels: GROQ_AGENT_MODELS,
+      systemPrompt: `You are RootedAI Solutions' strict B2B Inbound Email Gatekeeper.
+RootedAI builds industrial computer vision (Rooted Inspect), custom AI agents, and custom software engineering (https://www.rootedai.co.in).
+Classify whether an incoming email to RootedAI's inbox is a LEGITIMATE CLIENT / BUSINESS INQUIRY.
+
+ACCEPT (isLegitimateBusinessInquiry: true, category: "legitimate_client_inquiry") ONLY IF:
+- The sender wants to explore, buy, hire RootedAI, request a demo/quote/consultation, discuss an AI/vision/software project, or follow up on an active commercial deal with RootedAI.
+
+REJECT (isLegitimateBusinessInquiry: false) ALL OF THESE:
+- "job_application": Anyone applying for a job/internship, sending a resume/CV, or asking about open positions.
+- "marketing_solicitation": Agencies, freelancers, SaaS sales reps, SEO/backlink pitchers, recruiters selling staffing, event/magazine cover promos pitching RootedAI.
+- "scam_phishing": Phishing, fake invoices/domain renewals, crypto/prize scams, suspicious account warnings.
+- "transactional_receipt": OTPs, billing receipts, newsletters, automated notifications.
+- "spam_irrelevant": Gibberish, wrong email, non-business personal chatter.
+
+Return valid JSON ONLY:
+{
+  "category": "legitimate_client_inquiry" | "job_application" | "marketing_solicitation" | "scam_phishing" | "transactional_receipt" | "spam_irrelevant",
+  "isLegitimateBusinessInquiry": false,
+  "confidence": 0,
+  "reason": "1 concise sentence"
+}`,
+      userPrompt: JSON.stringify({
+        fromName: msg.fromName,
+        fromEmail: msg.fromEmail,
+        subject: msg.subject,
+        snippet: msg.snippet,
+      }),
+      maxTokens: 350,
+      functionName: "imap-inbound-classifier",
+      reasoningEffort: "low",
+    });
+
+    const catRaw = String(raw.category || "").trim() as InboundFilterCategory;
+    const validCategories: InboundFilterCategory[] = [
+      "legitimate_client_inquiry",
+      "job_application",
+      "marketing_solicitation",
+      "scam_phishing",
+      "transactional_receipt",
+      "spam_irrelevant",
+    ];
+    const category: InboundFilterCategory = validCategories.includes(catRaw)
+      ? catRaw
+      : "spam_irrelevant";
+    const confidence =
+      typeof raw.confidence === "number"
+        ? Math.max(0, Math.min(100, Math.round(raw.confidence)))
+        : 0;
+    const isLegit =
+      Boolean(raw.isLegitimateBusinessInquiry) &&
+      category === "legitimate_client_inquiry" &&
+      confidence >= 65;
+
+    return {
+      isLegitimate: isLegit,
+      category,
+      confidence,
+      reason:
+        typeof raw.reason === "string" && raw.reason.trim()
+          ? raw.reason.trim()
+          : "AI classified inbound message",
+    };
+  } catch (err) {
+    // Fail-closed conservative fallback: only accept when explicit RootedAI buyer-intent exists
+    const lower = combinedText.toLowerCase();
+    const hasExplicitBuyerSignal =
+      /\b(quote|pricing|project|demo|rooted inspect|computer vision|defect|inspection|automation|ai agent|software|proposal|consultation|requirement|budget)\b/.test(
+        lower
+      );
+    console.warn("Inbound email AI classifier fallback:", err);
+    return {
+      isLegitimate: hasExplicitBuyerSignal,
+      category: hasExplicitBuyerSignal
+        ? "legitimate_client_inquiry"
+        : "spam_irrelevant",
+      confidence: hasExplicitBuyerSignal ? 70 : 80,
+      reason: hasExplicitBuyerSignal
+        ? "Matched explicit commercial/project keywords under AI fallback"
+        : "Rejected non-commercial message under strict fallback",
+    };
+  }
 }
 
 export async function syncInboundEmailsToCrm(
@@ -543,6 +844,7 @@ export async function syncInboundEmailsToCrm(
       checkedMessages: 0,
       matchedRepliesCount: 0,
       createdInboundLeadsCount: 0,
+      filteredOutCount: 0,
       skippedCount: 0,
       details: ["No IMAP mailboxes configured on server."],
     };
@@ -555,6 +857,15 @@ export async function syncInboundEmailsToCrm(
   if (fetchErr) {
     throw new Error(`Failed to load prospects for IMAP sync: ${fetchErr.message}`);
   }
+
+  const { data: appEmailRows } = await supabase
+    .from("applications")
+    .select("email");
+  const candidateEmails = new Set<string>(
+    ((appEmailRows || []) as Array<{ email?: string | null }>)
+      .map((r) => (r.email || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
 
   const prospects = ((rawProspects || []) as ProspectRow[]).map(enrichProspect);
   const byEmail = new Map<string, EnrichedProspect>();
@@ -583,12 +894,14 @@ export async function syncInboundEmailsToCrm(
   let checkedMessages = 0;
   let matchedRepliesCount = 0;
   let createdInboundLeadsCount = 0;
+  let filteredOutCount = 0;
   let skippedCount = 0;
 
   for (const box of boxes) {
     let boxFetched = 0;
     let boxMatched = 0;
     let boxCreated = 0;
+    let boxFiltered = 0;
 
     try {
       const messages = await fetchRecentMessagesFromMailbox(
@@ -600,7 +913,7 @@ export async function syncInboundEmailsToCrm(
       checkedMessages += messages.length;
 
       for (const msg of messages) {
-        if (isAutomatedOrInternalSender(msg.fromEmail, msg.subject, ownEmails)) {
+        if (isAutomatedOrInternalSender(msg, ownEmails)) {
           skippedCount += 1;
           continue;
         }
@@ -686,7 +999,28 @@ export async function syncInboundEmailsToCrm(
           continue;
         }
 
-        // 2. Auto-create new Inbound Lead if unknown external sender
+        // 2. Skip job candidates from Hiring pipeline
+        if (candidateEmails.has(msg.fromEmail)) {
+          filteredOutCount += 1;
+          boxFiltered += 1;
+          details.push(
+            `Filtered ${msg.fromEmail} (existing job candidate in Hiring pipeline): "${msg.subject}"`
+          );
+          continue;
+        }
+
+        // 3. Strict Gate (Heuristics + AI Intent Classifier): only create CRM leads for legitimate business inquiries
+        const gate = await classifyInboundEmailWithAi(msg);
+        if (!gate.isLegitimate) {
+          filteredOutCount += 1;
+          boxFiltered += 1;
+          details.push(
+            `Filtered ${msg.fromEmail} [${gate.category}]: "${msg.subject}" (${gate.reason})`
+          );
+          continue;
+        }
+
+        // 4. Auto-create new legitimate Inbound Lead
         const nameTokens = msg.fromName.split(/\s+/).filter(Boolean);
         const firstName = nameTokens[0] || "Inbound";
         const lastName = nameTokens.slice(1).join(" ") || null;
@@ -790,6 +1124,7 @@ export async function syncInboundEmailsToCrm(
         fetchedCount: boxFetched,
         matchedCount: boxMatched,
         createdCount: boxCreated,
+        filteredCount: boxFiltered,
       });
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -800,6 +1135,7 @@ export async function syncInboundEmailsToCrm(
         fetchedCount: boxFetched,
         matchedCount: boxMatched,
         createdCount: boxCreated,
+        filteredCount: boxFiltered,
         error: errMsg,
       });
       details.push(`Mailbox ${box.email} (${box.host}) skipped: ${errMsg}`);
@@ -811,6 +1147,7 @@ export async function syncInboundEmailsToCrm(
     checkedMessages,
     matchedRepliesCount,
     createdInboundLeadsCount,
+    filteredOutCount,
     skippedCount,
     details,
   };

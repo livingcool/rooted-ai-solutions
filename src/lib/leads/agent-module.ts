@@ -460,8 +460,8 @@ export async function executeCrmProposal(
       actionType: proposal.actionType,
       title: proposal.title,
       status: summary.mailboxReports.some((m) => m.ok) ? "success" : "partial",
-      summary: `Synced ${summary.checkedMessages} inbox message(s): ${summary.matchedRepliesCount} matched replies, ${summary.createdInboundLeadsCount} new inbound leads.`,
-      details: summary.details.slice(0, 12),
+      summary: `Synced ${summary.checkedMessages} inbox message(s): ${summary.matchedRepliesCount} matched replies, ${summary.createdInboundLeadsCount} legitimate new inquiries, ${summary.filteredOutCount} filtered (jobs/marketing/scams).`,
+      details: summary.details.slice(0, 15),
     };
   }
 

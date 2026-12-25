@@ -396,13 +396,14 @@ export default function LeadPipelineClient() {
         inboundSummary?: {
           matchedRepliesCount: number;
           createdInboundLeadsCount: number;
+          filteredOutCount?: number;
         } | null;
         digest?: { sentTo: string; draftedCount: number } | null;
       };
       if (!res.ok) throw new Error(data.error || "Sync failed");
 
       const inboundNote = data.inboundSummary
-        ? ` · Inbox: ${data.inboundSummary.matchedRepliesCount} replies matched, ${data.inboundSummary.createdInboundLeadsCount} new leads`
+        ? ` · Inbox: ${data.inboundSummary.matchedRepliesCount} replies, ${data.inboundSummary.createdInboundLeadsCount} legit inquiries, ${data.inboundSummary.filteredOutCount ?? 0} filtered`
         : "";
       toast({
         title: sendDigest ? "Approval Digest Sent" : "Pipeline Synced",
@@ -441,6 +442,7 @@ export default function LeadPipelineClient() {
         checkedMessages?: number;
         matchedRepliesCount?: number;
         createdInboundLeadsCount?: number;
+        filteredOutCount?: number;
         mailboxReports?: Array<{ mailbox: string; ok: boolean; error?: string }>;
       };
       if (!res.ok) throw new Error(data.error || "Inbound mail sync failed");
@@ -452,7 +454,9 @@ export default function LeadPipelineClient() {
           data.matchedRepliesCount || 0
         } client replies matched · ${
           data.createdInboundLeadsCount || 0
-        } new inbound leads created.${
+        } legitimate inquiries added · ${
+          data.filteredOutCount || 0
+        } filtered (jobs/marketing/scams).${
           failedBoxes.length > 0
             ? ` (${failedBoxes[0].mailbox}: ${failedBoxes[0].error || "error"})`
             : ""
