@@ -54,6 +54,8 @@ export const ResumeInsightSchema = z.object({
     nerdScore: z.number().min(0).max(100),
     experienceFitScore: z.number().min(0).max(100),
     technicalDepthScore: z.number().min(0).max(100),
+    roleAlignmentScore: z.number().min(0).max(100).optional(),
+    executionProofScore: z.number().min(0).max(100).optional(),
   }),
   recommendation: z.enum(["Strong Hire", "Hire", "Maybe", "Pass"]),
   executiveSummary: z.string(),
@@ -478,24 +480,6 @@ function clampScore(value: unknown, fallback = 50): number {
   return Math.max(0, Math.min(100, Math.round(num)));
 }
 
-function normalizeRecommendation(
-  value: unknown,
-  matchScore: number
-): ResumeInsight["recommendation"] {
-  if (
-    value === "Strong Hire" ||
-    value === "Hire" ||
-    value === "Maybe" ||
-    value === "Pass"
-  ) {
-    return value;
-  }
-  if (matchScore >= 85) return "Strong Hire";
-  if (matchScore >= 70) return "Hire";
-  if (matchScore >= 50) return "Maybe";
-  return "Pass";
-}
-
 function extractPhoneFallback(text: string): string | null {
   const match = text.match(
     /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,5}\)?[\s.-]?)\d{3,4}[\s.-]?\d{4}/
@@ -788,6 +772,52 @@ export async function callGroqJson(params: {
   throw new Error("All Groq models failed.");
 }
 
+function clampBounded(value: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+
+function calibrateTalentMatchScore(params: {
+  roleAlignmentScore: number;
+  executionProofScore: number;
+  technicalDepthScore: number;
+  nerdScore: number;
+  experienceFitScore: number;
+  talentSpikeBonus: number;
+  credibilityPenalty: number;
+  hasDealbreaker: boolean;
+}): {
+  matchScore: number;
+  recommendation: ResumeInsight["recommendation"];
+} {
+  const weighted =
+    params.roleAlignmentScore * 0.30 +
+    params.executionProofScore * 0.25 +
+    params.technicalDepthScore * 0.20 +
+    params.nerdScore * 0.15 +
+    params.experienceFitScore * 0.10;
+
+  let calibrated = clampScore(
+    Math.round(weighted + params.talentSpikeBonus - params.credibilityPenalty),
+    50
+  );
+  if (params.hasDealbreaker && calibrated >= 70) {
+    calibrated = 67;
+  }
+
+  const recommendation: ResumeInsight["recommendation"] =
+    calibrated >= 84 && !params.hasDealbreaker
+      ? "Strong Hire"
+      : calibrated >= 70 && !params.hasDealbreaker
+      ? "Hire"
+      : calibrated >= 50
+      ? "Maybe"
+      : "Pass";
+
+  return { matchScore: calibrated, recommendation };
+}
+
 /**
  * Generates comprehensive role-specific candidate insights and an initial outreach draft.
  */
@@ -796,18 +826,38 @@ export async function analyzeResumeForRole(
   job: JobRecord
 ): Promise<ResumeInsight> {
   const requirementsList = job.requirements?.filter(Boolean) || [];
-  const truncatedResume = extracted.text.slice(0, 6000);
+  const truncatedResume = extracted.text.slice(0, 9500);
+  const topLinks = extracted.links.slice(0, 15);
+  const hasGithubOrPortfolio = topLinks.some((u) =>
+    /github\.com|gitlab\.com|huggingface\.co|kaggle\.com|vercel\.app|netlify\.app|linkedin\.com/i.test(u)
+  );
 
-  const systemPrompt = `You are a Principal Technical Recruiter at RootedAI Solutions.
-Evaluate the candidate's resume against the target role and return valid JSON only.
+  const systemPrompt = `You are RootedAI's Principal Technical Talent Scout & Bar-Raiser.
+Your job is to spot genuine high-signal engineering builders (including hidden gems with non-traditional or junior backgrounds who ship real systems) and separate them from buzzword-stuffed, tutorial-only, or unverified resumes.
 
-Nerd signals: self-initiated projects (+20), obsessive learning (+15), experiments (+15), active GitHub/OSS (+10), technical hobbies (+10); only coursework (-10), no curiosity (-10), generic buzzwords (-5).
+Evaluate 5 independent dimensions on the FULL 0-100 precision scale. NEVER cluster candidates on lazy round numbers like 68, 75, or 78 — use exact calibrated integers (e.g., 91, 83, 72, 61, 43) anchored to evidence:
+- 90-100: Exceptional outlier — verifiable production/shipped systems, quantified metrics (latency/accuracy/users/scale), deep architecture & undeniable builder drive.
+- 75-89: Strong hireable contender — solid end-to-end builds, clear core stack mastery (credit adjacent equivalents like Flask<->FastAPI or TensorRT<->ONNX), verifiable links.
+- 58-74: Promising / uneven — real curiosity or partial stack fit, needs technical probing on depth or missing production tools.
+- 40-57: Weak/surface signal — mostly coursework, generic Kaggle/MNIST/tutorial clones, vague claims with little shipped proof.
+- 0-39: Clear mismatch or unsubstantiated buzzwords.
+
+Scoring dimensions (0-100 each):
+1) "roleAlignmentScore": Depth on the target role's core requirements & adjacent transferable mastery.
+2) "executionProofScore": Real shipped/deployed systems, quantified impact, hardware/edge/API ownership, verifiable live demos or repos (vs toy clones).
+3) "technicalDepthScore": First-principles engineering, system architecture, optimization, benchmarks, debugging rigor.
+4) "nerdScore": Obsessive builder curiosity — self-initiated projects beyond coursework, OSS PRs, hackathons won/built, technical experiments, active GitHub/HuggingFace/portfolio.
+5) "experienceFitScore": Ownership trajectory, clarity of engineering impact, and role/location fit.
+
+Adjustments (require concrete resume evidence):
+- "talentSpikeBonus" (0 to 8): ONLY for unmistakable builder spikes (shipped production/edge AI, impactful OSS, research/hackathon wins, extraordinary self-taught output despite junior title).
+- "credibilityPenalty" (0 to 15): ONLY for concrete red flags (buzzword soup with zero metrics, claiming live/OSS projects with zero verifiable links, copy-paste tutorial resumes, inconsistent dates/claims).
 
 Rules for comparable boxes:
-- "reasonsToSelect": 2-4 concrete reasons to advance the candidate with resume proof.
-- "reasonsToReject": 1-4 direct gaps OR subtle/hidden risks (missing core stack, toy/coursework-only projects, short tenures, unverified scale, vague metrics, location/type mismatch) + "consequence" if hired anyway. If truly zero risks exist, set "noRejectReasonFound": true and "reasonsToReject": [].
+- "reasonsToSelect": 2-4 concrete talent signals citing specific projects, metrics, repos, or architectures from the resume.
+- "reasonsToReject": 1-4 substantive gaps or hidden risks (missing production ownership, unverified scale, missing repo links, tutorial-only depth, location/type mismatch) + "consequence" if hired anyway. Do NOT nitpick trivial tool syntax when equivalent mastery is proven. If truly zero risks exist, set "noRejectReasonFound": true and "reasonsToReject": [].
 
-JSON schema:
+Return valid JSON only matching this schema:
 {
   "candidate": {
     "fullName": string,
@@ -821,13 +871,15 @@ JSON schema:
     "portfolioUrl": string | null
   },
   "scores": {
-    "matchScore": number (0-100),
+    "roleAlignmentScore": number (0-100),
+    "executionProofScore": number (0-100),
+    "technicalDepthScore": number (0-100),
     "nerdScore": number (0-100),
     "experienceFitScore": number (0-100),
-    "technicalDepthScore": number (0-100)
+    "talentSpikeBonus": number (0-8),
+    "credibilityPenalty": number (0-15)
   },
-  "recommendation": "Strong Hire" | "Hire" | "Maybe" | "Pass",
-  "executiveSummary": string (2-3 crisp sentences),
+  "executiveSummary": string (2-3 sharp sentences explaining why they stand out or fall short, citing concrete proof),
   "reasonsToSelect": [{ "point": string, "proof": string }],
   "reasonsToReject": [{ "point": string, "consequence": string, "severity": "Dealbreaker" | "Moderate" | "Minor", "hiddenRisk": boolean }],
   "noRejectReasonFound": boolean,
@@ -844,11 +896,12 @@ JSON schema:
       type: job.type,
       location: job.location,
       salaryRange: job.salary_range || null,
-      description: job.description.slice(0, 1000),
+      description: job.description.slice(0, 1200),
       requirements: requirementsList.slice(0, 15),
     },
     detectedEmailsInResume: extracted.emails,
-    detectedLinksInResume: extracted.links.slice(0, 8),
+    detectedLinksInResume: topLinks,
+    hasVerifiableLinks: hasGithubOrPortfolio,
     resumeText: truncatedResume,
   });
 
@@ -857,8 +910,9 @@ JSON schema:
     fallbackModels: GROQ_SCREENING_MODELS.slice(1),
     systemPrompt,
     userPrompt,
-    maxTokens: 1450,
+    maxTokens: 1650,
     functionName: "admin-resume-screener",
+    reasoningEffort: "medium",
   });
 
   const rawCandidate = (raw.candidate ?? {}) as Record<string, unknown>;
@@ -878,7 +932,20 @@ JSON schema:
   );
   const primaryEmail = extracted.emails[0] || aiEmail || null;
 
-  const matchScore = clampScore(rawScores.matchScore, 55);
+  const fallbackScore = clampScore(rawScores.matchScore, 55);
+  const roleAlignmentScore = clampScore(rawScores.roleAlignmentScore, fallbackScore);
+  const executionProofScore = clampScore(
+    rawScores.executionProofScore,
+    clampScore(rawScores.technicalDepthScore, fallbackScore)
+  );
+  const technicalDepthScore = clampScore(
+    rawScores.technicalDepthScore,
+    executionProofScore
+  );
+  const nerdScore = clampScore(rawScores.nerdScore, 50);
+  const experienceFitScore = clampScore(rawScores.experienceFitScore, fallbackScore);
+  const talentSpikeBonus = clampBounded(rawScores.talentSpikeBonus, 0, 8, 0);
+  const credibilityPenalty = clampBounded(rawScores.credibilityPenalty, 0, 15, 0);
   const candidateName =
     typeof rawCandidate.fullName === "string" && rawCandidate.fullName.trim()
       ? rawCandidate.fullName.trim()
@@ -918,6 +985,18 @@ JSON schema:
         }))
         .filter((item) => item.point.length > 0)
     : [];
+
+  const hasDealbreaker = reasonsToReject.some((r) => r.severity === "Dealbreaker");
+  const { matchScore, recommendation } = calibrateTalentMatchScore({
+    roleAlignmentScore,
+    executionProofScore,
+    technicalDepthScore,
+    nerdScore,
+    experienceFitScore,
+    talentSpikeBonus,
+    credibilityPenalty,
+    hasDealbreaker,
+  });
 
   const parsedKeyStrengths = reasonsToSelect.map((r) => ({
     title: r.point,
@@ -972,11 +1051,13 @@ JSON schema:
     },
     scores: {
       matchScore,
-      nerdScore: clampScore(rawScores.nerdScore, 50),
-      experienceFitScore: clampScore(rawScores.experienceFitScore, matchScore),
-      technicalDepthScore: clampScore(rawScores.technicalDepthScore, matchScore),
+      nerdScore,
+      experienceFitScore,
+      technicalDepthScore,
+      roleAlignmentScore,
+      executionProofScore,
     },
-    recommendation: normalizeRecommendation(raw.recommendation, matchScore),
+    recommendation,
     executiveSummary:
       typeof raw.executiveSummary === "string" && raw.executiveSummary.trim()
         ? raw.executiveSummary.trim()
