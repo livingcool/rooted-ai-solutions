@@ -4,18 +4,22 @@ import {
   GROQ_AGENT_MODELS,
 } from "@/lib/hiring/resume-analyzer";
 import {
+  ROOTED_THEMES,
   TARGET_CITIES,
   TARGET_INSPECTION_NICHES,
   type DiscoveredCompanyCandidate,
   type InspectionNiche,
+  type RootedTheme,
   type TargetCity,
 } from "@/lib/leads/flows/types";
 
 export {
+  ROOTED_THEMES,
   TARGET_CITIES,
   TARGET_INSPECTION_NICHES,
   type DiscoveredCompanyCandidate,
   type InspectionNiche,
+  type RootedTheme,
   type TargetCity,
 };
 
@@ -114,6 +118,14 @@ const NICHE_QUERY_KEYWORDS: Record<string, string[]> = {
   "Aerospace & Heavy Engineering": [
     "aerospace precision engineering manufacturer",
     "sheet metal fabrication industrial",
+  ],
+  "Robotics, IoT & Embedded Hardware": [
+    "embedded systems edge hardware manufacturer",
+    "industrial robotics automation systems",
+  ],
+  "Industrial AI & Sensor Systems": [
+    "machine vision sensor analytics company",
+    "predictive maintenance industrial AI",
   ],
 };
 
@@ -752,29 +764,72 @@ export async function crawlCompanyWebsiteForContacts(
     : false;
   const combinedText = textChunks.join(" \n ").slice(0, 4500);
 
-  // Deterministic baseline scoring & applicability check
+  // Deterministic baseline scoring & multi-theme applicability check
   const corpus = `${detectedOrgName} ${candidate.niche} ${combinedText}`;
-  const isIndustrialText =
+  const isInspectFit =
     /manufactur|machin|cnc|cast|forg|assembl|pcb|ems|inspect|quality|iso\s*9001|iatf|auto|ev|pharma|packag|fabricat|mould|die|weld|stamping|extrusion|foundry|valves|pumps|precision/i.test(
+      corpus
+    );
+  const isEdgeFit =
+    /edge\s*ai|embedded|iot|robotics|drone|uav|camera|vision\s*system|jetson|fpga|npu|arm|gateway|hardware|firmware|sensor|smart\s*device|automation\s*controller|autonomous/i.test(
+      corpus
+    );
+  const isMlTrainingFit =
+    /machine\s*learning|deep\s*learning|computer\s*vision|analytics|predictive|telemetry|data\s*platform|diagnostics|ai\s*model|sensor\s*data|imaging/i.test(
       corpus
     );
   const isClearlyNonApplicable =
     /\b(school|college|university|hospital|clinic|restaurant|hotel|resort|real estate|apartments|matrimony|astrology|beauty salon|digital marketing agency|seo agency|recruitment agency|staffing)\b/i.test(
       corpus
-    ) && !isIndustrialText;
+    ) && !isInspectFit && !isEdgeFit && !isMlTrainingFit;
 
-  let icpScore = 30;
-  if (isIndustrialText) icpScore += 35;
+  let matchedTheme: RootedTheme | "Not Applicable" = "Not Applicable";
+  let secondaryTheme: RootedTheme | null = null;
+
+  if (!isClearlyNonApplicable && combinedText.length >= 50) {
+    if (isInspectFit) {
+      matchedTheme = "Rooted Inspect";
+      if (isEdgeFit) secondaryTheme = "Edge AI Optimization";
+      else if (isMlTrainingFit) secondaryTheme = "ML Training";
+    } else if (isEdgeFit) {
+      matchedTheme = "Edge AI Optimization";
+      if (isMlTrainingFit) secondaryTheme = "ML Training";
+    } else if (isMlTrainingFit || candidate.source === "seed_url") {
+      matchedTheme = "ML Training";
+    }
+  }
+
+  const deterministicApplicable = matchedTheme !== "Not Applicable";
+
+  let icpScore = 25;
+  if (deterministicApplicable) icpScore += 40;
+  if (secondaryTheme) icpScore += 5;
   if (primaryEmail) icpScore += 15;
   if (mxVerified) icpScore += 10;
   if (allPhones.length > 0) icpScore += 5;
   if (combinedText.length > 200) icpScore += 5;
-  if (isClearlyNonApplicable || combinedText.length < 50) icpScore = Math.min(icpScore, 25);
+  if (!deterministicApplicable) icpScore = Math.min(icpScore, 25);
 
-  const deterministicApplicable =
-    !isClearlyNonApplicable &&
-    combinedText.length >= 50 &&
-    (isIndustrialText || candidate.source === "seed_url");
+  const combinedOfferingLabel =
+    deterministicApplicable && secondaryTheme
+      ? `${matchedTheme} + ${secondaryTheme}`
+      : matchedTheme;
+
+  const deterministicAngle = !deterministicApplicable
+    ? null
+    : matchedTheme === "Rooted Inspect"
+    ? `Target manual visual inspection bottlenecks on their ${candidate.niche} line in ${candidate.city} — propose a rapid sample-part defect detection POC with Rooted Inspect for consistent pass/fail output.`
+    : matchedTheme === "Edge AI Optimization"
+    ? `Target on-device latency, model footprint, and offline reliability on their ${candidate.niche} hardware/systems in ${candidate.city} — offer Edge AI Optimization (quantization, TensorRT/ONNX, deterministic edge output).`
+    : `Target model accuracy gaps and noisy domain data in their ${candidate.niche} operations in ${candidate.city} — offer custom ML Model Training tuned to deliver a solid, production-grade desired output.`;
+
+  const deterministicFitSummary = !deterministicApplicable
+    ? "Not applicable for Rooted Inspect, ML Training, or Edge AI Optimization."
+    : matchedTheme === "Rooted Inspect"
+    ? `Strong fit for Rooted Inspect visual quality inspection (${candidate.niche} in ${candidate.city}).`
+    : matchedTheme === "Edge AI Optimization"
+    ? `Strong fit for Edge AI Optimization & on-device inference (${candidate.niche} in ${candidate.city}).`
+    : `Strong fit for Custom ML Model Training & desired output engineering (${candidate.niche} in ${candidate.city}).`;
 
   let enriched: DiscoveredCompanyCandidate = {
     ...candidate,
@@ -787,23 +842,27 @@ export async function crawlCompanyWebsiteForContacts(
     mxVerified,
     icpScore: Math.min(100, icpScore),
     isApplicable: deterministicApplicable,
-    applicableOffering: deterministicApplicable
-      ? "Rooted Inspect"
-      : "Not Applicable",
+    matchedTheme,
+    secondaryTheme,
+    applicableOffering: combinedOfferingLabel,
     nonApplicableReason: deterministicApplicable
       ? null
       : combinedText.length < 50
       ? "Website unreachable or insufficient business content."
-      : "No manufacturing / visual inspection or RootedAI service fit detected.",
-    acquisitionAngle: deterministicApplicable
-      ? `Target manual visual inspection bottlenecks on their ${candidate.niche} line in ${candidate.city} — propose a rapid 15-min sample-part defect detection POC with Rooted Inspect.`
-      : null,
-    targetDecisionMaker: "QA/QC Head, Plant Manager, or Operations Director",
-    inspectionFitSummary: deterministicApplicable
-      ? `Suitable for Rooted Inspect automated visual quality inspection (${candidate.niche} in ${candidate.city}).`
-      : "Not applicable for Rooted Inspect or RootedAI automation.",
+      : "No fit for Rooted Inspect, ML Training, or Edge AI Optimization.",
+    acquisitionAngle: deterministicAngle,
+    targetDecisionMaker:
+      matchedTheme === "Rooted Inspect"
+        ? "QA/QC Head, Plant Manager, or Operations Director"
+        : "Head of Engineering, CTO, or AI/Embedded Systems Lead",
+    inspectionFitSummary: deterministicFitSummary,
     websiteSummary: combinedText.slice(0, 320) || null,
-    extractedTags: [candidate.city, candidate.niche, deterministicApplicable ? "Rooted Inspect Fit" : "Not Applicable"],
+    extractedTags: [
+      candidate.city,
+      candidate.niche,
+      deterministicApplicable ? matchedTheme : "Not Applicable",
+      ...(secondaryTheme ? [secondaryTheme] : []),
+    ],
     alreadyExtracted: true,
   };
 
@@ -812,27 +871,30 @@ export async function crawlCompanyWebsiteForContacts(
       const ai = await callGroqJson({
         model: GROQ_AGENT_MODELS[0],
         fallbackModels: GROQ_AGENT_MODELS.slice(1),
-        systemPrompt: `You are RootedAI's B2B industrial researcher in South India.
-Evaluate whether this company is genuinely applicable for RootedAI's products/services:
-- Primary product: "Rooted Inspect" (AI visual quality inspection for manufacturing defects: surface scratches, burrs, casting flaws, dimensional checks, PCB/assembly/packaging verification).
-- Secondary services: "AI Agents & Process Automation", "Custom AI / ML & Computer Vision".
-Mark isApplicable=false if it is a school, restaurant, pure retail shop, directory, BPO/staffing agency, competing IT outsourcing shop, or unrelated business.
+        systemPrompt: `You are RootedAI's B2B technical & industrial researcher in South India.
+Evaluate which of RootedAI's 3 core themes best fits this company (or mark Not Applicable):
+1. "Rooted Inspect" — Our flagship AI visual inspection product for manufacturing/factory lines (surface defects, burrs, casting flaws, dimensional checks, PCB/assembly/packaging verification).
+2. "ML Training" — Custom ML/vision model training, dataset curation, and accuracy engineering to deliver a solid, reliable desired output on the client's domain data.
+3. "Edge AI Optimization" — Optimizing/quantizing AI models (TensorRT/ONNX/NPU/Jetson/IPC/embedded hardware) for fast, offline, deterministic real-time edge inference.
+If a company fits a primary theme AND a secondary theme (e.g. Rooted Inspect + Edge AI Optimization, or ML Training + Edge AI Optimization), return both.
+Mark isApplicable=false if it is a school, restaurant, pure retail shop, directory, BPO/staffing agency, generic web/marketing shop, or unrelated business.
 Return strict JSON:
 {
   "companyName": "Clean official company name",
   "contactName": "Named decision maker or null if none explicitly listed",
-  "designation": "Role e.g. Quality Head / Plant Manager / Director or null",
+  "designation": "Role e.g. Quality Head / Plant Manager / CTO / Engineering Head or null",
   "city": "Hosur | Bangalore | Coimbatore | Chennai | Other",
-  "niche": "Automotive & EV Components | Precision Machining & CNC | Foundry, Pumps & Castings | Electronics & PCB/EMS | Pharma, Medical & Packaging | Aerospace & Heavy Engineering | Non-Manufacturing",
+  "niche": "Automotive & EV Components | Precision Machining & CNC | Foundry, Pumps & Castings | Electronics & PCB/EMS | Pharma, Medical & Packaging | Aerospace & Heavy Engineering | Robotics, IoT & Embedded Hardware | Industrial AI & Sensor Systems | Non-Applicable",
   "address": "Short factory/office address if visible or null",
   "isApplicable": true or false,
-  "applicableOffering": "Rooted Inspect | AI Agents & Process Automation | Custom AI / ML & Computer Vision | Not Applicable",
+  "matchedTheme": "Rooted Inspect | ML Training | Edge AI Optimization | Not Applicable",
+  "secondaryTheme": "Rooted Inspect | ML Training | Edge AI Optimization | null",
   "nonApplicableReason": "Short reason if isApplicable is false, else null",
   "icpScore": 0-100,
-  "websiteSummary": "2 crisp sentences describing what they manufacture/operate and scale",
-  "inspectionFitSummary": "1 specific sentence explaining what defects, parts, or workflows RootedAI can solve for them",
-  "acquisitionAngle": "1-2 actionable sentences on how & what pain point to target to win/acquire this company",
-  "targetDecisionMaker": "Best role to target e.g. Head of Quality / Plant Head / Managing Director",
+  "websiteSummary": "2 crisp sentences describing what they build/manufacture and scale",
+  "inspectionFitSummary": "1 specific sentence explaining what concrete problem RootedAI solves under the matched theme(s)",
+  "acquisitionAngle": "1-2 actionable sentences on what pain point and desired output to target to acquire this company",
+  "targetDecisionMaker": "Best role to target e.g. Head of Quality / Plant Head / CTO / Embedded AI Lead",
   "tags": ["up to 4 short tags"]
 }`,
         userPrompt: JSON.stringify({
@@ -844,7 +906,7 @@ Return strict JSON:
           phonesFound: allPhones,
           crawledText: combinedText.slice(0, 3500),
         }),
-        maxTokens: 700,
+        maxTokens: 750,
         functionName: "extract_free_manufacturing_contacts",
         reasoningEffort: "low",
       });
@@ -857,6 +919,34 @@ Return strict JSON:
         typeof ai.isApplicable === "boolean"
           ? ai.isApplicable
           : enriched.isApplicable;
+
+      const rawPrimary =
+        typeof ai.matchedTheme === "string" ? ai.matchedTheme.trim() : "";
+      const validPrimary: RootedTheme | "Not Applicable" =
+        rawPrimary === "Rooted Inspect" ||
+        rawPrimary === "ML Training" ||
+        rawPrimary === "Edge AI Optimization"
+          ? rawPrimary
+          : aiApplicable
+          ? enriched.matchedTheme || "Rooted Inspect"
+          : "Not Applicable";
+
+      const rawSecondary =
+        typeof ai.secondaryTheme === "string" ? ai.secondaryTheme.trim() : "";
+      const validSecondary: RootedTheme | null =
+        (rawSecondary === "Rooted Inspect" ||
+          rawSecondary === "ML Training" ||
+          rawSecondary === "Edge AI Optimization") &&
+        rawSecondary !== validPrimary
+          ? rawSecondary
+          : null;
+
+      const offering =
+        validPrimary === "Not Applicable"
+          ? "Not Applicable"
+          : validSecondary
+          ? `${validPrimary} + ${validSecondary}`
+          : validPrimary;
 
       enriched = {
         ...enriched,
@@ -884,13 +974,10 @@ Return strict JSON:
           typeof ai.address === "string" && ai.address.trim().length > 3
             ? ai.address.trim()
             : enriched.address,
-        isApplicable: aiApplicable,
-        applicableOffering:
-          typeof ai.applicableOffering === "string" && ai.applicableOffering.trim()
-            ? ai.applicableOffering.trim()
-            : aiApplicable
-            ? "Rooted Inspect"
-            : "Not Applicable",
+        isApplicable: aiApplicable && validPrimary !== "Not Applicable",
+        matchedTheme: validPrimary,
+        secondaryTheme: validSecondary,
+        applicableOffering: offering,
         nonApplicableReason:
           typeof ai.nonApplicableReason === "string" && ai.nonApplicableReason.trim()
             ? ai.nonApplicableReason.trim()

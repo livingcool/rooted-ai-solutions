@@ -98,33 +98,113 @@ function getBooleanConfig(
   return typeof raw === "boolean" ? raw : fallback;
 }
 
-function buildDeterministicRootedInspectDraft(params: {
+function getThemeUrl(offering?: string | null): string {
+  const lower = (offering || "").toLowerCase();
+  if (lower.includes("rooted inspect")) {
+    return "https://www.rootedai.co.in/rooted-inspect";
+  }
+  if (lower.includes("edge ai")) {
+    return "https://www.rootedai.co.in/ai-integration-deployment";
+  }
+  if (lower.includes("ml training")) {
+    return "https://www.rootedai.co.in/machine-learning-solutions";
+  }
+  return "https://www.rootedai.co.in/rooted-inspect";
+}
+
+function buildDeterministicThemeDraft(params: {
   companyName: string;
   contactName?: string | null;
   city: string;
   niche: string;
+  applicableOffering?: string | null;
   inspectionFitSummary?: string | null;
+  acquisitionAngle?: string | null;
   senderSignature: string;
 }): { subject: string; body: string } {
   const greetingName =
     params.contactName && params.contactName.trim().length > 1
       ? params.contactName.trim().split(/\s+/)[0]
-      : `${params.companyName} Quality & Operations Team`;
+      : `${params.companyName} Team`;
+
+  const offering = params.applicableOffering || "Rooted Inspect";
+  const offeringLower = offering.toLowerCase();
+  const isEdge = offeringLower.includes("edge ai");
+  const isMl = offeringLower.includes("ml training");
+  const isInspect = offeringLower.includes("rooted inspect") || (!isEdge && !isMl);
+  const primaryUrl = getThemeUrl(offering);
+
+  if (!isInspect && isEdge) {
+    const fitLine =
+      params.inspectionFitSummary ||
+      `deploy low-latency, quantized AI models directly on your ${params.niche} edge hardware without cloud lag`;
+    const subject = `Edge AI optimization & deterministic on-device output for ${params.companyName} (${params.city})`;
+    const body = `Hi ${greetingName},
+
+I am reaching out from RootedAI Solutions regarding your ${params.niche} engineering work in ${params.city}.
+
+Alongside our inspection product, our core engineering strength is Edge AI optimization and custom ML training — turning heavy vision/sensor models into fast, reliable deployments on Jetson, IPCs, and embedded hardware to ${fitLine}.
+
+How we deliver a solid desired output at the edge:
+- Model quantization, pruning, and TensorRT/ONNX compilation for real-time frame rates and minimal compute footprint
+- Custom ML training & fine-tuning on your domain data so production accuracy holds up under real lighting/sensor noise
+- Fully offline, deterministic inference with zero cloud round-trip latency
+
+Explore our deployment work here: https://www.rootedai.co.in/ai-integration-deployment
+
+Would your engineering or embedded systems lead be open to a quick 15-minute technical call this week to review your target hardware and latency goals?
+
+Best regards,
+${params.senderSignature}
+RootedAI Solutions | ${primaryUrl}`;
+    return { subject, body };
+  }
+
+  if (!isInspect && isMl) {
+    const fitLine =
+      params.inspectionFitSummary ||
+      `train domain-specific ML models engineered to deliver a consistent, production-grade desired output for ${params.niche}`;
+    const subject = `Custom ML training for reliable production output at ${params.companyName} (${params.city})`;
+    const body = `Hi ${greetingName},
+
+I am reaching out from RootedAI Solutions regarding your ${params.niche} operations in ${params.city}.
+
+Our core strength is custom ML model training and edge AI optimization — building models calibrated to your exact operational data to ${fitLine}.
+
+What we focus on for clients:
+- Curated dataset pipelines and domain-specific ML/vision training where generic off-the-shelf models miss edge cases
+- Rigorous validation against your exact tolerance and accuracy KPIs for a solid desired output
+- Optional Edge AI optimization (TensorRT/ONNX) to run reliably on-premise or on factory IPCs
+
+You can view our ML capabilities here: https://www.rootedai.co.in/machine-learning-solutions
+
+Would your engineering or operations team be open to a brief 15-minute discussion on the exact output metrics you want to automate or improve?
+
+Best regards,
+${params.senderSignature}
+RootedAI Solutions | ${primaryUrl}`;
+    return { subject, body };
+  }
 
   const fitLine =
     params.inspectionFitSummary ||
     `automate visual defect detection and dimensional consistency checks across your ${params.niche} production line`;
+  const edgeLine = isEdge
+    ? "\n- Edge AI optimization so inspection runs offline at line speed on factory IPCs or Jetson devices with deterministic output"
+    : isMl
+    ? "\n- Custom ML model training tuned on your real part samples for high-precision, low-false-reject output"
+    : "";
 
   const subject = `Automated visual quality inspection for ${params.companyName} (${params.city})`;
   const body = `Hi ${greetingName},
 
 I am reaching out from RootedAI Solutions regarding your ${params.niche} manufacturing operations in ${params.city}.
 
-We built Rooted Inspect (https://www.rootedai.co.in/rooted-inspect), a configurable AI visual inspection system designed for factory floors to ${fitLine}.
+We built Rooted Inspect (https://www.rootedai.co.in/rooted-inspect), backed by our core strengths in custom ML training and edge AI optimization, to ${fitLine}.
 
 What teams use Rooted Inspect for:
 - Real-time camera-based detection of surface defects, scratches, burrs, missing components, and assembly/label mismatches
-- Consistent pass/fail review without slowing down existing line cycle times
+- Consistent pass/fail output without slowing down existing line cycle times${edgeLine}
 - Rapid proof-of-concept validation using your actual component samples
 
 You can also view sample inspection workflows here: https://www.rootedai.co.in/demonstrations
@@ -133,32 +213,40 @@ Would your QA/QC or plant engineering team be open to a quick 15-minute walkthro
 
 Best regards,
 ${params.senderSignature}
-RootedAI Solutions | https://www.rootedai.co.in/rooted-inspect`;
+RootedAI Solutions | ${primaryUrl}`;
 
   return { subject, body };
 }
 
-async function generateNicheInspectEmail(params: {
+async function generateThemeMatchedEmail(params: {
   companyName: string;
   contactName?: string | null;
   designation?: string | null;
   city: string;
   niche: string;
+  applicableOffering?: string | null;
   websiteSummary?: string | null;
   inspectionFitSummary?: string | null;
+  acquisitionAngle?: string | null;
   senderSignature: string;
 }): Promise<{ subject: string; body: string }> {
-  const fallback = buildDeterministicRootedInspectDraft(params);
+  const fallback = buildDeterministicThemeDraft(params);
+  const primaryUrl = getThemeUrl(params.applicableOffering);
   try {
     const ai = await callGroqJson({
       model: GROQ_AGENT_MODELS[0],
       fallbackModels: GROQ_AGENT_MODELS.slice(1),
-      systemPrompt: `You write concise, credible B2B manufacturing outreach emails for RootedAI's visual quality inspection product "Rooted Inspect" (https://www.rootedai.co.in/rooted-inspect).
-Rules:
-- Keep it practical, shop-floor focused, zero hype or buzzwords, under 165 words.
-- Reference the prospect's real city, niche, and inspection use case.
-- Mention Rooted Inspect and include https://www.rootedai.co.in/rooted-inspect.
-- End with a soft 15-minute sample assessment CTA.
+      systemPrompt: `You write concise, credible B2B technical outreach emails for RootedAI Solutions.
+RootedAI's core themes:
+1. Flagship Product: "Rooted Inspect" (https://www.rootedai.co.in/rooted-inspect) — AI visual quality inspection for factory/manufacturing defects.
+2. Core Strength: "ML Training" (https://www.rootedai.co.in/machine-learning-solutions) — custom ML/vision model training engineered for a solid, reliable desired output.
+3. Core Strength: "Edge AI Optimization" (https://www.rootedai.co.in/ai-integration-deployment) — quantizing and deploying low-latency AI directly on edge/embedded/IPC hardware.
+
+Construct the email strictly around the prospect's matched theme ("applicableOffering") and acquisitionAngle:
+- Keep it practical, zero hype, under 165 words.
+- Reference the prospect's real city, niche, and concrete problem/desired output.
+- Include the primary matching RootedAI URL (${primaryUrl}).
+- End with a soft 15-minute technical walkthrough or sample assessment CTA.
 Return strict JSON: { "subject": "...", "body": "..." }`,
       userPrompt: JSON.stringify({
         companyName: params.companyName,
@@ -166,12 +254,15 @@ Return strict JSON: { "subject": "...", "body": "..." }`,
         designation: params.designation,
         city: params.city,
         niche: params.niche,
+        applicableOffering: params.applicableOffering || "Rooted Inspect",
         websiteSummary: params.websiteSummary,
         inspectionFitSummary: params.inspectionFitSummary,
+        acquisitionAngle: params.acquisitionAngle,
+        primaryUrl,
         senderSignature: params.senderSignature,
       }),
-      maxTokens: 500,
-      functionName: "draft_rooted_inspect_outbound_email",
+      maxTokens: 550,
+      functionName: "draft_theme_matched_outbound_email",
       reasoningEffort: "low",
     });
 
@@ -605,22 +696,22 @@ async function executeSingleNode(
 
         const score = cand.icpScore ?? 60;
         const priority = score >= 75 ? "high" : score >= 50 ? "medium" : "low";
+        const offeringLower = (cand.applicableOffering || "").toLowerCase();
+        const themeCategory = offeringLower.includes("rooted inspect")
+          ? "Industrial Vision / Rooted Inspect"
+          : "Custom AI / ML Platform";
+        const themeUrl = getThemeUrl(cand.applicableOffering);
         const analysis: LeadAnalysis = {
-          category:
-            cand.applicableOffering === "AI Agents & Process Automation"
-              ? "AI Agents & Process Automation"
-              : cand.applicableOffering === "Custom AI / ML & Computer Vision"
-              ? "Custom AI / ML Platform"
-              : "Industrial Vision / Rooted Inspect",
+          category: themeCategory,
           priority,
           isActionable: true,
           requirementSummary:
             cand.inspectionFitSummary ||
-            `Outbound Rooted Inspect prospect (${cand.niche} in ${cand.city}).`,
+            `Outbound ${cand.applicableOffering || "Rooted Inspect"} prospect (${cand.niche} in ${cand.city}).`,
           recommendedAction:
             cand.acquisitionAngle ||
-            "Send tailored Rooted Inspect sample assessment email.",
-          relevantUrl: "https://www.rootedai.co.in/rooted-inspect",
+            `Send tailored ${cand.applicableOffering || "Rooted Inspect"} outreach focused on desired output.`,
+          relevantUrl: themeUrl,
           submittedAt: nowIso,
           ageLabel: "Automated Outbound",
           phone: cand.primaryPhone || null,
@@ -842,12 +933,14 @@ async function executeSingleNode(
             summary: "[Dry Run] No candidates available for sample draft.",
           };
         }
-        const preview = buildDeterministicRootedInspectDraft({
+        const preview = buildDeterministicThemeDraft({
           companyName: sample.companyName,
           contactName: sample.contactName,
           city: sample.city,
           niche: sample.niche,
+          applicableOffering: sample.applicableOffering,
           inspectionFitSummary: sample.inspectionFitSummary,
+          acquisitionAngle: sample.acquisitionAngle,
           senderSignature,
         });
         return {
@@ -857,7 +950,7 @@ async function executeSingleNode(
           status: "completed",
           inputCount: ctx.candidates.length,
           outputCount: ctx.candidates.length,
-          summary: `[Dry Run] Sample Subject for ${sample.companyName}: "${preview.subject}"`,
+          summary: `[Dry Run] Sample Subject (${sample.applicableOffering || "Rooted Inspect"}) for ${sample.companyName}: "${preview.subject}"`,
         };
       }
 
@@ -872,20 +965,22 @@ async function executeSingleNode(
           !overwrite &&
           p.humanized_subject &&
           p.humanized_body &&
-          p.humanized_body.toLowerCase().includes("rooted inspect")
+          p.humanized_body.toLowerCase().includes("rootedai")
         ) {
           ctx.draftedLeadIds.push(p.id);
           continue;
         }
 
-        const draft = await generateNicheInspectEmail({
+        const draft = await generateThemeMatchedEmail({
           companyName: p.company_name || p.first_name,
           contactName: [p.first_name, p.last_name].filter(Boolean).join(" "),
           designation: p.analysis.designation,
           city: p.analysis.businessType?.replace(" Manufacturing", "") || p.analysis.address || "South India",
           niche: p.analysis.projectType || "Manufacturing",
+          applicableOffering: p.analysis.researchDossier?.applicableOffering || p.analysis.category,
           websiteSummary: p.crm.websiteSummary,
           inspectionFitSummary: p.analysis.requirementSummary,
+          acquisitionAngle: p.analysis.researchDossier?.acquisitionAngle || p.analysis.recommendedAction,
           senderSignature,
         });
 

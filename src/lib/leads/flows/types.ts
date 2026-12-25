@@ -9,6 +9,14 @@ export const TARGET_CITIES = [
 
 export type TargetCity = (typeof TARGET_CITIES)[number];
 
+export const ROOTED_THEMES = [
+  "Rooted Inspect",
+  "ML Training",
+  "Edge AI Optimization",
+] as const;
+
+export type RootedTheme = (typeof ROOTED_THEMES)[number];
+
 export const TARGET_INSPECTION_NICHES = [
   "Automotive & EV Components",
   "Precision Machining & CNC",
@@ -16,6 +24,8 @@ export const TARGET_INSPECTION_NICHES = [
   "Electronics & PCB/EMS",
   "Pharma, Medical & Packaging",
   "Aerospace & Heavy Engineering",
+  "Robotics, IoT & Embedded Hardware",
+  "Industrial AI & Sensor Systems",
 ] as const;
 
 export type InspectionNiche = (typeof TARGET_INSPECTION_NICHES)[number];
@@ -37,6 +47,8 @@ export interface DiscoveredCompanyCandidate {
   mxVerified?: boolean;
   icpScore?: number;
   isApplicable?: boolean;
+  matchedTheme?: RootedTheme | "Not Applicable" | null;
+  secondaryTheme?: RootedTheme | null;
   applicableOffering?: string | null;
   nonApplicableReason?: string | null;
   acquisitionAngle?: string | null;
@@ -330,9 +342,9 @@ export const FLOW_FUNCTION_CATALOG: FlowFunctionMeta[] = [
   {
     key: "extract_contacts",
     category: "Enrichment",
-    title: "Website Crawl & Contact Extraction",
+    title: "Website Crawl & Theme Research",
     description:
-      "Crawls company home/contact/about pages, extracts emails & phones, runs DNS MX verification, and summarizes Rooted Inspect defect-fit using Groq.",
+      "Crawls company pages, extracts emails & phones, runs DNS MX verification, and matches Rooted Inspect, ML Training, or Edge AI Optimization fit.",
     defaultConfig: {
       requireMxVerification: true,
       maxConcurrency: 3,
@@ -354,9 +366,9 @@ export const FLOW_FUNCTION_CATALOG: FlowFunctionMeta[] = [
   {
     key: "score_icp",
     category: "Qualification",
-    title: "Rooted Inspect ICP Filter",
+    title: "RootedAI ICP & Theme Filter",
     description:
-      "Filters discovered or existing outbound leads by minimum ICP fit score and verified contact reachability before outreach.",
+      "Filters prospects by minimum ICP fit score across Rooted Inspect, ML Training, and Edge AI Optimization plus verified contact reachability.",
     defaultConfig: {
       minIcpScore: 55,
       requireVerifiedEmail: true,
@@ -366,11 +378,11 @@ export const FLOW_FUNCTION_CATALOG: FlowFunctionMeta[] = [
   {
     key: "draft_inspection_email",
     category: "Outreach",
-    title: "Draft Tailored Rooted Inspect Mail",
+    title: "Draft Theme-Matched Outreach Mail",
     description:
-      "Generates niche- and city-specific Rooted Inspect outreach drafts referencing the prospect's manufacturing processes.",
+      "Constructs personalized outreach tailored to the matched RootedAI theme (Rooted Inspect, ML Training, or Edge AI Optimization) for solid desired output.",
     defaultConfig: {
-      productFocus: "Rooted Inspect",
+      productFocus: "Auto-Match (Rooted Inspect / ML Training / Edge AI)",
       overwriteExistingDraft: false,
       senderSignature: "Ganesh K | RootedAI Solutions",
     },
