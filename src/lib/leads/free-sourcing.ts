@@ -1015,6 +1015,19 @@ Return strict JSON:
   return enriched;
 }
 
+function normalizeCompanyDedupeKey(name?: string | null): string {
+  return String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\b(pvt|private|ltd|limited|inc|llc|llp|india|solutions|technologies)\b/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function normalizePhoneDedupeTail(phone?: string | null): string {
+  const digits = String(phone || "").replace(/\D+/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
 export async function discoverAndQualifyApplicableLeads(options: {
   cities: string[];
   niches: string[];
@@ -1028,11 +1041,15 @@ export async function discoverAndQualifyApplicableLeads(options: {
   };
   seedUrls?: string[];
   excludeDomains?: Set<string>;
+  excludeEmails?: Set<string>;
+  excludePhones?: Set<string>;
+  excludeCompanies?: Set<string>;
   concurrency?: number;
   timeBudgetMs?: number;
 }): Promise<{
   applicableCandidates: DiscoveredCompanyCandidate[];
   rejectedCandidates: DiscoveredCompanyCandidate[];
+  duplicateSkippedCount: number;
   sourceCounts: Record<string, number>;
   roundsExecuted: number;
 }> {
@@ -1046,6 +1063,11 @@ export async function discoverAndQualifyApplicableLeads(options: {
       : [...TARGET_INSPECTION_NICHES];
 
   const seenDomains = new Set<string>(options.excludeDomains || []);
+  const seenEmails = new Set<string>(options.excludeEmails || []);
+  const seenPhones = new Set<string>(options.excludePhones || []);
+  const seenCompanies = new Set<string>(options.excludeCompanies || []);
+  let duplicateSkippedCount = 0;
+
   const sourceCounts: Record<string, number> = {
     seed_url: 0,
     overpass_osm: 0,
@@ -1059,7 +1081,15 @@ export async function discoverAndQualifyApplicableLeads(options: {
     const unseen: DiscoveredCompanyCandidate[] = [];
     for (const cand of rawList) {
       const root = getHostnameRoot(cand.website);
-      if (!root || seenDomains.has(root)) continue;
+      const companyKey = normalizeCompanyDedupeKey(cand.companyName);
+      if (
+        !root ||
+        seenDomains.has(root) ||
+        (companyKey.length >= 4 && seenCompanies.has(companyKey))
+      ) {
+        duplicateSkippedCount += 1;
+        continue;
+      }
       seenDomains.add(root);
       sourceCounts[cand.source] = (sourceCounts[cand.source] || 0) + 1;
       unseen.push(cand);
@@ -1079,11 +1109,27 @@ export async function discoverAndQualifyApplicableLeads(options: {
     );
 
     for (const c of crawled) {
+      const email = (c.primaryEmail || "").trim().toLowerCase();
+      const phoneTail = normalizePhoneDedupeTail(c.primaryPhone);
+      const companyKey = normalizeCompanyDedupeKey(c.companyName);
+
+      if (
+        (email && seenEmails.has(email)) ||
+        (phoneTail && seenPhones.has(phoneTail)) ||
+        (companyKey.length >= 4 && seenCompanies.has(companyKey))
+      ) {
+        duplicateSkippedCount += 1;
+        continue;
+      }
+
       const emailOk = options.requireVerifiedEmail
         ? Boolean(c.primaryEmail && c.mxVerified)
         : Boolean(c.primaryEmail);
       const scoreOk = (c.icpScore ?? 0) >= options.minIcpScore;
       if (c.isApplicable && emailOk && scoreOk) {
+        if (email) seenEmails.add(email);
+        if (phoneTail) seenPhones.add(phoneTail);
+        if (companyKey.length >= 4) seenCompanies.add(companyKey);
         applicableCandidates.push(c);
       } else {
         rejectedCandidates.push(c);
@@ -1136,6 +1182,7 @@ export async function discoverAndQualifyApplicableLeads(options: {
   return {
     applicableCandidates: applicableCandidates.slice(0, options.targetApplicableCount),
     rejectedCandidates,
+    duplicateSkippedCount,
     sourceCounts,
     roundsExecuted,
   };

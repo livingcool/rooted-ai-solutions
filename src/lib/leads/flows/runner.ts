@@ -519,24 +519,58 @@ async function executeSingleNode(
         getBooleanConfig(extractNode?.config || {}, "requireMxVerification", true);
       const concurrency = getNumberConfig(extractNode?.config || {}, "maxConcurrency", 3, 1, 6);
 
-      const { data: existingWebsites } = await supabase
+      const { data: existingRows } = await supabase
         .from("prospects")
-        .select("website, email");
+        .select("*");
       const excludeDomains = new Set<string>();
-      for (const row of existingWebsites || []) {
-        const w = (row as { website?: string | null; email?: string | null }).website;
-        if (w) {
+      const excludeEmails = new Set<string>();
+      const excludePhones = new Set<string>();
+      const excludeCompanies = new Set<string>();
+      const freeMailDomains = new Set([
+        "gmail.com",
+        "yahoo.com",
+        "yahoo.co.in",
+        "outlook.com",
+        "hotmail.com",
+        "rediffmail.com",
+        "icloud.com",
+      ]);
+
+      for (const row of (existingRows || []) as ProspectRow[]) {
+        const enriched = enrichProspect(row);
+        if (enriched.website) {
           try {
-            excludeDomains.add(new URL(w.startsWith("http") ? w : `https://${w}`).hostname.toLowerCase().replace(/^www\./, ""));
+            excludeDomains.add(
+              new URL(
+                enriched.website.startsWith("http")
+                  ? enriched.website
+                  : `https://${enriched.website}`
+              ).hostname
+                .toLowerCase()
+                .replace(/^www\./, "")
+            );
           } catch {
             // ignore invalid stored website
           }
         }
+        const em = (enriched.email || "").trim().toLowerCase();
+        if (em && !em.endsWith(SYNTHETIC_LEAD_EMAIL_DOMAIN)) {
+          excludeEmails.add(em);
+          const dom = em.split("@")[1];
+          if (dom && !freeMailDomains.has(dom)) {
+            excludeDomains.add(dom);
+          }
+        }
+        const ph = normalizePhoneTail(enriched.analysis.phone);
+        if (ph) excludePhones.add(ph);
+        const co = normalizeCompanyKey(enriched.company_name);
+        if (co.length >= 4) excludeCompanies.add(co);
       }
 
       const {
         applicableCandidates,
         rejectedCandidates,
+        duplicateSkippedCount,
         sourceCounts,
         roundsExecuted,
       } = await discoverAndQualifyApplicableLeads({
@@ -552,6 +586,9 @@ async function executeSingleNode(
         },
         seedUrls,
         excludeDomains,
+        excludeEmails,
+        excludePhones,
+        excludeCompanies,
         concurrency,
       });
 
@@ -567,7 +604,7 @@ async function executeSingleNode(
         outputCount: ctx.candidates.length,
         summary: `Searched ${roundsExecuted} round(s) across ${cities.join(
           ", "
-        )}: found ${ctx.candidates.length} applicable companies (filtered ${
+        )}: found ${ctx.candidates.length} unique applicable companies (omitted ${duplicateSkippedCount} duplicates, filtered ${
           rejectedCandidates.length
         } non-applicable/unreachable; OSM: ${sourceCounts.overpass_osm || 0}, Wikidata: ${
           sourceCounts.wikidata || 0
