@@ -2,9 +2,13 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { normalizeEmailRecipients, sendGmail } from "@/lib/email/gmail";
 import {
+  analyzeResumeForRole,
   buildBrandedHiringEmailHtml,
   callGroqJson,
+  extractResumeContent,
+  formatInsightFeedback,
   GROQ_AGENT_MODELS,
+  JobRecordSchema,
 } from "@/lib/hiring/resume-analyzer";
 import { CALENDLY_URL, getSupabaseAdmin } from "@/lib/leads/pipeline";
 import { extractCandidateLocation } from "@/types/hiring";
@@ -114,7 +118,18 @@ export const AgentProposalSchema = z.discriminatedUnion("actionType", [
     scheduledAtIso: z.string().min(1),
     subjectTemplate: z.string().trim().min(1).max(300),
     bodyTemplate: z.string().trim().min(10).max(15000),
+    replyTo: z.string().trim().email().optional().or(z.literal("")),
     cc: z.array(z.string().trim().email()).max(20).optional().default([]),
+    candidatesPreview: z.array(CandidatePreviewSchema).default([]),
+  }),
+  z.object({
+    id: z.string(),
+    actionType: z.literal("rerun_ai_round"),
+    title: z.string(),
+    description: z.string(),
+    riskLevel: z.enum(["low", "medium", "high"]).default("low"),
+    round: z.enum(["resume", "final_interview"]),
+    applicationIds: z.array(z.string().uuid()).min(1).max(25),
     candidatesPreview: z.array(CandidatePreviewSchema).default([]),
   }),
   z.object({
@@ -147,6 +162,8 @@ export const AgentProposalSchema = z.discriminatedUnion("actionType", [
       salaryRange: z.string().trim().max(120).optional().default(""),
       department: z.string().trim().max(120).optional().default("Engineering"),
       isActive: z.boolean().default(true),
+      technicalProblemStatement: z.string().trim().max(6000).optional(),
+      enhanceWithAi: z.boolean().optional().default(true),
     }),
   }),
   z.object({
@@ -168,6 +185,8 @@ export const AgentProposalSchema = z.discriminatedUnion("actionType", [
       salaryRange: z.string().trim().max(120).optional(),
       department: z.string().trim().max(120).optional(),
       isActive: z.boolean().optional(),
+      technicalProblemStatement: z.string().trim().max(6000).optional(),
+      enhanceDescription: z.boolean().optional().default(false),
     }),
   }),
   z.object({
@@ -250,6 +269,55 @@ export interface HiringAnalyticsSnapshot {
   bottlenecks: string[];
 }
 
+export interface DeepInspectCandidate {
+  applicationId: string;
+  fullName: string;
+  email: string;
+  roleTitle: string;
+  status: string;
+  aiScore: number | null;
+  location: string | null;
+  portfolioUrl: string | null;
+  coverLetter: string | null;
+  resumeSignedUrl: string | null;
+  resumeText: string | null;
+  finalInterview: {
+    status: string | null;
+    scheduledAt: string | null;
+    recommendation: string | null;
+    roleFitScore: number | null;
+    confidencePct: number | null;
+    feedback: string | null;
+    transcript: string | null;
+  } | null;
+}
+
+export interface AgentMetricItem {
+  label: string;
+  value: string;
+  subtext?: string;
+  tone?: "default" | "accent" | "success" | "warning" | "danger";
+}
+
+export interface AgentDataTableColumn {
+  key: string;
+  label: string;
+  align?: "left" | "center" | "right";
+  kind?: "text" | "score" | "status" | "badge" | "date";
+}
+
+export interface AgentDataTableRow {
+  applicationId?: string;
+  cells: Record<string, string | number | null>;
+}
+
+export interface AgentDataTable {
+  title: string;
+  subtitle?: string;
+  columns: AgentDataTableColumn[];
+  rows: AgentDataTableRow[];
+}
+
 export interface AgentPlanResponse {
   assistantMessage: string;
   summaryBullets: string[];
@@ -257,6 +325,9 @@ export interface AgentPlanResponse {
   comparison: ComparisonRow[];
   interviewQuestions: InterviewQuestionSet | null;
   analytics: HiringAnalyticsSnapshot | null;
+  metrics: AgentMetricItem[];
+  tables: AgentDataTable[];
+  deepInspect: DeepInspectCandidate[];
   proposals: AgentProposal[];
   warnings: string[];
 }
@@ -270,6 +341,7 @@ interface RawJobRow {
   location: string;
   salary_range: string | null;
   department: string | null;
+  technical_problem_statement?: string | null;
   is_active: boolean;
   created_at: string;
 }
@@ -281,6 +353,9 @@ interface RawApplicationRow {
   email: string;
   phone: string | null;
   cover_letter?: string | null;
+  resume_url?: string | null;
+  resume_text?: string | null;
+  portfolio_url?: string | null;
   status: string;
   ai_score: number | null;
   ai_feedback: string | null;
@@ -289,12 +364,15 @@ interface RawApplicationRow {
   interviews?: Array<{ ai_score?: number | null }>;
   technical_assessments?: Array<{ status?: string; ai_score?: number | null }>;
   final_interviews?: Array<{
+    id?: string;
     status?: string;
     ai_confidence_score?: number | null;
     ai_role_fit_score?: number | null;
     ai_recommendation?: string | null;
     ai_feedback?: string | null;
     scheduled_at?: string | null;
+    transcript?: string | null;
+    created_at?: string | null;
   }>;
 }
 
@@ -576,7 +654,100 @@ function buildSmartCandidateContext(params: {
     noScore: appsCountBy(params.apps, (a) => typeof a.ai_score !== "number"),
   };
 
-  return { focusDossiers, compactRoster, scoreBuckets };
+  const topMatch = ranked[0];
+  return {
+    focusDossiers,
+    compactRoster,
+    scoreBuckets,
+    topFocusApp: topMatch?.app ?? null,
+    topFocusRelevance: topMatch?.relevance ?? 0,
+  };
+}
+
+function shouldIncludeDeepInspectContext(prompt: string): boolean {
+  const lower = prompt.toLowerCase();
+  return /\b(resume|cv|transcript|inspect|deep|portfolio|cover letter|github|linkedin|links|full text|read|download|open resume|interview transcript)\b/.test(
+    lower
+  );
+}
+
+function normalizeResumesStoragePath(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  const marker = "/resumes/";
+  const idx = trimmed.indexOf(marker);
+  if (idx >= 0) {
+    return trimmed.slice(idx + marker.length).split("?")[0];
+  }
+  return trimmed.replace(/^resumes\//i, "");
+}
+
+async function resolveSignedResumeUrl(
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  resumeUrl?: string | null
+): Promise<string | null> {
+  if (!resumeUrl || !resumeUrl.trim()) return null;
+  const trimmed = resumeUrl.trim();
+  if (/^https?:\/\//i.test(trimmed) && !trimmed.includes("/storage/v1/object/")) {
+    return trimmed;
+  }
+  try {
+    const storagePath = normalizeResumesStoragePath(trimmed);
+    const { data, error } = await supabase.storage
+      .from("resumes")
+      .createSignedUrl(storagePath, 3600);
+    if (error || !data?.signedUrl) {
+      return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+    }
+    return data.signedUrl;
+  } catch {
+    return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+  }
+}
+
+async function hydrateDeepInspectCandidates(
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  ids: string[],
+  appMap: Map<string, RawApplicationRow>
+): Promise<DeepInspectCandidate[]> {
+  const uniqueIds = Array.from(new Set(ids)).slice(0, 3);
+  const resolved = await Promise.all(
+    uniqueIds.map(async (id): Promise<DeepInspectCandidate | null> => {
+      const row = appMap.get(id);
+      if (!row) return null;
+      const latestFinal = (row.final_interviews || [])[0];
+      const resumeSignedUrl = await resolveSignedResumeUrl(supabase, row.resume_url);
+      return {
+        applicationId: row.id,
+        fullName: row.full_name,
+        email: row.email,
+        roleTitle: getJobTitle(row),
+        status: row.status,
+        aiScore: typeof row.ai_score === "number" ? row.ai_score : null,
+        location: extractCandidateLocation(row),
+        portfolioUrl: row.portfolio_url?.trim() || null,
+        coverLetter: row.cover_letter ? row.cover_letter.trim().slice(0, 4000) : null,
+        resumeSignedUrl,
+        resumeText: row.resume_text ? row.resume_text.trim().slice(0, 12000) : null,
+        finalInterview: latestFinal
+          ? {
+              status: latestFinal.status || null,
+              scheduledAt: latestFinal.scheduled_at || null,
+              recommendation: latestFinal.ai_recommendation || null,
+              roleFitScore: latestFinal.ai_role_fit_score ?? null,
+              confidencePct:
+                typeof latestFinal.ai_confidence_score === "number"
+                  ? Math.round(latestFinal.ai_confidence_score * 100)
+                  : null,
+              feedback: latestFinal.ai_feedback || null,
+              transcript: latestFinal.transcript
+                ? latestFinal.transcript.trim().slice(0, 12000)
+                : null,
+            }
+          : null,
+      };
+    })
+  );
+  return resolved.filter((item): item is DeepInspectCandidate => item !== null);
 }
 
 function sanitizeArrayOfStrings(value: unknown): string[] {
@@ -584,6 +755,111 @@ function sanitizeArrayOfStrings(value: unknown): string[] {
   return value
     .map((v) => (typeof v === "string" ? v.trim() : ""))
     .filter((v) => v.length > 0);
+}
+
+function inferColumnKind(key: string, label: string): AgentDataTableColumn["kind"] {
+  const joined = `${key} ${label}`.toLowerCase();
+  if (/(score|fit|pct|percent|confidence)/.test(joined)) return "score";
+  if (/(status|stage|recommendation|verdict)/.test(joined)) return "status";
+  if (/(role|type|location|round)/.test(joined)) return "badge";
+  if (/(date|applied|scheduled)/.test(joined)) return "date";
+  return "text";
+}
+
+function matchCandidateByCellValues(
+  cells: Record<string, string | number | null>,
+  apps: RawApplicationRow[]
+): string | undefined {
+  const nameOrEmailValues = Object.entries(cells)
+    .filter(([k]) => /(name|candidate|applicant|email)/i.test(k))
+    .map(([, v]) => (typeof v === "string" ? v.trim().toLowerCase() : ""))
+    .filter((v) => v.length >= 3);
+
+  for (const needle of nameOrEmailValues) {
+    const exact = apps.find(
+      (a) =>
+        a.full_name.trim().toLowerCase() === needle ||
+        a.email.trim().toLowerCase() === needle
+    );
+    if (exact) return exact.id;
+  }
+  return undefined;
+}
+
+function extractFallbackMarkdownTables(
+  text: string,
+  apps: RawApplicationRow[]
+): { cleanedText: string; extractedTables: AgentDataTable[] } {
+  const lines = text.split(/\r?\n/);
+  const extractedTables: AgentDataTable[] = [];
+  const keptLines: string[] = [];
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    const nextLine = (lines[i + 1] || "").trim();
+    const isHeaderRow = line.includes("|") && line.replace(/[^|]/g, "").length >= 2;
+    const isSeparatorRow =
+      nextLine.includes("|") && /^\|?[\s:-]+(\|[\s:-]+)+\|?$/.test(nextLine);
+
+    if (isHeaderRow && isSeparatorRow) {
+      const splitPipeRow = (rowStr: string): string[] =>
+        rowStr
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+
+      const headers = splitPipeRow(line);
+      const columns: AgentDataTableColumn[] = headers.map((label, idx) => {
+        const key =
+          label
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "_")
+            .replace(/^_|_$/g, "") || `col_${idx + 1}`;
+        const kind = inferColumnKind(key, label);
+        return {
+          key,
+          label: label || `Column ${idx + 1}`,
+          align: kind === "score" ? "right" : "left",
+          kind,
+        };
+      });
+
+      const rows: AgentDataTableRow[] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim().includes("|")) {
+        const rawCells = splitPipeRow(lines[i].trim());
+        const cells: Record<string, string | number | null> = {};
+        columns.forEach((col, cIdx) => {
+          const val = rawCells[cIdx] ?? "";
+          cells[col.key] = val === "" ? null : val;
+        });
+        rows.push({
+          applicationId: matchCandidateByCellValues(cells, apps),
+          cells,
+        });
+        i += 1;
+      }
+
+      if (columns.length >= 2 && rows.length > 0) {
+        extractedTables.push({
+          title: "Structured Breakdown",
+          columns,
+          rows,
+        });
+      }
+      continue;
+    }
+
+    keptLines.push(lines[i]);
+    i += 1;
+  }
+
+  return {
+    cleanedText: keptLines.join("\n").replace(/\n{3,}/g, "\n\n").trim(),
+    extractedTables,
+  };
 }
 
 function buildCandidatesPreview(
@@ -616,13 +892,13 @@ export async function planHiringAgentCommand(
     supabase
       .from("jobs")
       .select(
-        "id, title, description, requirements, type, location, salary_range, department, is_active, created_at"
+        "id, title, description, requirements, type, location, salary_range, department, technical_problem_statement, is_active, created_at"
       )
       .order("created_at", { ascending: false }),
     supabase
       .from("applications")
       .select(
-        "id, job_id, full_name, email, phone, cover_letter, status, ai_score, ai_feedback, created_at, jobs(id, title), final_interviews(status, ai_confidence_score, ai_role_fit_score, ai_recommendation, ai_feedback, scheduled_at)"
+        "id, job_id, full_name, email, phone, cover_letter, resume_url, resume_text, portfolio_url, status, ai_score, ai_feedback, created_at, jobs(id, title), final_interviews(id, status, ai_confidence_score, ai_role_fit_score, ai_recommendation, ai_feedback, scheduled_at, transcript)"
       )
       .order("created_at", { ascending: false })
       .limit(300),
@@ -660,14 +936,39 @@ export async function planHiringAgentCommand(
     requirements: (j.requirements || []).slice(0, 8),
   }));
 
-  const { focusDossiers, compactRoster, scoreBuckets } =
-    buildSmartCandidateContext({
-      apps,
-      jobs,
-      prompt: input.prompt,
-      history: input.history,
-      activeJobId: input.activeJobId,
-    });
+  const {
+    focusDossiers,
+    compactRoster,
+    scoreBuckets,
+    topFocusApp,
+    topFocusRelevance,
+  } = buildSmartCandidateContext({
+    apps,
+    jobs,
+    prompt: input.prompt,
+    history: input.history,
+    activeJobId: input.activeJobId,
+  });
+
+  const deepContextRequested = shouldIncludeDeepInspectContext(input.prompt);
+  const focusedDeepContext =
+    deepContextRequested && topFocusApp && topFocusRelevance >= 80
+      ? {
+          id: topFocusApp.id,
+          name: topFocusApp.full_name,
+          portfolioUrl: topFocusApp.portfolio_url || null,
+          hasResumeFile: Boolean(topFocusApp.resume_url),
+          resumeExcerpt: topFocusApp.resume_text
+            ? topFocusApp.resume_text.replace(/\s+/g, " ").trim().slice(0, 1200)
+            : null,
+          finalInterviewTranscriptExcerpt: (topFocusApp.final_interviews || [])[0]
+            ?.transcript
+            ? (topFocusApp.final_interviews || [])[0]!.transcript!.replace(/\s+/g, " ")
+                .trim()
+                .slice(0, 1200)
+            : null,
+        }
+      : null;
 
   const systemPrompt = `You are Lilly, RootedAI's Principal Technical Recruiter & Autonomous Hiring Agent inside /admin-hiring.
 You receive natural-language commands from the hiring manager, conversation history, pre-computed pipeline analytics, detailed candidate dossiers (with resume evaluations & Final Interview feedback), and the prioritized candidate roster.
@@ -677,6 +978,21 @@ You MUST respond with valid JSON ONLY (no markdown fences) matching this exact c
   "assistantMessage": "Clear, insightful explanation backed by real candidate evidence, scores, and specific rationale.",
   "summaryBullets": ["concrete, data-backed bullet points citing names, scores, or numbers"],
   "includeAnalytics": false,
+  "metrics": [
+    { "label": "Short KPI label", "value": "Concise stat (e.g. 14 / 38)", "subtext": "optional context", "tone": "default" | "accent" | "success" | "warning" | "danger" }
+  ],
+  "tables": [
+    {
+      "title": "Table title (e.g. Top AI Assessed Candidates)",
+      "subtitle": "optional brief note",
+      "columns": [
+        { "key": "col_key", "label": "Display Header", "align": "left" | "center" | "right", "kind": "text" | "score" | "status" | "badge" | "date" }
+      ],
+      "rows": [
+        { "applicationId": "exact UUID if row is a candidate else null", "cells": { "col_key": "value or number" } }
+      ]
+    }
+  ],
   "uiCommand": {
     "tab": "applications" | "screener" | "jobs" | "usage" | null,
     "search": "string or null",
@@ -702,19 +1018,18 @@ You MUST respond with valid JSON ONLY (no markdown fences) matching this exact c
       { "question": "Deep role-specific technical/architectural probe referencing candidate background", "whyAsk": "Specific claim or gap in their profile to validate", "whatToLookFor": "Concrete green-flag vs red-flag answer signals" }
     ]
   },
+  "deepInspectIds": ["optional array of up to 3 candidate UUIDs when recruiter asks to inspect/read full resume, portfolio, or interview transcript"],
   "proposals": [
-    // Include ONLY when user asks to create/modify/move/schedule/email/reject/delete.
+    // Include ONLY when user asks to create/modify/move/schedule/email/reject/rerun/delete.
     // Supported actionType values:
     // 1) "bulk_status_update": { actionType, title, description, riskLevel: "low"|"medium", targetStatus, applicationIds: [UUIDs] }
-    // 2) "bulk_email": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, alsoUpdateStatus?: Status|null, cc?: ["email@domain.com"] }
-    //    (Supports {{name}}, {{role}}, {{score}} placeholders! Always set cc if user asks to CC anyone.)
-    // 3) "bulk_reject": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, reason, skipAlreadyRejected: true, cc?: ["email@domain.com"] }
-    //    (Supports {{name}}, {{role}}, {{reason}} placeholders! Always set cc if user asks to CC anyone.)
-    // 4) "schedule_final_interview": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], scheduledAtIso: "ISO-8601 UTC string", subjectTemplate, bodyTemplate, cc?: ["email@domain.com"] }
-    //    (Supports {{name}}, {{role}}, {{scheduledAt}} placeholders! Always set cc if user asks to CC anyone.)
-    // 5) "create_job": { actionType, title, description, riskLevel: "low", job: { title, description, requirements: [...], type, location, salaryRange, department, isActive: true } }
-    // 6) "update_job": { actionType, title, description, riskLevel: "medium", jobId: UUID, updates: { title?, description?, requirements?, type?, location?, salaryRange?, department?, isActive? } }
-    // 7) "delete_applications": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs] }
+    // 2) "bulk_email": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, alsoUpdateStatus?: Status|null, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{score}})
+    // 3) "bulk_reject": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs], subjectTemplate, bodyTemplate, reason, skipAlreadyRejected: true, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{reason}})
+    // 4) "schedule_final_interview": { actionType, title, description, riskLevel: "medium", applicationIds: [UUIDs], scheduledAtIso: "ISO-8601 UTC string", subjectTemplate, bodyTemplate, replyTo?: "email", cc?: ["email"] } (supports {{name}}, {{role}}, {{scheduledAt}})
+    // 5) "rerun_ai_round": { actionType, title, description, riskLevel: "low", round: "resume"|"final_interview", applicationIds: [UUIDs] } (use when recruiter asks to re-run/rescore/re-evaluate AI resume screening or AI final interview evaluation)
+    // 6) "create_job": { actionType, title, description, riskLevel: "low", job: { title, description, requirements: [...], type, location, salaryRange, department, technicalProblemStatement?, enhanceWithAi: true, isActive: true } }
+    // 7) "update_job": { actionType, title, description, riskLevel: "medium", jobId: UUID, updates: { title?, description?, requirements?, type?, location?, salaryRange?, department?, technicalProblemStatement?, enhanceDescription?, isActive? } }
+    // 8) "delete_applications": { actionType, title, description, riskLevel: "high", applicationIds: [UUIDs] }
   ]
 }
 
@@ -725,7 +1040,8 @@ CRITICAL INTELLIGENCE & ACCURACY RULES:
 4. PIPELINE RULES: Valid statuses are ONLY: Applied, AI Assessed, Final Interview, Offer Sent, Hired, Rejected. RootedAI uses a streamlined Final-Interview-only workflow — NEVER propose Communication Round or Technical Round. Candidates below score 50 may be auto-marked Rejected without email, whereas 50+ candidates require explicit recruiter review; NEVER propose sending rejection emails (bulk_reject) unless the recruiter explicitly asks to email candidates — use bulk_status_update when only changing status.
 5. CC EMAIL SUPPORT: Whenever the recruiter mentions CC / carbon copy / copying team members or founders on an email, bulk rejection, or interview invite, include all valid CC addresses in "cc": ["..."] on the proposal!
 6. TIMEZONE & BOOKING: Default recruiter local timezone is IST (Asia/Kolkata, UTC+05:30). Convert relative dates/times like "tomorrow 3pm" accurately into UTC ISO-8601 "scheduledAtIso" using CURRENT_TIME_UTC / CURRENT_TIME_IST. When the recruiter asks to include a Calendly link or schedule a call via Calendly, include ${CALENDLY_URL} in the drafted email.
-7. PURE QUESTIONS VS ACTIONS: For pure questions, comparisons, filtering, analytics, or interview questions, set "proposals": []. Populate "uiCommand" when asked to filter/open/view candidates. Set "includeAnalytics": true when asked for pipeline stats/bottlenecks/overview.`;
+7. PURE QUESTIONS VS ACTIONS: For pure questions, comparisons, filtering, analytics, or interview questions, set "proposals": []. Populate "uiCommand" when asked to filter/open/view candidates. Set "includeAnalytics": true when asked for pipeline stats/bottlenecks/overview.
+8. DATA-WISE TABLES & METRICS: Whenever listing 2+ candidates, ranking applicants, showing stage/role/location breakdowns, auditing round scores, or responding to list/rank/table/breakdown prompts, ALWAYS populate "tables" with crisp columns + real candidate applicationId values and populate "metrics" with 2-4 summary KPI tiles. NEVER embed ASCII/markdown pipe tables in assistantMessage; keep assistantMessage concise and insight-led.`;
 
   const nowUtc = new Date();
   const nowIst = nowUtc.toLocaleString("en-IN", {
@@ -756,7 +1072,7 @@ ${JSON.stringify(focusDossiers)}
 
 CANDIDATE_ROSTER (${compactRoster.length} prioritized of ${apps.length} total):
 ${JSON.stringify(compactRoster)}
-
+${focusedDeepContext ? `\nFOCUSED_DEEP_INSPECT:\n${JSON.stringify(focusedDeepContext)}\n` : ""}
 RECRUITER_COMMAND:
 ${input.prompt}`;
 
@@ -772,10 +1088,146 @@ ${input.prompt}`;
 
   const warnings: string[] = [];
 
-  const assistantMessage =
+  const rawAssistantText =
     typeof raw.assistantMessage === "string" && raw.assistantMessage.trim()
       ? raw.assistantMessage.trim()
       : "Analyzed your command against the current hiring pipeline.";
+
+  const { cleanedText, extractedTables } = extractFallbackMarkdownTables(
+    rawAssistantText,
+    apps
+  );
+  const assistantMessage =
+    cleanedText || "Structured data summary prepared below.";
+
+  const metrics: AgentMetricItem[] = [];
+  if (Array.isArray(raw.metrics)) {
+    for (const item of raw.metrics.slice(0, 6)) {
+      if (!item || typeof item !== "object") continue;
+      const m = item as Record<string, unknown>;
+      const label = typeof m.label === "string" ? m.label.trim() : "";
+      const value =
+        typeof m.value === "string" || typeof m.value === "number"
+          ? String(m.value).trim()
+          : "";
+      if (!label || !value) continue;
+      const rawTone = typeof m.tone === "string" ? m.tone.trim().toLowerCase() : "";
+      const tone: AgentMetricItem["tone"] =
+        rawTone === "accent" ||
+        rawTone === "success" ||
+        rawTone === "warning" ||
+        rawTone === "danger"
+          ? rawTone
+          : "default";
+      metrics.push({
+        label,
+        value,
+        subtext:
+          typeof m.subtext === "string" && m.subtext.trim()
+            ? m.subtext.trim()
+            : undefined,
+        tone,
+      });
+    }
+  }
+
+  const tables: AgentDataTable[] = [];
+  if (Array.isArray(raw.tables)) {
+    for (const rawTbl of raw.tables.slice(0, 3)) {
+      if (!rawTbl || typeof rawTbl !== "object") continue;
+      const t = rawTbl as Record<string, unknown>;
+      const title =
+        typeof t.title === "string" && t.title.trim()
+          ? t.title.trim()
+          : "Hiring Data Table";
+      const subtitle =
+        typeof t.subtitle === "string" && t.subtitle.trim()
+          ? t.subtitle.trim()
+          : undefined;
+
+      const columns: AgentDataTableColumn[] = [];
+      if (Array.isArray(t.columns)) {
+        for (const rawCol of t.columns.slice(0, 8)) {
+          if (typeof rawCol === "string" && rawCol.trim()) {
+            const key = rawCol.trim();
+            columns.push({
+              key,
+              label: key,
+              kind: inferColumnKind(key, key),
+            });
+          } else if (rawCol && typeof rawCol === "object") {
+            const c = rawCol as Record<string, unknown>;
+            const key = typeof c.key === "string" ? c.key.trim() : "";
+            const label =
+              typeof c.label === "string" && c.label.trim()
+                ? c.label.trim()
+                : key;
+            if (!key) continue;
+            const kindRaw = typeof c.kind === "string" ? c.kind.trim().toLowerCase() : "";
+            const kind: AgentDataTableColumn["kind"] =
+              kindRaw === "text" ||
+              kindRaw === "score" ||
+              kindRaw === "status" ||
+              kindRaw === "badge" ||
+              kindRaw === "date"
+                ? kindRaw
+                : inferColumnKind(key, label);
+            const alignRaw = typeof c.align === "string" ? c.align.trim().toLowerCase() : "";
+            const align: AgentDataTableColumn["align"] =
+              alignRaw === "left" || alignRaw === "center" || alignRaw === "right"
+                ? alignRaw
+                : kind === "score"
+                ? "right"
+                : "left";
+            columns.push({ key, label, align, kind });
+          }
+        }
+      }
+
+      const rows: AgentDataTableRow[] = [];
+      if (Array.isArray(t.rows)) {
+        for (const rawRow of t.rows.slice(0, 50)) {
+          if (!rawRow || typeof rawRow !== "object") continue;
+          const rObj = rawRow as Record<string, unknown>;
+          const rawCells =
+            rObj.cells && typeof rObj.cells === "object"
+              ? (rObj.cells as Record<string, unknown>)
+              : rObj;
+          const cells: Record<string, string | number | null> = {};
+          for (const col of columns) {
+            const val = rawCells[col.key];
+            if (typeof val === "number" || typeof val === "string") {
+              cells[col.key] = val;
+            } else if (typeof val === "boolean") {
+              cells[col.key] = val ? "Yes" : "No";
+            } else {
+              cells[col.key] = null;
+            }
+          }
+          const explicitAppId =
+            typeof rObj.applicationId === "string" && appMap.has(rObj.applicationId)
+              ? rObj.applicationId
+              : typeof rawCells.applicationId === "string" &&
+                appMap.has(rawCells.applicationId)
+              ? rawCells.applicationId
+              : matchCandidateByCellValues(cells, apps);
+
+          rows.push({
+            applicationId: explicitAppId,
+            cells,
+          });
+        }
+      }
+
+      if (columns.length > 0 && rows.length > 0) {
+        tables.push({ title, subtitle, columns, rows });
+      }
+    }
+  }
+
+  if (tables.length === 0 && extractedTables.length > 0) {
+    tables.push(...extractedTables);
+  }
 
   const summaryBullets = sanitizeArrayOfStrings(raw.summaryBullets);
   const includeAnalytics = Boolean(raw.includeAnalytics);
@@ -985,13 +1437,37 @@ ${input.prompt}`;
           p.alsoUpdateStatus = matchedStatus ?? null;
         }
       }
+      if (p.actionType === "rerun_ai_round") {
+        const rawRound = String(p.round || "").trim().toLowerCase();
+        if (rawRound.includes("final") || rawRound.includes("interview")) {
+          p.round = "final_interview";
+        } else {
+          p.round = "resume";
+        }
+      }
       if (p.actionType === "create_job" && p.job && typeof p.job === "object") {
         const j = { ...(p.job as Record<string, unknown>) };
         if (j.salaryRange === null) j.salaryRange = "";
         if (j.department === null || !String(j.department || "").trim()) {
           j.department = "Engineering";
         }
+        if (j.technicalProblemStatement === null) {
+          delete j.technicalProblemStatement;
+        }
+        if (typeof j.enhanceWithAi !== "boolean") {
+          j.enhanceWithAi = true;
+        }
         p.job = j;
+      }
+      if (p.actionType === "update_job" && p.updates && typeof p.updates === "object") {
+        const u = { ...(p.updates as Record<string, unknown>) };
+        if (u.technicalProblemStatement === null) {
+          delete u.technicalProblemStatement;
+        }
+        if (u.enhanceDescription === null) {
+          u.enhanceDescription = false;
+        }
+        p.updates = u;
       }
 
       const parsed = AgentProposalSchema.safeParse(p);
@@ -1005,6 +1481,22 @@ ${input.prompt}`;
     });
   }
 
+  const requestedInspectIds = sanitizeArrayOfStrings(raw.deepInspectIds).filter((id) =>
+    appMap.has(id)
+  );
+  if (
+    requestedInspectIds.length === 0 &&
+    deepContextRequested &&
+    topFocusApp &&
+    topFocusRelevance >= 90
+  ) {
+    requestedInspectIds.push(topFocusApp.id);
+  }
+  const deepInspect =
+    requestedInspectIds.length > 0
+      ? await hydrateDeepInspectCandidates(supabase, requestedInspectIds, appMap)
+      : [];
+
   return {
     assistantMessage,
     summaryBullets,
@@ -1012,6 +1504,9 @@ ${input.prompt}`;
     comparison,
     interviewQuestions,
     analytics: includeAnalytics ? analyticsSnapshot : null,
+    metrics,
+    tables,
+    deepInspect,
     proposals,
     warnings,
   };
@@ -1040,6 +1535,181 @@ export interface ExecutedActionResult {
 export interface RollbackStatusEntry {
   applicationId: string;
   previousStatus: ApplicationStatus;
+}
+
+async function enhanceJobFieldsWithAi(params: {
+  title: string;
+  description: string;
+  requirements?: string[];
+  type?: string;
+  location?: string;
+  department?: string;
+}): Promise<{ description: string; requirements: string[] }> {
+  const fallbackReqs =
+    params.requirements && params.requirements.length > 0
+      ? params.requirements
+      : [];
+  try {
+    const raw = await callGroqJson({
+      model: GROQ_AGENT_MODELS[0],
+      fallbackModels: GROQ_AGENT_MODELS.slice(1),
+      systemPrompt: `You are RootedAI's Executive Technical Recruiter. Polish job postings for our engineering-first AI systems studio.
+Return valid JSON ONLY:
+{
+  "description": "Plain text ONLY (NO markdown #, **, or * bullets). Use ALL-CAPS section headers: ABOUT ROOTEDAI, ABOUT THE ROLE, KEY RESPONSIBILITIES (use • bullets), and WHAT WE OFFER (use • bullets).",
+  "requirements": ["10 to 15 crisp skills/qualifications strings (e.g. 'TypeScript & Next.js', 'Production LLM Systems')"]
+}`,
+      userPrompt: JSON.stringify({
+        title: params.title,
+        draftDescription: params.description,
+        existingRequirements: fallbackReqs,
+        type: params.type || "Full-time",
+        location: params.location || "Remote",
+        department: params.department || "Engineering",
+      }),
+      maxTokens: 1400,
+      functionName: "hiring-agent-enhance-job",
+      reasoningEffort: "low",
+    });
+
+    const polishedDesc =
+      typeof raw.description === "string" && raw.description.trim().length > 40
+        ? raw.description.trim()
+        : params.description;
+    const polishedReqs = Array.isArray(raw.requirements)
+      ? raw.requirements
+          .map((r) => (typeof r === "string" ? r.trim() : ""))
+          .filter((r) => r.length > 0)
+          .slice(0, 20)
+      : fallbackReqs;
+
+    return {
+      description: polishedDesc,
+      requirements: polishedReqs.length > 0 ? polishedReqs : fallbackReqs,
+    };
+  } catch (err) {
+    console.warn("enhanceJobFieldsWithAi fallback triggered:", err);
+    return {
+      description: params.description,
+      requirements: fallbackReqs,
+    };
+  }
+}
+
+async function evaluateFinalInterviewTranscriptWithAi(params: {
+  candidateName: string;
+  roleTitle: string;
+  roleDescription: string;
+  requirements: string[];
+  transcript: string;
+}) {
+  const raw = await callGroqJson({
+    model: GROQ_AGENT_MODELS[0],
+    fallbackModels: GROQ_AGENT_MODELS.slice(1),
+    systemPrompt: `You are RootedAI's Chief Technical Architect & Hiring Bar Raiser. Evaluate this Final Interview transcript rigorously.
+Return valid JSON ONLY:
+{
+  "technical_score": 0,
+  "communication_score": 0,
+  "behaviour_score": 0,
+  "culture_fit_score": 0,
+  "recommendation": "Strong Hire" | "Hire" | "No Hire",
+  "reasoning_summary": "3-5 sentence crisp evidence-backed summary referencing specific answers or gaps."
+}
+Each score MUST be an integer from 0 to 10.`,
+    userPrompt: `CANDIDATE: ${params.candidateName}
+ROLE: ${params.roleTitle}
+REQUIREMENTS: ${params.requirements.join(", ")}
+ROLE_CONTEXT: ${params.roleDescription.slice(0, 1000)}
+
+INTERVIEW_TRANSCRIPT:
+${params.transcript.slice(0, 11000)}`,
+    maxTokens: 900,
+    functionName: "hiring-agent-rerun-final-interview",
+    reasoningEffort: "low",
+  });
+
+  const clamp10 = (val: unknown): number => {
+    const n = typeof val === "number" ? val : Number(val);
+    if (!Number.isFinite(n)) return 5;
+    return Math.max(0, Math.min(10, Math.round(n)));
+  };
+
+  const technical_score = clamp10(raw.technical_score);
+  const communication_score = clamp10(raw.communication_score);
+  const behaviour_score = clamp10(raw.behaviour_score);
+  const culture_fit_score = clamp10(raw.culture_fit_score);
+  const avg =
+    Math.round(
+      ((technical_score +
+        communication_score +
+        behaviour_score +
+        culture_fit_score) /
+        4) *
+        10
+    ) / 10;
+
+  const recRaw = String(raw.recommendation || "").trim();
+  const recommendation: "Strong Hire" | "Hire" | "No Hire" =
+    recRaw === "Strong Hire" || recRaw === "Hire" || recRaw === "No Hire"
+      ? recRaw
+      : avg >= 8
+      ? "Strong Hire"
+      : avg >= 6
+      ? "Hire"
+      : "No Hire";
+
+  const feedbackObj = {
+    technical_score,
+    communication_score,
+    behaviour_score,
+    culture_fit_score,
+    recommendation,
+    reasoning_summary:
+      typeof raw.reasoning_summary === "string" && raw.reasoning_summary.trim()
+        ? raw.reasoning_summary.trim()
+        : "Evaluated final interview transcript against role requirements.",
+  };
+
+  return {
+    feedbackObj,
+    roleFitScore: avg,
+    recommendation,
+  };
+}
+
+async function downloadResumeBufferForApplication(
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  resumeUrl?: string | null
+): Promise<{ buffer: Buffer; fileName: string } | null> {
+  if (!resumeUrl || !resumeUrl.trim()) return null;
+  const trimmed = resumeUrl.trim();
+  const storagePath = normalizeResumesStoragePath(trimmed);
+  const guessName = storagePath.split("/").pop() || "resume.pdf";
+
+  if (/^https?:\/\//i.test(trimmed) && !trimmed.includes("/storage/v1/object/")) {
+    const res = await fetch(trimmed);
+    if (!res.ok) return null;
+    const arr = await res.arrayBuffer();
+    return { buffer: Buffer.from(arr), fileName: guessName };
+  }
+
+  const { data, error } = await supabase.storage
+    .from("resumes")
+    .download(storagePath);
+  if (!error && data) {
+    const arr = await data.arrayBuffer();
+    return { buffer: Buffer.from(arr), fileName: guessName };
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    const res = await fetch(trimmed);
+    if (res.ok) {
+      const arr = await res.arrayBuffer();
+      return { buffer: Buffer.from(arr), fileName: guessName };
+    }
+  }
+  return null;
 }
 
 export async function executeHiringAgentActions(
@@ -1348,6 +2018,7 @@ export async function executeHiringAgentActions(
                 body,
                 jobTitle: roleTitle,
               }),
+              replyTo: proposal.replyTo || undefined,
               fromName: "RootedAI Hiring Team",
             });
 
@@ -1489,17 +2160,248 @@ export async function executeHiringAgentActions(
         continue;
       }
 
+      if (proposal.actionType === "rerun_ai_round") {
+        if (proposal.round === "resume") {
+          const { data: appRows, error: fetchErr } = await supabase
+            .from("applications")
+            .select(
+              "id, job_id, full_name, email, status, ai_score, resume_url, resume_text, jobs(id, title, description, requirements, type, location, salary_range, department, is_active)"
+            )
+            .in("id", proposal.applicationIds);
+          if (fetchErr) throw new Error(fetchErr.message);
+
+          type RawRerunAppRow = Omit<RawApplicationRow, "jobs"> & {
+            jobs: RawJobRow | Array<RawJobRow> | null;
+          };
+          const rows = (appRows || []) as unknown as RawRerunAppRow[];
+
+          let completed = 0;
+          const details: string[] = [];
+
+          for (const row of rows) {
+            try {
+              const rawJob = Array.isArray(row.jobs) ? row.jobs[0] : row.jobs;
+              if (!rawJob) {
+                throw new Error("Associated job record not found");
+              }
+              const parsedJob = JobRecordSchema.parse({
+                id: rawJob.id,
+                title: rawJob.title,
+                description: rawJob.description || "",
+                requirements: rawJob.requirements || [],
+                type: rawJob.type || "Full-time",
+                location: rawJob.location || "Remote",
+                salary_range: rawJob.salary_range ?? null,
+                department: rawJob.department ?? null,
+                is_active: rawJob.is_active ?? true,
+              });
+
+              let extractedContent: {
+                text: string;
+                emails: string[];
+                links: string[];
+                pageCount: number | null;
+                fileType: string;
+              };
+
+              const downloaded = await downloadResumeBufferForApplication(
+                supabase,
+                row.resume_url
+              );
+              if (downloaded) {
+                extractedContent = await extractResumeContent(
+                  downloaded.buffer,
+                  downloaded.fileName
+                );
+                if (!extractedContent.text.trim() && row.resume_text) {
+                  extractedContent = {
+                    ...extractedContent,
+                    text: row.resume_text.trim(),
+                  };
+                }
+              } else if (row.resume_text && row.resume_text.trim()) {
+                const fallbackText = row.resume_text.trim();
+                extractedContent = {
+                  text: fallbackText,
+                  emails: [],
+                  links: [],
+                  pageCount: null,
+                  fileType: "txt",
+                };
+              } else {
+                throw new Error("No resume file or extracted resume text found");
+              }
+
+              const insight = await analyzeResumeForRole(
+                extractedContent,
+                parsedJob
+              );
+              const formattedFeedback = formatInsightFeedback(insight);
+              const prevScore = row.ai_score;
+              const nextScore = Math.round(insight.scores.matchScore);
+              const extractedText = extractedContent.text;
+
+              const statusEligibleForAutoUpdate =
+                row.status === "Applied" ||
+                row.status === "AI Assessed" ||
+                row.status === "Rejected";
+              const nextStatus = statusEligibleForAutoUpdate
+                ? nextScore < 50
+                  ? "Rejected"
+                  : "AI Assessed"
+                : row.status;
+
+              if (
+                statusEligibleForAutoUpdate &&
+                nextStatus !== row.status &&
+                APPLICATION_STATUSES.includes(row.status as ApplicationStatus)
+              ) {
+                rollbackStatusUpdates.push({
+                  applicationId: row.id,
+                  previousStatus: row.status as ApplicationStatus,
+                });
+              }
+
+              const { error: updErr } = await supabase
+                .from("applications")
+                .update({
+                  ai_score: nextScore,
+                  ai_feedback: formattedFeedback,
+                  resume_text: extractedText,
+                  status: nextStatus,
+                })
+                .eq("id", row.id);
+              if (updErr) throw new Error(updErr.message);
+
+              completed += 1;
+              details.push(
+                `${row.full_name}: Resume AI ${prevScore ?? "N/A"} -> ${nextScore}/100 (${nextStatus})`
+              );
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : "Re-run failed";
+              details.push(`${row.full_name || "Candidate"}: FAILED — ${msg}`);
+            }
+          }
+
+          results.push({
+            proposalId: proposal.id,
+            actionType: proposal.actionType,
+            title: proposal.title,
+            status:
+              completed === rows.length
+                ? "success"
+                : completed > 0
+                ? "partial"
+                : "failed",
+            summary: `Re-evaluated Resume AI round for ${completed}/${rows.length} candidate(s).`,
+            details,
+          });
+          continue;
+        }
+
+        // round === "final_interview"
+        const { data: appRows, error: fetchErr } = await supabase
+          .from("applications")
+          .select(
+            "id, full_name, status, jobs(id, title, description, requirements), final_interviews(id, status, transcript, ai_role_fit_score, ai_recommendation, created_at)"
+          )
+          .in("id", proposal.applicationIds);
+        if (fetchErr) throw new Error(fetchErr.message);
+
+        type RawFinalRerunAppRow = Omit<RawApplicationRow, "jobs"> & {
+          jobs: RawJobRow | Array<RawJobRow> | null;
+        };
+        const rows = (appRows || []) as unknown as RawFinalRerunAppRow[];
+        let completed = 0;
+        const details: string[] = [];
+
+        for (const row of rows) {
+          try {
+            const interviews = [...(row.final_interviews || [])].sort((a, b) =>
+              String(b.created_at || "").localeCompare(String(a.created_at || ""))
+            );
+            const targetFi = interviews.find(
+              (fi) => fi.id && typeof fi.transcript === "string" && fi.transcript.trim().length > 0
+            );
+            if (!targetFi || !targetFi.id || !targetFi.transcript) {
+              throw new Error("No Final Interview transcript available to evaluate");
+            }
+
+            const rawJob = Array.isArray(row.jobs) ? row.jobs[0] : row.jobs;
+            const evalOut = await evaluateFinalInterviewTranscriptWithAi({
+              candidateName: row.full_name,
+              roleTitle: rawJob?.title || "Open Role",
+              roleDescription: rawJob?.description || "",
+              requirements: rawJob?.requirements || [],
+              transcript: targetFi.transcript,
+            });
+
+            const { error: fiUpdErr } = await supabase
+              .from("final_interviews")
+              .update({
+                ai_feedback: JSON.stringify(evalOut.feedbackObj),
+                ai_role_fit_score: evalOut.roleFitScore,
+                ai_recommendation: evalOut.recommendation,
+                status: "Analyzed",
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", targetFi.id);
+            if (fiUpdErr) throw new Error(fiUpdErr.message);
+
+            completed += 1;
+            details.push(
+              `${row.full_name}: Final Interview AI -> ${evalOut.roleFitScore}/10 (${evalOut.recommendation})`
+            );
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : "Re-run failed";
+            details.push(`${row.full_name || "Candidate"}: FAILED — ${msg}`);
+          }
+        }
+
+        results.push({
+          proposalId: proposal.id,
+          actionType: proposal.actionType,
+          title: proposal.title,
+          status:
+            completed === rows.length
+              ? "success"
+              : completed > 0
+              ? "partial"
+              : "failed",
+          summary: `Re-evaluated Final Interview AI round for ${completed}/${rows.length} candidate(s).`,
+          details,
+        });
+        continue;
+      }
+
       if (proposal.actionType === "create_job") {
-        const { data: created, error: insErr } = await supabase
-          .from("jobs")
-          .insert({
+        let finalDescription = proposal.job.description;
+        let finalRequirements = proposal.job.requirements;
+        if (proposal.job.enhanceWithAi) {
+          const enhanced = await enhanceJobFieldsWithAi({
             title: proposal.job.title,
             description: proposal.job.description,
             requirements: proposal.job.requirements,
             type: proposal.job.type,
             location: proposal.job.location,
+            department: proposal.job.department,
+          });
+          finalDescription = enhanced.description;
+          finalRequirements = enhanced.requirements;
+        }
+
+        const { data: created, error: insErr } = await supabase
+          .from("jobs")
+          .insert({
+            title: proposal.job.title,
+            description: finalDescription,
+            requirements: finalRequirements,
+            type: proposal.job.type,
+            location: proposal.job.location,
             salary_range: proposal.job.salaryRange || null,
             department: proposal.job.department || "Engineering",
+            technical_problem_statement:
+              proposal.job.technicalProblemStatement || null,
             is_active: proposal.job.isActive,
           })
           .select("id, title")
@@ -1514,8 +2416,16 @@ export async function executeHiringAgentActions(
           actionType: proposal.actionType,
           title: proposal.title,
           status: "success",
-          summary: `Created role "${created.title}" (${proposal.job.type}, ${proposal.job.location}).`,
-          details: [`Job ID: ${created.id}`],
+          summary: `Created role "${created.title}" (${proposal.job.type}, ${proposal.job.location})${
+            proposal.job.enhanceWithAi ? " with AI-polished JD" : ""
+          }.`,
+          details: [
+            `Job ID: ${created.id}`,
+            `Requirements: ${finalRequirements.length} items`,
+            ...(proposal.job.technicalProblemStatement
+              ? ["Added technical problem statement"]
+              : []),
+          ],
         });
         continue;
       }
@@ -1530,7 +2440,33 @@ export async function executeHiringAgentActions(
         if (u.location !== undefined) patchPayload.location = u.location;
         if (u.salaryRange !== undefined) patchPayload.salary_range = u.salaryRange || null;
         if (u.department !== undefined) patchPayload.department = u.department;
+        if (u.technicalProblemStatement !== undefined) {
+          patchPayload.technical_problem_statement =
+            u.technicalProblemStatement || null;
+        }
         if (u.isActive !== undefined) patchPayload.is_active = u.isActive;
+
+        if (u.enhanceDescription) {
+          const { data: existingJob } = await supabase
+            .from("jobs")
+            .select("title, description, requirements, type, location, department")
+            .eq("id", proposal.jobId)
+            .maybeSingle();
+
+          const enhanced = await enhanceJobFieldsWithAi({
+            title: u.title || existingJob?.title || proposal.jobTitle || "Role",
+            description:
+              u.description || existingJob?.description || "Technical engineering role at RootedAI.",
+            requirements:
+              u.requirements ??
+              ((existingJob?.requirements as string[] | null) || []),
+            type: u.type || existingJob?.type || "Full-time",
+            location: u.location || existingJob?.location || "Remote",
+            department: u.department || existingJob?.department || "Engineering",
+          });
+          patchPayload.description = enhanced.description;
+          patchPayload.requirements = enhanced.requirements;
+        }
 
         const { error: updErr } = await supabase
           .from("jobs")
@@ -1543,7 +2479,9 @@ export async function executeHiringAgentActions(
           actionType: proposal.actionType,
           title: proposal.title,
           status: "success",
-          summary: `Updated role "${proposal.jobTitle || proposal.jobId}".`,
+          summary: `Updated role "${proposal.jobTitle || proposal.jobId}"${
+            u.enhanceDescription ? " with AI-polished JD" : ""
+          }.`,
           details: Object.keys(patchPayload).map((k) => `Updated ${k}`),
         });
         continue;

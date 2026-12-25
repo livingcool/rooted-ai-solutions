@@ -4,23 +4,34 @@ import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   BarChart3,
   Briefcase,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clipboard,
+  Download,
+  ExternalLink,
   Eye,
+  FileText,
   Filter,
   Loader2,
   Mail,
   MapPin,
   Maximize2,
   Minimize2,
+  RefreshCw,
   RotateCcw,
   Send,
   Sparkles,
+  Table2,
   Trash2,
   UserCheck,
+  Wand2,
   X,
 } from "lucide-react";
 import { LillyLogo } from "@/components/ui/LillyLogo";
@@ -28,6 +39,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import type { Job, JobApplication } from "@/types/hiring";
 import type {
+  AgentDataTable,
+  AgentMetricItem,
   AgentPlanResponse,
   AgentProposal,
   ExecutedActionResult,
@@ -56,11 +69,30 @@ interface HiringAgentCopilotProps {
   onRefresh: () => void | Promise<void>;
 }
 
+interface ExecutionProgressState {
+  msgId: string;
+  title: string;
+  actionType: AgentProposal["actionType"];
+  round?: "resume" | "final_interview";
+  total: number;
+  completed: number;
+  currentCandidate: string;
+  liveDetails: Array<{ label: string; ok: boolean }>;
+}
+
+const LILLY_CHAT_STORAGE_KEY = "rooted_lilly_copilot_history_v1";
+const AUTO_BCC_NOTE = "ganeshkhovalan2203@gmail.com, rootedaiofficial@gmail.com";
+
 const QUICK_COMMANDS: Array<{ label: string; prompt: string }> = [
   {
     label: "Pipeline stats",
     prompt:
-      "Give me a concise hiring analytics breakdown, stage counts, and bottlenecks.",
+      "Give me a concise hiring analytics breakdown with KPI metrics and a stage-by-stage breakdown table.",
+  },
+  {
+    label: "Rank top 10",
+    prompt:
+      "Show a ranked data table of our top 10 candidates with role, location, status, resume score, final interview fit, and key signal.",
   },
   {
     label: "Compare top 3",
@@ -68,14 +100,9 @@ const QUICK_COMMANDS: Array<{ label: string; prompt: string }> = [
       "Compare the top 3 highest-scoring candidates side-by-side with strengths, risks, and verdict.",
   },
   {
-    label: "Score ≥ 70",
+    label: "Re-run Resume AI",
     prompt:
-      "Filter the applications table to show all candidates scoring 70 or above.",
-  },
-  {
-    label: "Reject < 40",
-    prompt:
-      "Find unrejected candidates scoring below 40 and prepare a polite bulk rejection email preview.",
+      "Propose re-running the Resume AI round on the latest Applied or AI Assessed candidates.",
   },
   {
     label: "Interview Qs",
@@ -85,9 +112,512 @@ const QUICK_COMMANDS: Array<{ label: string; prompt: string }> = [
   {
     label: "New role draft",
     prompt:
-      "Create a new Full-time Remote Senior AI Systems Engineer role in Engineering (₹18–26 LPA).",
+      "Create a new Full-time Remote Senior AI Systems Engineer role in Engineering (₹18–26 LPA) with AI-enhanced JD.",
   },
 ];
+
+const METRIC_TONE_STYLE: Record<
+  NonNullable<AgentMetricItem["tone"]>,
+  string
+> = {
+  default: "bg-[#FAF7F4] text-[#240747] ring-1 ring-[#240747]/10",
+  accent: "bg-[#FFF4EA] text-[#240747] ring-1 ring-[#F6851B]/35",
+  success: "bg-emerald-50 text-emerald-950 ring-1 ring-emerald-200",
+  warning: "bg-amber-50 text-amber-950 ring-1 ring-amber-200",
+  danger: "bg-red-50 text-red-950 ring-1 ring-red-200",
+};
+
+const STAGE_PILL_STYLE: Record<string, string> = {
+  Hired: "bg-emerald-100 text-emerald-800",
+  "Strong Hire": "bg-emerald-100 text-emerald-800",
+  Hire: "bg-emerald-50 text-emerald-700",
+  "Offer Sent": "bg-sky-100 text-sky-800",
+  "Final Interview": "bg-purple-100 text-purple-800",
+  "AI Assessed": "bg-amber-100 text-amber-800",
+  Applied: "bg-slate-100 text-slate-700",
+  Rejected: "bg-red-100 text-red-800",
+  "No Hire": "bg-red-100 text-red-800",
+};
+
+function renderFormattedInline(text: string): React.ReactNode {
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((tok, i) => {
+    if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
+      return (
+        <strong key={i} className="font-bold text-[#240747]">
+          {tok.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (tok.startsWith("`") && tok.endsWith("`") && tok.length > 2) {
+      return (
+        <code
+          key={i}
+          className="rounded bg-[#FAF7F4] px-1 py-0.5 font-mono text-[10px] text-[#B85700] ring-1 ring-[#240747]/10"
+        >
+          {tok.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={i}>{tok}</React.Fragment>;
+  });
+}
+
+function getScoreBadgeClass(num: number): string {
+  if (num >= 75) return "bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200";
+  if (num >= 50) return "bg-amber-100 text-amber-800 ring-1 ring-amber-200";
+  return "bg-red-100 text-red-800 ring-1 ring-red-200";
+}
+
+function getPlanningStages(prompt: string): Array<{ label: string; tag: string }> {
+  const lower = prompt.toLowerCase();
+  if (/re-?run|rescore|re-?evaluate|resume ai|final interview/.test(lower)) {
+    return [
+      { tag: "ROUND", label: "Scanning candidate round history & scores" },
+      { tag: "SELECT", label: "Matching eligible applications" },
+      { tag: "STAGE", label: "Preparing AI re-evaluation plan" },
+    ];
+  }
+  if (/inspect|resume|transcript|portfolio/.test(lower)) {
+    return [
+      { tag: "STORAGE", label: "Locating full resume & signed PDF link" },
+      { tag: "TRANSCRIPT", label: "Loading interview & cover context" },
+      { tag: "BRIEF", label: "Assembling deep candidate dossier" },
+    ];
+  }
+  if (/table|rank|list|compare|stats|breakdown|audit/.test(lower)) {
+    return [
+      { tag: "QUERY", label: "Aggregating live pipeline metrics" },
+      { tag: "RANK", label: "Cross-checking candidate scores & signals" },
+      { tag: "FORMAT", label: "Building sortable data table & KPIs" },
+    ];
+  }
+  return [
+    { tag: "CONTEXT", label: "Reading live roles & candidate roster" },
+    { tag: "REASON", label: "Evaluating candidate evidence & fit" },
+    { tag: "DELIVER", label: "Structuring data-backed response" },
+  ];
+}
+
+function LillyPlanningScanner({ prompt }: { prompt: string }) {
+  const stages = getPlanningStages(prompt);
+  const [stepIdx, setStepIdx] = useState(0);
+
+  useEffect(() => {
+    setStepIdx(0);
+    const id = window.setInterval(() => {
+      setStepIdx((prev) => (prev + 1) % stages.length);
+    }, 1700);
+    return () => window.clearInterval(id);
+  }, [prompt, stages.length]);
+
+  const current = stages[stepIdx] || stages[0];
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#240747] via-[#340E63] to-[#240747] p-3.5 text-white shadow-md ring-1 ring-[#F6851B]/35 space-y-2.5"
+    >
+      {/* Sweeping radar highlight */}
+      <motion.div
+        aria-hidden
+        animate={{ x: ["-100%", "220%"] }}
+        transition={{ repeat: Infinity, duration: 2.1, ease: "easeInOut" }}
+        className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/10 to-transparent skew-x-[-20deg]"
+      />
+
+      <div className="relative flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center">
+            <motion.span
+              animate={{ scale: [1, 1.45], opacity: [0.6, 0] }}
+              transition={{ repeat: Infinity, duration: 1.6, ease: "easeOut" }}
+              className="absolute inset-0 rounded-full border border-[#F6851B]"
+            />
+            <LillyLogo size={32} animated variant="bare" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-extrabold tracking-wide text-white">
+                Lilly Neural Engine
+              </span>
+              <span className="rounded-full bg-[#F6851B]/25 px-1.5 py-0.5 text-[9px] font-bold text-[#FFB347] ring-1 ring-[#F6851B]/45">
+                {current.tag}
+              </span>
+            </div>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={stepIdx}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2 }}
+                className="truncate text-[11px] text-[#F9EFE9]/85"
+              >
+                {current.label}...
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* Animated signal equalizer */}
+        <div className="flex items-end gap-0.5 h-4 shrink-0">
+          {[0, 1, 2, 3].map((bar) => (
+            <motion.span
+              key={bar}
+              animate={{ height: ["35%", "100%", "40%"] }}
+              transition={{
+                repeat: Infinity,
+                duration: 0.75,
+                delay: bar * 0.14,
+                ease: "easeInOut",
+              }}
+              className="w-1 rounded-full bg-gradient-to-t from-[#F6851B] to-[#FFE1B2]"
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-1">
+        {stages.map((st, idx) => (
+          <div
+            key={st.tag}
+            className={`rounded-full px-2 py-0.5 text-center text-[9px] font-bold transition-colors ${
+              idx <= stepIdx
+                ? "bg-[#F6851B]/25 text-[#FFB347] ring-1 ring-[#F6851B]/45"
+                : "bg-white/5 text-white/45"
+            }`}
+          >
+            {idx + 1}. {st.tag}
+          </div>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
+function AgentDataTableCard({
+  table,
+  expanded,
+  onExpand,
+  onOpenCandidate,
+  onCopyTable,
+}: {
+  table: AgentDataTable;
+  expanded: boolean;
+  onExpand: () => void;
+  onOpenCandidate: (appId: string) => void;
+  onCopyTable: (text: string) => void;
+}) {
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const sortedRows = React.useMemo(() => {
+    if (!sortKey) return table.rows;
+    const copy = [...table.rows];
+    copy.sort((a, b) => {
+      const av = a.cells[sortKey];
+      const bv = b.cells[sortKey];
+      const aNum = typeof av === "number" ? av : Number(String(av ?? "").replace(/[^0-9.-]/g, ""));
+      const bNum = typeof bv === "number" ? bv : Number(String(bv ?? "").replace(/[^0-9.-]/g, ""));
+      const bothNumeric =
+        av !== null &&
+        bv !== null &&
+        String(av).trim() !== "" &&
+        String(bv).trim() !== "" &&
+        Number.isFinite(aNum) &&
+        Number.isFinite(bNum);
+      if (bothNumeric) {
+        return sortDir === "asc" ? aNum - bNum : bNum - aNum;
+      }
+      const aStr = String(av ?? "").toLowerCase();
+      const bStr = String(bv ?? "").toLowerCase();
+      return sortDir === "asc"
+        ? aStr.localeCompare(bStr)
+        : bStr.localeCompare(aStr);
+    });
+    return copy;
+  }, [sortDir, sortKey, table.rows]);
+
+  const toggleSort = (key: string) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+    } else {
+      setSortKey(key);
+      setSortDir("desc");
+    }
+  };
+
+  const handleCopyMarkdown = () => {
+    const header = `| ${table.columns.map((c) => c.label).join(" | ")} |`;
+    const sep = `| ${table.columns.map(() => "---").join(" | ")} |`;
+    const body = sortedRows
+      .map(
+        (r) =>
+          `| ${table.columns
+            .map((c) => String(r.cells[c.key] ?? "—").replace(/\|/g, "/"))
+            .join(" | ")} |`
+      )
+      .join("\n");
+    onCopyTable(`${table.title}\n\n${header}\n${sep}\n${body}`);
+  };
+
+  const handleDownloadCsv = () => {
+    const escapeCsv = (val: string | number | null | undefined) => {
+      const s = String(val ?? "");
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = table.columns.map((c) => escapeCsv(c.label)).join(",");
+    const lines = sortedRows.map((r) =>
+      table.columns.map((c) => escapeCsv(r.cells[c.key])).join(",")
+    );
+    const blob = new Blob([[header, ...lines].join("\n")], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${table.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22 }}
+      className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-[#240747]/12 space-y-2"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#240747]">
+            <Table2 className="h-3.5 w-3.5 text-[#F6851B] shrink-0" />
+            <span className="truncate">{table.title}</span>
+            <span className="rounded-full bg-[#FAF7F4] px-2 py-0.5 text-[10px] font-bold text-[#5C5266] ring-1 ring-[#240747]/10">
+              {table.rows.length} rows
+            </span>
+          </div>
+          {table.subtitle && (
+            <p className="text-[10px] text-[#5C5266] truncate">{table.subtitle}</p>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1">
+          {!expanded && table.columns.length >= 4 && (
+            <button
+              type="button"
+              onClick={onExpand}
+              className="inline-flex items-center gap-1 rounded-full bg-[#FFF4EA] px-2 py-1 text-[10px] font-bold text-[#B85700] ring-1 ring-[#F6851B]/30 hover:bg-[#F6851B] hover:text-[#1E1926]"
+            >
+              <Maximize2 className="h-2.5 w-2.5" />
+              Wide
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopyMarkdown}
+            className="inline-flex items-center gap-1 rounded-full bg-[#FAF7F4] px-2 py-1 text-[10px] font-bold text-[#240747] ring-1 ring-[#240747]/12 hover:bg-[#240747] hover:text-white"
+          >
+            <Clipboard className="h-2.5 w-2.5" />
+            MD
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadCsv}
+            className="inline-flex items-center gap-1 rounded-full bg-[#FAF7F4] px-2 py-1 text-[10px] font-bold text-[#240747] ring-1 ring-[#240747]/12 hover:bg-[#240747] hover:text-white"
+          >
+            <Download className="h-2.5 w-2.5" />
+            CSV
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl ring-1 ring-[#240747]/10">
+        <table className="w-full border-collapse text-left text-[11px]">
+          <thead>
+            <tr className="bg-[#240747] text-white">
+              {table.columns.map((col) => {
+                const isSorted = sortKey === col.key;
+                return (
+                  <th
+                    key={col.key}
+                    onClick={() => toggleSort(col.key)}
+                    className={`cursor-pointer select-none whitespace-nowrap px-2.5 py-2 text-[10px] font-bold uppercase tracking-wide transition hover:bg-[#3B126E] ${
+                      col.align === "right"
+                        ? "text-right"
+                        : col.align === "center"
+                        ? "text-center"
+                        : "text-left"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {col.label}
+                      {isSorted ? (
+                        sortDir === "asc" ? (
+                          <ArrowUp className="h-2.5 w-2.5 text-[#FFB347]" />
+                        ) : (
+                          <ArrowDown className="h-2.5 w-2.5 text-[#FFB347]" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-2.5 w-2.5 opacity-45" />
+                      )}
+                    </span>
+                  </th>
+                );
+              })}
+              {sortedRows.some((r) => Boolean(r.applicationId)) && (
+                <th className="w-9 px-2 py-2 text-right text-[10px] font-bold uppercase">
+                  Open
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#240747]/8 bg-white">
+            {sortedRows.map((row, rIdx) => {
+              const hasAnyActionCol = sortedRows.some((r) =>
+                Boolean(r.applicationId)
+              );
+              return (
+                <motion.tr
+                  key={row.applicationId || `row-${rIdx}`}
+                  initial={{ opacity: 0, x: -4 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: Math.min(rIdx * 0.025, 0.25) }}
+                  className="transition hover:bg-[#FAF7F4]"
+                >
+                  {table.columns.map((col) => {
+                    const val = row.cells[col.key];
+                    const strVal = val === null || val === undefined ? "—" : String(val);
+
+                    let cellBody: React.ReactNode = strVal;
+                    if (col.kind === "score") {
+                      const numMatch = strVal.match(/-?\d+(\.\d+)?/);
+                      const parsedNum = numMatch ? Number(numMatch[0]) : NaN;
+                      const normalizedPct =
+                        Number.isFinite(parsedNum) && parsedNum <= 10 && strVal.includes("/10")
+                          ? parsedNum * 10
+                          : parsedNum;
+                      if (Number.isFinite(normalizedPct)) {
+                        cellBody = (
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${getScoreBadgeClass(
+                              normalizedPct
+                            )}`}
+                          >
+                            {strVal}
+                          </span>
+                        );
+                      }
+                    } else if (col.kind === "status" && strVal !== "—") {
+                      const badgeCls =
+                        STAGE_PILL_STYLE[strVal] ||
+                        "bg-[#FAF7F4] text-[#240747] ring-1 ring-[#240747]/10";
+                      cellBody = (
+                        <span
+                          className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${badgeCls}`}
+                        >
+                          {strVal}
+                        </span>
+                      );
+                    }
+
+                    return (
+                      <td
+                        key={col.key}
+                        className={`px-2.5 py-2 text-[#240747] align-top ${
+                          col.align === "right"
+                            ? "text-right tabular-nums"
+                            : col.align === "center"
+                            ? "text-center"
+                            : "text-left"
+                        }`}
+                      >
+                        {cellBody}
+                      </td>
+                    );
+                  })}
+                  {hasAnyActionCol && (
+                    <td className="px-2 py-2 text-right align-top">
+                      {row.applicationId ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenCandidate(row.applicationId!)}
+                          aria-label="Open candidate profile"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#FAF7F4] text-[#240747] ring-1 ring-[#240747]/12 hover:bg-[#F6851B] hover:text-[#1E1926]"
+                        >
+                          <Eye className="h-3 w-3" />
+                        </button>
+                      ) : (
+                        <span className="text-[#5C5266]/40">—</span>
+                      )}
+                    </td>
+                  )}
+                </motion.tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </motion.div>
+  );
+}
+
+function ExecutionOutcomeTable({ details }: { details: string[] }) {
+  const rows = details.map((line) => {
+    const colonIdx = line.indexOf(":");
+    const candidate =
+      colonIdx > 0 ? line.slice(0, colonIdx).trim() : "Record";
+    const outcome =
+      colonIdx > 0 ? line.slice(colonIdx + 1).trim() : line;
+    const isFailed = outcome.includes("FAILED");
+    const isSkipped = outcome.toLowerCase().includes("skipped");
+    return { candidate, outcome, isFailed, isSkipped };
+  });
+
+  return (
+    <div className="mt-1.5 overflow-x-auto rounded-lg ring-1 ring-[#240747]/10">
+      <table className="w-full border-collapse text-left text-[10px]">
+        <thead>
+          <tr className="bg-[#FAF7F4] text-[#5C5266]">
+            <th className="px-2 py-1 font-bold uppercase">Target</th>
+            <th className="px-2 py-1 font-bold uppercase">Outcome</th>
+            <th className="px-2 py-1 text-right font-bold uppercase">State</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[#240747]/8 bg-white">
+          {rows.map((r, i) => (
+            <motion.tr
+              key={i}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: Math.min(i * 0.03, 0.25) }}
+            >
+              <td className="px-2 py-1.5 font-semibold text-[#240747] whitespace-nowrap">
+                {r.candidate}
+              </td>
+              <td className="px-2 py-1.5 text-[#433A4D]">{r.outcome}</td>
+              <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                    r.isFailed
+                      ? "bg-red-100 text-red-700"
+                      : r.isSkipped
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-emerald-100 text-emerald-700"
+                  }`}
+                >
+                  {r.isFailed ? "Failed" : r.isSkipped ? "Skipped" : "Done"}
+                </span>
+              </td>
+            </motion.tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 const RISK_STYLE: Record<string, string> = {
   low: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
@@ -107,11 +637,17 @@ export function HiringAgentCopilot({
 }: HiringAgentCopilotProps) {
   const { toast } = useToast();
   const [promptInput, setPromptInput] = useState("");
+  const [activePlanningPrompt, setActivePlanningPrompt] = useState("");
   const [messages, setMessages] = useState<CopilotMessage[]>([]);
   const [planning, setPlanning] = useState(false);
   const [executingMsgId, setExecutingMsgId] = useState<string | null>(null);
+  const [executionProgress, setExecutionProgress] =
+    useState<ExecutionProgressState | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [expandedInspectTabs, setExpandedInspectTabs] = useState<
+    Record<string, "resume" | "transcript" | "cover" | null>
+  >({});
 
   const [excludedCandidateMap, setExcludedCandidateMap] = useState<
     Record<string, Set<string>>
@@ -123,12 +659,57 @@ export function HiringAgentCopilot({
         subjectTemplate?: string;
         bodyTemplate?: string;
         ccText?: string;
+        replyTo?: string;
         reason?: string;
+        enhanceWithAi?: boolean;
       }
     >
   >({});
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const historyHydratedRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(LILLY_CHAT_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as unknown;
+        if (Array.isArray(parsed)) {
+          const valid = parsed.filter(
+            (m): m is CopilotMessage =>
+              Boolean(m && typeof m === "object") &&
+              typeof (m as CopilotMessage).id === "string" &&
+              ((m as CopilotMessage).role === "user" ||
+                (m as CopilotMessage).role === "assistant") &&
+              typeof (m as CopilotMessage).content === "string"
+          );
+          if (valid.length > 0) {
+            setMessages(valid.slice(-30));
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed localStorage cache cleanly
+    } finally {
+      historyHydratedRef.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!historyHydratedRef.current) return;
+    try {
+      if (messages.length === 0) {
+        window.localStorage.removeItem(LILLY_CHAT_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(
+          LILLY_CHAT_STORAGE_KEY,
+          JSON.stringify(messages.slice(-30))
+        );
+      }
+    } catch {
+      // Ignore quota errors in restricted browsing modes
+    }
+  }, [messages]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -145,7 +726,7 @@ export function HiringAgentCopilot({
     if (open) {
       bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages, open, planning]);
+  }, [messages, open, planning, executionProgress]);
 
   const getAuthHeaders = async (): Promise<Record<string, string>> => {
     const headers: Record<string, string> = {};
@@ -214,6 +795,7 @@ export function HiringAgentCopilot({
     });
 
     setMessages((prev) => [...prev, userMsg]);
+    setActivePlanningPrompt(text);
     if (!customPrompt) setPromptInput("");
     setPlanning(true);
 
@@ -322,6 +904,13 @@ export function HiringAgentCopilot({
               .map((s) => s.trim())
               .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))
           : undefined;
+      const trimmedReplyTo = edit.replyTo?.trim();
+      const validReplyTo =
+        edit.replyTo !== undefined
+          ? trimmedReplyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedReplyTo)
+            ? trimmedReplyTo
+            : ""
+          : undefined;
       updated = {
         ...updated,
         ...(edit.subjectTemplate !== undefined
@@ -336,13 +925,82 @@ export function HiringAgentCopilot({
           updated.actionType === "schedule_final_interview")
           ? { cc: parsedCc }
           : {}),
+        ...(validReplyTo !== undefined &&
+        (updated.actionType === "bulk_email" ||
+          updated.actionType === "bulk_reject" ||
+          updated.actionType === "schedule_final_interview")
+          ? { replyTo: validReplyTo }
+          : {}),
         ...(updated.actionType === "bulk_reject" && edit.reason !== undefined
           ? { reason: edit.reason }
           : {}),
       };
     }
 
+    if (edit?.enhanceWithAi !== undefined) {
+      if (updated.actionType === "create_job") {
+        updated = {
+          ...updated,
+          job: {
+            ...updated.job,
+            enhanceWithAi: edit.enhanceWithAi,
+          },
+        };
+      } else if (updated.actionType === "update_job") {
+        updated = {
+          ...updated,
+          updates: {
+            ...updated.updates,
+            enhanceDescription: edit.enhanceWithAi,
+          },
+        };
+      }
+    }
+
     return updated;
+  };
+
+  const executeBatchRequest = async (
+    authHeaders: Record<string, string>,
+    payload: AgentProposal[]
+  ): Promise<{
+    results: ExecutedActionResult[];
+    rollbackStatusUpdates: RollbackStatusEntry[];
+  }> => {
+    const res = await fetch("/api/admin/hiring/agent/execute", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders,
+      },
+      credentials: "include",
+      body: JSON.stringify({ proposals: payload }),
+    });
+
+    const raw = await res.text();
+    let data: {
+      error?: string;
+      results?: ExecutedActionResult[];
+      rollbackStatusUpdates?: RollbackStatusEntry[];
+    } | null = null;
+    try {
+      data = JSON.parse(raw) as {
+        error?: string;
+        results?: ExecutedActionResult[];
+        rollbackStatusUpdates?: RollbackStatusEntry[];
+      };
+    } catch {
+      throw new Error(`Server returned unexpected response (${res.status}).`);
+    }
+
+    if (!res.ok || !data?.results) {
+      throw new Error(data?.error || "Execution failed.");
+    }
+
+    return {
+      results: data.results,
+      rollbackStatusUpdates: data.rollbackStatusUpdates || [],
+    };
   };
 
   const handleExecuteProposals = async (
@@ -365,48 +1023,126 @@ export function HiringAgentCopilot({
     setExecutingMsgId(msgId);
     try {
       const authHeaders = await getAuthHeaders();
-      const res = await fetch("/api/admin/hiring/agent/execute", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...authHeaders,
-        },
-        credentials: "include",
-        body: JSON.stringify({ proposals: hydrated }),
-      });
+      const aggregatedResults: ExecutedActionResult[] = [];
+      const aggregatedRollback: RollbackStatusEntry[] = [];
 
-      const raw = await res.text();
-      let data: {
-        error?: string;
-        results?: ExecutedActionResult[];
-        rollbackStatusUpdates?: RollbackStatusEntry[];
-      } | null = null;
-      try {
-        data = JSON.parse(raw) as {
-          error?: string;
-          results?: ExecutedActionResult[];
-          rollbackStatusUpdates?: RollbackStatusEntry[];
-        };
-      } catch {
-        throw new Error(
-          `Server returned unexpected response (${res.status}).`
-        );
+      const shouldStreamPerCandidate = (prop: AgentProposal): boolean =>
+        (prop.actionType === "rerun_ai_round" ||
+          prop.actionType === "bulk_email" ||
+          prop.actionType === "bulk_reject" ||
+          prop.actionType === "schedule_final_interview" ||
+          prop.actionType === "assign_technical_assessment") &&
+        prop.applicationIds.length > 0;
+
+      for (const prop of hydrated) {
+        if (shouldStreamPerCandidate(prop) && "applicationIds" in prop) {
+          const total = prop.applicationIds.length;
+          const stepDetails: string[] = [];
+          const liveDetails: Array<{ label: string; ok: boolean }> = [];
+          let failedCount = 0;
+
+          for (let i = 0; i < prop.applicationIds.length; i++) {
+            const candId = prop.applicationIds[i];
+            const candMeta = prop.candidatesPreview.find((c) => c.id === candId);
+            const candName = candMeta?.fullName || `Candidate ${i + 1}`;
+
+            setExecutionProgress({
+              msgId,
+              title: prop.title,
+              actionType: prop.actionType,
+              round: prop.actionType === "rerun_ai_round" ? prop.round : undefined,
+              total,
+              completed: i,
+              currentCandidate: candName,
+              liveDetails: [...liveDetails],
+            });
+
+            const singleProp = {
+              ...prop,
+              applicationIds: [candId],
+              candidatesPreview: candMeta ? [candMeta] : [],
+            } as AgentProposal;
+
+            const stepRes = await executeBatchRequest(authHeaders, [singleProp]);
+            aggregatedRollback.push(...stepRes.rollbackStatusUpdates);
+
+            for (const r of stepRes.results) {
+              if (r.status === "failed") failedCount += 1;
+              if (r.details.length > 0) {
+                for (const d of r.details) {
+                  stepDetails.push(d);
+                  const isOk = !d.includes("FAILED") && r.status !== "failed";
+                  liveDetails.push({ label: d, ok: isOk });
+                }
+              } else {
+                stepDetails.push(r.summary);
+                liveDetails.push({
+                  label: r.summary,
+                  ok: r.status !== "failed",
+                });
+              }
+            }
+          }
+
+          setExecutionProgress({
+            msgId,
+            title: prop.title,
+            actionType: prop.actionType,
+            round: prop.actionType === "rerun_ai_round" ? prop.round : undefined,
+            total,
+            completed: total,
+            currentCandidate: "Finalizing results",
+            liveDetails: [...liveDetails],
+          });
+
+          const succeeded = total - failedCount;
+          const summaryVerb =
+            prop.actionType === "rerun_ai_round"
+              ? `Re-evaluated ${
+                  prop.round === "final_interview"
+                    ? "Final Interview"
+                    : "Resume"
+                } AI round`
+              : "Processed";
+          aggregatedResults.push({
+            proposalId: prop.id,
+            actionType: prop.actionType,
+            title: prop.title,
+            status:
+              failedCount === 0
+                ? "success"
+                : succeeded > 0
+                ? "partial"
+                : "failed",
+            summary: `${summaryVerb} for ${succeeded}/${total} candidate(s).`,
+            details: stepDetails,
+          });
+        } else {
+          setExecutionProgress({
+            msgId,
+            title: prop.title,
+            actionType: prop.actionType,
+            total: 1,
+            completed: 0,
+            currentCandidate: prop.title,
+            liveDetails: [],
+          });
+          const batchRes = await executeBatchRequest(authHeaders, [prop]);
+          aggregatedResults.push(...batchRes.results);
+          aggregatedRollback.push(...batchRes.rollbackStatusUpdates);
+        }
       }
 
-      if (!res.ok || !data?.results) {
-        throw new Error(data?.error || "Execution failed.");
-      }
-
-      const anyFailed = data.results.some((r) => r.status === "failed");
-      const anyPartial = data.results.some((r) => r.status === "partial");
+      const anyFailed = aggregatedResults.some((r) => r.status === "failed");
+      const anyPartial = aggregatedResults.some((r) => r.status === "partial");
 
       setMessages((prev) =>
         prev.map((m) =>
           m.id === msgId
             ? {
                 ...m,
-                executedResults: data.results,
-                rollbackStatusUpdates: data.rollbackStatusUpdates || [],
+                executedResults: aggregatedResults,
+                rollbackStatusUpdates: aggregatedRollback,
                 undone: false,
               }
             : m
@@ -419,7 +1155,7 @@ export function HiringAgentCopilot({
           : anyPartial
           ? "Partially Completed"
           : "Actions Executed",
-        description: data.results.map((r) => r.summary).join(" "),
+        description: aggregatedResults.map((r) => r.summary).join(" "),
         ...(anyFailed ? { variant: "destructive" as const } : {}),
       });
       await onRefresh();
@@ -431,6 +1167,7 @@ export function HiringAgentCopilot({
         variant: "destructive",
       });
     } finally {
+      setExecutionProgress(null);
       setExecutingMsgId(null);
     }
   };
@@ -498,8 +1235,8 @@ export function HiringAgentCopilot({
           transition={{ type: "spring", stiffness: 360, damping: 28 }}
           className={`fixed bottom-4 right-4 z-50 flex flex-col overflow-hidden rounded-3xl border border-[#240747]/15 bg-[#FAF7F4]/95 backdrop-blur-xl shadow-[0_24px_64px_-12px_rgba(36,7,71,0.38)] ${
             expanded
-              ? "h-[86vh] w-[calc(100vw-2rem)] sm:w-[620px]"
-              : "h-[min(600px,80vh)] w-[calc(100vw-2rem)] sm:w-[430px]"
+              ? "h-[88vh] w-[calc(100vw-2rem)] sm:w-[700px]"
+              : "h-[min(620px,82vh)] w-[calc(100vw-2rem)] sm:w-[450px]"
           }`}
         >
           {/* Sleek Gradient Header */}
@@ -539,6 +1276,12 @@ export function HiringAgentCopilot({
                     setMessages([]);
                     setExcludedCandidateMap({});
                     setProposalEdits({});
+                    setExpandedInspectTabs({});
+                    try {
+                      window.localStorage.removeItem(LILLY_CHAT_STORAGE_KEY);
+                    } catch {
+                      // Ignore storage restrictions
+                    }
                   }}
                   className="rounded-lg px-2 py-1 text-[11px] font-semibold transition hover:bg-white/10"
                   style={{ color: "rgba(255,255,255,0.8)" }}
@@ -647,16 +1390,44 @@ export function HiringAgentCopilot({
                       <LillyLogo size={16} animated={false} variant="bare" />
                       Lilly
                     </div>
-                    <p className="text-xs font-medium leading-relaxed text-[#240747]">
-                      {msg.content}
+                    <p className="whitespace-pre-line text-xs font-medium leading-relaxed text-[#240747]">
+                      {renderFormattedInline(msg.content)}
                     </p>
+
+                    {plan?.metrics && plan.metrics.length > 0 && (
+                      <div className="grid grid-cols-2 gap-1.5 pt-1 sm:grid-cols-3">
+                        {plan.metrics.map((metric, mIdx) => (
+                          <motion.div
+                            key={`${metric.label}-${mIdx}`}
+                            initial={{ opacity: 0, scale: 0.96 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            transition={{ delay: mIdx * 0.04 }}
+                            className={`rounded-xl px-2.5 py-2 ${
+                              METRIC_TONE_STYLE[metric.tone || "default"]
+                            }`}
+                          >
+                            <div className="text-[9px] font-bold uppercase tracking-wider opacity-70">
+                              {metric.label}
+                            </div>
+                            <div className="text-sm font-extrabold tabular-nums">
+                              {metric.value}
+                            </div>
+                            {metric.subtext && (
+                              <div className="truncate text-[10px] opacity-75">
+                                {metric.subtext}
+                              </div>
+                            )}
+                          </motion.div>
+                        ))}
+                      </div>
+                    )}
 
                     {plan?.summaryBullets && plan.summaryBullets.length > 0 && (
                       <ul className="space-y-1 border-t border-[#240747]/10 pt-2 text-[11px] text-[#433A4D]">
                         {plan.summaryBullets.map((b, i) => (
                           <li key={i} className="flex items-start gap-1.5">
                             <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F6851B]" />
-                            <span>{b}</span>
+                            <span>{renderFormattedInline(b)}</span>
                           </li>
                         ))}
                       </ul>
@@ -680,6 +1451,28 @@ export function HiringAgentCopilot({
                         </div>
                       ))}
                   </div>
+
+                  {/* Structured Sortable Data Tables */}
+                  {plan?.tables && plan.tables.length > 0 && (
+                    <div className="space-y-2">
+                      {plan.tables.map((tbl, tIdx) => (
+                        <AgentDataTableCard
+                          key={`${msg.id}-tbl-${tIdx}`}
+                          table={tbl}
+                          expanded={expanded}
+                          onExpand={() => setExpanded(true)}
+                          onOpenCandidate={onOpenCandidate}
+                          onCopyTable={(text) => {
+                            void copyQuestions(msg.id, text);
+                            toast({
+                              title: "Table Copied",
+                              description: "Copied Markdown table to clipboard.",
+                            });
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
 
                   {/* Compact Analytics Card */}
                   {plan?.analytics && (
@@ -813,6 +1606,159 @@ export function HiringAgentCopilot({
                     </div>
                   )}
 
+                  {/* Deep Candidate Inspection Cards */}
+                  {plan?.deepInspect && plan.deepInspect.length > 0 && (
+                    <div className="space-y-2">
+                      {plan.deepInspect.map((cand) => {
+                        const tabKey = `${msg.id}-${cand.applicationId}`;
+                        const activeTab = expandedInspectTabs[tabKey] ?? null;
+                        const toggleTab = (tab: "resume" | "transcript" | "cover") => {
+                          setExpandedInspectTabs((prev) => ({
+                            ...prev,
+                            [tabKey]: prev[tabKey] === tab ? null : tab,
+                          }));
+                        };
+
+                        return (
+                          <div
+                            key={cand.applicationId}
+                            className="rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-[#240747]/12 space-y-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <FileText className="h-3.5 w-3.5 text-[#F6851B] shrink-0" />
+                                  <span className="truncate text-xs font-extrabold text-[#240747]">
+                                    {cand.fullName}
+                                  </span>
+                                  <span className="rounded-full bg-[#FAF7F4] px-2 py-0.5 text-[10px] font-bold text-[#240747] ring-1 ring-[#240747]/10">
+                                    {cand.aiScore ?? "—"}%
+                                  </span>
+                                </div>
+                                <div className="truncate text-[10px] text-[#5C5266]">
+                                  {cand.roleTitle} · {cand.status}
+                                  {cand.location ? ` · ${cand.location}` : ""}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onOpenCandidate(cand.applicationId)}
+                                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FAF7F4] px-2.5 py-1 text-[10px] font-bold text-[#240747] ring-1 ring-[#240747]/15 hover:bg-[#F6851B] hover:text-[#1E1926]"
+                              >
+                                <Eye className="h-3 w-3" />
+                                Profile
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5">
+                              {cand.resumeSignedUrl && (
+                                <a
+                                  href={cand.resumeSignedUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-full bg-[#240747] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#3B126E]"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  Open Resume PDF
+                                </a>
+                              )}
+                              {cand.portfolioUrl && (
+                                <a
+                                  href={cand.portfolioUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-full bg-[#FAF7F4] px-2.5 py-1 text-[10px] font-bold text-[#240747] ring-1 ring-[#240747]/15 hover:bg-[#FFF4EA]"
+                                >
+                                  <ExternalLink className="h-3 w-3 text-[#F6851B]" />
+                                  Portfolio
+                                </a>
+                              )}
+                              {cand.resumeText && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTab("resume")}
+                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ${
+                                    activeTab === "resume"
+                                      ? "bg-[#F6851B] text-[#1E1926] ring-[#F6851B]"
+                                      : "bg-[#FAF7F4] text-[#240747] ring-[#240747]/12"
+                                  }`}
+                                >
+                                  {activeTab === "resume" ? (
+                                    <ChevronUp className="h-3 w-3" />
+                                  ) : (
+                                    <ChevronDown className="h-3 w-3" />
+                                  )}
+                                  Resume Text
+                                </button>
+                              )}
+                              {cand.finalInterview?.transcript && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTab("transcript")}
+                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ${
+                                    activeTab === "transcript"
+                                      ? "bg-[#F6851B] text-[#1E1926] ring-[#F6851B]"
+                                      : "bg-[#FAF7F4] text-[#240747] ring-[#240747]/12"
+                                  }`}
+                                >
+                                  {activeTab === "transcript" ? (
+                                    <ChevronUp className="h-3 w-3" />
+                                  ) : (
+                                    <ChevronDown className="h-3 w-3" />
+                                  )}
+                                  Interview Transcript
+                                </button>
+                              )}
+                              {cand.coverLetter && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTab("cover")}
+                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ${
+                                    activeTab === "cover"
+                                      ? "bg-[#F6851B] text-[#1E1926] ring-[#F6851B]"
+                                      : "bg-[#FAF7F4] text-[#240747] ring-[#240747]/12"
+                                  }`}
+                                >
+                                  Cover Note
+                                </button>
+                              )}
+                            </div>
+
+                            {cand.finalInterview && (
+                              <div className="rounded-xl bg-[#FAF7F4] px-2.5 py-1.5 text-[10px] text-[#433A4D]">
+                                Final Interview:{" "}
+                                <span className="font-bold text-[#240747]">
+                                  {cand.finalInterview.status || "Pending"}
+                                </span>
+                                {cand.finalInterview.roleFitScore !== null &&
+                                  ` · Fit ${cand.finalInterview.roleFitScore}/10`}
+                                {cand.finalInterview.recommendation &&
+                                  ` · ${cand.finalInterview.recommendation}`}
+                              </div>
+                            )}
+
+                            {activeTab === "resume" && cand.resumeText && (
+                              <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#1E1926] p-2.5 font-mono text-[10px] leading-relaxed text-[#F9EFE9]">
+                                {cand.resumeText}
+                              </pre>
+                            )}
+                            {activeTab === "transcript" &&
+                              cand.finalInterview?.transcript && (
+                                <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#1E1926] p-2.5 font-mono text-[10px] leading-relaxed text-[#F9EFE9]">
+                                  {cand.finalInterview.transcript}
+                                </pre>
+                              )}
+                            {activeTab === "cover" && cand.coverLetter && (
+                              <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#FAF7F4] p-2.5 text-[11px] text-[#240747]">
+                                {cand.coverLetter}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {/* Compact Interview Questions */}
                   {plan?.interviewQuestions && (
                     <div className="rounded-2xl bg-white p-3.5 shadow-sm ring-1 ring-[#240747]/10 space-y-2">
@@ -943,33 +1889,75 @@ export function HiringAgentCopilot({
                                   prop.actionType ===
                                     "assign_technical_assessment") && (
                                   <div className="space-y-1.5">
-                                    <div className="inline-flex items-center gap-1 text-[10px] font-bold text-[#5C5266]">
-                                      <Mail className="h-3 w-3 text-[#F6851B]" />
-                                      Email Preview
+                                    <div className="flex flex-wrap items-center justify-between gap-1">
+                                      <div className="inline-flex items-center gap-1 text-[10px] font-bold text-[#5C5266]">
+                                        <Mail className="h-3 w-3 text-[#F6851B]" />
+                                        Email Preview
+                                      </div>
+                                      <span className="rounded-full bg-[#240747]/8 px-2 py-0.5 text-[9px] font-semibold text-[#5C5266]">
+                                        Auto-BCC: {AUTO_BCC_NOTE}
+                                      </span>
                                     </div>
+                                    {"candidatesPreview" in prop &&
+                                      prop.candidatesPreview.length > 0 && (
+                                        <div className="flex flex-wrap gap-1">
+                                          {prop.candidatesPreview
+                                            .filter((c) => !excludedSet.has(c.id))
+                                            .slice(0, 6)
+                                            .map((c) => (
+                                              <span
+                                                key={c.id}
+                                                className="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-[#240747] ring-1 ring-[#240747]/12"
+                                              >
+                                                To: {c.email}
+                                              </span>
+                                            ))}
+                                        </div>
+                                      )}
                                     {(prop.actionType === "bulk_email" ||
                                       prop.actionType === "bulk_reject" ||
                                       prop.actionType ===
                                         "schedule_final_interview") && (
-                                      <input
-                                        type="text"
-                                        aria-label="CC email addresses"
-                                        placeholder="CC emails (optional, comma-separated) e.g. founder@rootedai.co.in"
-                                        value={
-                                          editState.ccText ??
-                                          (prop.cc || []).join(", ")
-                                        }
-                                        onChange={(e) =>
-                                          setProposalEdits((prev) => ({
-                                            ...prev,
-                                            [prop.id]: {
-                                              ...prev[prop.id],
-                                              ccText: e.target.value,
-                                            },
-                                          }))
-                                        }
-                                        className="w-full rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#240747] ring-1 ring-[#240747]/12 placeholder:text-[#5C5266]/60 focus:outline-none focus:ring-[#F6851B]"
-                                      />
+                                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                        <input
+                                          type="text"
+                                          aria-label="CC email addresses"
+                                          placeholder="CC (comma-separated)"
+                                          value={
+                                            editState.ccText ??
+                                            (prop.cc || []).join(", ")
+                                          }
+                                          onChange={(e) =>
+                                            setProposalEdits((prev) => ({
+                                              ...prev,
+                                              [prop.id]: {
+                                                ...prev[prop.id],
+                                                ccText: e.target.value,
+                                              },
+                                            }))
+                                          }
+                                          className="w-full rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#240747] ring-1 ring-[#240747]/12 placeholder:text-[#5C5266]/60 focus:outline-none focus:ring-[#F6851B]"
+                                        />
+                                        <input
+                                          type="email"
+                                          aria-label="Reply-To email address"
+                                          placeholder="Reply-To (optional)"
+                                          value={
+                                            editState.replyTo ??
+                                            (prop.replyTo || "")
+                                          }
+                                          onChange={(e) =>
+                                            setProposalEdits((prev) => ({
+                                              ...prev,
+                                              [prop.id]: {
+                                                ...prev[prop.id],
+                                                replyTo: e.target.value,
+                                              },
+                                            }))
+                                          }
+                                          className="w-full rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#240747] ring-1 ring-[#240747]/12 placeholder:text-[#5C5266]/60 focus:outline-none focus:ring-[#F6851B]"
+                                        />
+                                      </div>
                                     )}
                                     <input
                                       type="text"
@@ -1010,13 +1998,110 @@ export function HiringAgentCopilot({
                                   </div>
                                 )}
 
+                                {prop.actionType === "rerun_ai_round" && (
+                                  <div className="flex items-center justify-between gap-2 rounded-lg bg-white p-2 text-[11px]">
+                                    <div className="inline-flex items-center gap-1.5 font-bold text-[#240747]">
+                                      <RefreshCw className="h-3.5 w-3.5 text-[#F6851B]" />
+                                      Target Round:{" "}
+                                      <span className="rounded-full bg-[#FFF4EA] px-2 py-0.5 text-[10px] text-[#B85700]">
+                                        {prop.round === "final_interview"
+                                          ? "Final Interview AI"
+                                          : "Resume Screening AI"}
+                                      </span>
+                                    </div>
+                                    <span className="text-[10px] text-[#5C5266]">
+                                      Updates score &amp; feedback cleanly
+                                    </span>
+                                  </div>
+                                )}
+
                                 {prop.actionType === "create_job" && (
-                                  <div className="rounded-lg bg-white p-2 text-[11px]">
+                                  <div className="rounded-lg bg-white p-2.5 text-[11px] space-y-1.5">
                                     <div className="inline-flex items-center gap-1 font-bold text-[#240747]">
                                       <Briefcase className="h-3 w-3 text-[#F6851B]" />
                                       {prop.job.title} · {prop.job.type} ·{" "}
                                       {prop.job.location}
                                     </div>
+                                    {prop.job.requirements.length > 0 && (
+                                      <div className="flex flex-wrap gap-1">
+                                        {prop.job.requirements
+                                          .slice(0, 6)
+                                          .map((req, idx) => (
+                                            <span
+                                              key={idx}
+                                              className="rounded-full bg-[#FAF7F4] px-2 py-0.5 text-[10px] text-[#433A4D]"
+                                            >
+                                              {req}
+                                            </span>
+                                          ))}
+                                      </div>
+                                    )}
+                                    {prop.job.technicalProblemStatement && (
+                                      <div className="rounded-md bg-[#FAF7F4] px-2 py-1 text-[10px] text-[#5C5266]">
+                                        Challenge:{" "}
+                                        {prop.job.technicalProblemStatement.slice(
+                                          0,
+                                          120
+                                        )}
+                                        {prop.job.technicalProblemStatement
+                                          .length > 120
+                                          ? "..."
+                                          : ""}
+                                      </div>
+                                    )}
+                                    <label className="flex cursor-pointer items-center gap-1.5 pt-0.5 text-[10px] font-semibold text-[#240747]">
+                                      <input
+                                        type="checkbox"
+                                        checked={
+                                          editState.enhanceWithAi ??
+                                          prop.job.enhanceWithAi ??
+                                          true
+                                        }
+                                        onChange={(e) =>
+                                          setProposalEdits((prev) => ({
+                                            ...prev,
+                                            [prop.id]: {
+                                              ...prev[prop.id],
+                                              enhanceWithAi: e.target.checked,
+                                            },
+                                          }))
+                                        }
+                                        className="h-3 w-3 accent-[#F6851B]"
+                                      />
+                                      <Wand2 className="h-3 w-3 text-[#F6851B]" />
+                                      Polish description &amp; requirements with AI
+                                    </label>
+                                  </div>
+                                )}
+
+                                {prop.actionType === "update_job" && (
+                                  <div className="rounded-lg bg-white p-2.5 text-[11px] space-y-1.5">
+                                    <div className="inline-flex items-center gap-1 font-bold text-[#240747]">
+                                      <Briefcase className="h-3 w-3 text-[#F6851B]" />
+                                      Update Role: {prop.jobTitle || prop.jobId}
+                                    </div>
+                                    <label className="flex cursor-pointer items-center gap-1.5 text-[10px] font-semibold text-[#240747]">
+                                      <input
+                                        type="checkbox"
+                                        checked={
+                                          editState.enhanceWithAi ??
+                                          prop.updates.enhanceDescription ??
+                                          false
+                                        }
+                                        onChange={(e) =>
+                                          setProposalEdits((prev) => ({
+                                            ...prev,
+                                            [prop.id]: {
+                                              ...prev[prop.id],
+                                              enhanceWithAi: e.target.checked,
+                                            },
+                                          }))
+                                        }
+                                        className="h-3 w-3 accent-[#F6851B]"
+                                      />
+                                      <Wand2 className="h-3 w-3 text-[#F6851B]" />
+                                      Polish updated JD &amp; requirements with AI
+                                    </label>
                                   </div>
                                 )}
 
@@ -1030,6 +2115,164 @@ export function HiringAgentCopilot({
                             );
                           })}
                         </div>
+
+                        {executionProgress &&
+                          executionProgress.msgId === msg.id &&
+                          (() => {
+                            const pct = Math.max(
+                              6,
+                              Math.round(
+                                (executionProgress.completed /
+                                  Math.max(1, executionProgress.total)) *
+                                  100
+                              )
+                            );
+                            const isResumeRound =
+                              executionProgress.actionType === "rerun_ai_round" &&
+                              executionProgress.round !== "final_interview";
+                            const isInterviewRound =
+                              executionProgress.actionType === "rerun_ai_round" &&
+                              executionProgress.round === "final_interview";
+                            const stageLabels = isResumeRound
+                              ? ["Extract", "5D Rubric", "Sync"]
+                              : isInterviewRound
+                              ? ["Transcript", "4-Pillar Eval", "Save"]
+                              : ["Prepare", "Execute", "Verify"];
+
+                            return (
+                              <motion.div
+                                initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                className="relative overflow-hidden rounded-xl bg-gradient-to-br from-[#240747] via-[#340E63] to-[#240747] p-3 text-white shadow-inner ring-1 ring-[#F6851B]/40 space-y-2.5"
+                              >
+                                {/* Sweeping scanner light */}
+                                <motion.div
+                                  aria-hidden
+                                  animate={{ x: ["-100%", "220%"] }}
+                                  transition={{
+                                    repeat: Infinity,
+                                    duration: 1.9,
+                                    ease: "easeInOut",
+                                  }}
+                                  className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-[#F6851B]/15 to-transparent skew-x-[-18deg]"
+                                />
+
+                                <div className="relative flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+                                      <motion.span
+                                        animate={{
+                                          scale: [1, 1.5],
+                                          opacity: [0.7, 0],
+                                        }}
+                                        transition={{
+                                          repeat: Infinity,
+                                          duration: 1.3,
+                                          ease: "easeOut",
+                                        }}
+                                        className="absolute inset-0 rounded-full border border-[#F6851B]"
+                                      />
+                                      <motion.div
+                                        animate={{ rotate: 360 }}
+                                        transition={{
+                                          repeat: Infinity,
+                                          duration: 2.2,
+                                          ease: "linear",
+                                        }}
+                                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 ring-1 ring-[#F6851B]/75"
+                                      >
+                                        <LillyLogo
+                                          size={18}
+                                          animated={false}
+                                          variant="bare"
+                                        />
+                                      </motion.div>
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="truncate text-[11px] font-extrabold text-white">
+                                          {isInterviewRound
+                                            ? "Final Interview AI Round"
+                                            : isResumeRound
+                                            ? "Resume Screening AI Round"
+                                            : executionProgress.title}
+                                        </span>
+                                      </div>
+                                      <div className="truncate text-[10px] font-semibold text-[#FFB347]">
+                                        Active: {executionProgress.currentCandidate}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {isInterviewRound && (
+                                      <div className="flex items-end gap-0.5 h-3.5">
+                                        {[0, 1, 2, 3].map((b) => (
+                                          <motion.span
+                                            key={b}
+                                            animate={{
+                                              height: ["30%", "100%", "35%"],
+                                            }}
+                                            transition={{
+                                              repeat: Infinity,
+                                              duration: 0.65,
+                                              delay: b * 0.12,
+                                            }}
+                                            className="w-0.5 rounded-full bg-emerald-300"
+                                          />
+                                        ))}
+                                      </div>
+                                    )}
+                                    <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-extrabold tabular-nums">
+                                      {executionProgress.completed}/
+                                      {executionProgress.total} · {pct}%
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-3 gap-1">
+                                  {stageLabels.map((lbl, idx) => (
+                                    <div
+                                      key={lbl}
+                                      className="rounded-full bg-white/10 px-2 py-0.5 text-center text-[9px] font-bold text-[#FFE1B2]"
+                                    >
+                                      {idx + 1}. {lbl}
+                                    </div>
+                                  ))}
+                                </div>
+
+                                <div className="relative h-2 overflow-hidden rounded-full bg-white/15">
+                                  <motion.div
+                                    className="h-full rounded-full bg-gradient-to-r from-[#F6851B] via-[#FFB347] to-emerald-400"
+                                    initial={{ width: "6%" }}
+                                    animate={{ width: `${pct}%` }}
+                                    transition={{ duration: 0.3 }}
+                                  />
+                                </div>
+
+                                {executionProgress.liveDetails.length > 0 && (
+                                  <div className="max-h-24 overflow-y-auto space-y-1 pt-0.5">
+                                    {executionProgress.liveDetails.map(
+                                      (item, idx) => (
+                                        <motion.div
+                                          key={idx}
+                                          initial={{ opacity: 0, x: -6 }}
+                                          animate={{ opacity: 1, x: 0 }}
+                                          className={`truncate text-[10px] ${
+                                            item.ok
+                                              ? "text-emerald-200"
+                                              : "text-red-200"
+                                          }`}
+                                        >
+                                          {item.ok ? "✓" : "✕"} {item.label}
+                                        </motion.div>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+                              </motion.div>
+                            );
+                          })()}
 
                         <div className="flex justify-end">
                           <motion.button
@@ -1146,24 +2389,25 @@ export function HiringAgentCopilot({
                               <div className="font-bold text-[#240747]">
                                 {res.summary}
                               </div>
-                              {res.details.length > 0 && (
-                                <div className="mt-0.5 space-y-0.5 text-[10px] text-[#5C5266]">
-                                  {(hasFailed || hasPartial
-                                    ? res.details
-                                    : res.details.slice(0, 6)
-                                  ).map((d, idx) => (
-                                    <div
-                                      key={idx}
-                                      className={
-                                        d.includes("FAILED")
-                                          ? "font-semibold text-red-700"
-                                          : undefined
-                                      }
-                                    >
-                                      • {d}
-                                    </div>
-                                  ))}
-                                </div>
+                              {res.details.length >= 2 ? (
+                                <ExecutionOutcomeTable details={res.details} />
+                              ) : (
+                                res.details.length > 0 && (
+                                  <div className="mt-0.5 space-y-0.5 text-[10px] text-[#5C5266]">
+                                    {res.details.map((d, idx) => (
+                                      <div
+                                        key={idx}
+                                        className={
+                                          d.includes("FAILED")
+                                            ? "font-semibold text-red-700"
+                                            : undefined
+                                        }
+                                      >
+                                        • {d}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )
                               )}
                             </div>
                           ))}
@@ -1175,27 +2419,7 @@ export function HiringAgentCopilot({
             })}
 
             {planning && (
-              <motion.div
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="inline-flex items-center gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-xs font-semibold text-[#240747] shadow-sm ring-1 ring-[#240747]/10"
-              >
-                <span className="flex gap-1">
-                  {[0, 1, 2].map((dot) => (
-                    <motion.span
-                      key={dot}
-                      animate={{ y: [0, -4, 0] }}
-                      transition={{
-                        repeat: Infinity,
-                        duration: 0.7,
-                        delay: dot * 0.14,
-                      }}
-                      className="h-1.5 w-1.5 rounded-full bg-[#F6851B]"
-                    />
-                  ))}
-                </span>
-                Lilly is thinking...
-              </motion.div>
+              <LillyPlanningScanner prompt={activePlanningPrompt} />
             )}
 
             <div ref={bottomRef} />
