@@ -730,6 +730,7 @@ function sendGmailSmtp({ to, subject, text, html, replyTo, fromName }) {
 async function run() {
   const skipEmail = process.argv.includes("--no-email");
   const refreshDrafts = process.argv.includes("--refresh-drafts");
+  const runFlows = process.argv.includes("--run-flows");
   const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: false },
   });
@@ -1133,6 +1134,21 @@ async function run() {
   console.log(
     `Approval digest email sent from ${SENDER_EMAIL} to ${OWNER_EMAIL} (${sentInfo.messageId})`
   );
+
+  if (runFlows) {
+    const cronUrl = `${BASE_URL}/api/leads/flows/cron`;
+    const headers = { "Content-Type": "application/json" };
+    if (process.env.CRON_SECRET) {
+      headers.Authorization = `Bearer ${process.env.CRON_SECRET.trim()}`;
+    }
+    try {
+      const flowRes = await fetch(cronUrl, { method: "POST", headers });
+      const flowJson = await flowRes.json();
+      console.log("Scheduled automation flows trigger result:", flowJson);
+    } catch (flowErr) {
+      console.error("Failed triggering scheduled automation flows:", flowErr);
+    }
+  }
 }
 
 run().catch((err) => {

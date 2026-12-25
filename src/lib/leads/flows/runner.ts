@@ -1,0 +1,964 @@
+import crypto from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  callGroqJson,
+  GROQ_AGENT_MODELS,
+} from "@/lib/hiring/resume-analyzer";
+import { syncInboundEmailsToCrm } from "@/lib/email/imap-sync";
+import {
+  CRM_STAGES,
+  LEAD_TYPES,
+  SYNTHETIC_LEAD_EMAIL_DOMAIN,
+  type CrmStage,
+  type LeadCrmData,
+  type LeadType,
+} from "@/lib/leads/crm";
+import {
+  crawlCompanyWebsiteForContacts,
+  discoverFreeManufacturingLeads,
+  TARGET_CITIES,
+  TARGET_INSPECTION_NICHES,
+  type DiscoveredCompanyCandidate,
+} from "@/lib/leads/free-sourcing";
+import {
+  approveAndSendLeadEmail,
+  enrichProspect,
+  packDetectedTools,
+  sendApprovalDigestEmail,
+  type EnrichedProspect,
+  type LeadAnalysis,
+  type ProspectRow,
+} from "@/lib/leads/pipeline";
+import type {
+  FlowNode,
+  FlowRunSummaryMetrics,
+  FlowStepLog,
+  LeadAutomationFlowRow,
+  LeadAutomationRunRow,
+} from "@/lib/leads/flows/types";
+
+interface FlowExecutionContext {
+  candidates: DiscoveredCompanyCandidate[];
+  storedProspects: EnrichedProspect[];
+  qualifiedProspects: EnrichedProspect[];
+  draftedLeadIds: string[];
+  sentLeadIds: string[];
+  digestQueuedIds: string[];
+  repliesSyncedCount: number;
+}
+
+function normalizePhoneTail(phone?: string | null): string {
+  const digits = String(phone || "").replace(/\D+/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
+function normalizeCompanyKey(name?: string | null): string {
+  return String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\b(pvt|private|ltd|limited|inc|llc|llp|india|solutions|technologies)\b/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function getStringArrayConfig(
+  config: Record<string, unknown>,
+  key: string,
+  fallback: readonly string[]
+): string[] {
+  const val = config[key];
+  if (Array.isArray(val)) {
+    return val.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+  }
+  return [...fallback];
+}
+
+function getNumberConfig(
+  config: Record<string, unknown>,
+  key: string,
+  fallback: number,
+  min = 1,
+  max = 500
+): number {
+  const raw = config[key];
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return Math.max(min, Math.min(max, Math.round(raw)));
+  }
+  return fallback;
+}
+
+function getBooleanConfig(
+  config: Record<string, unknown>,
+  key: string,
+  fallback: boolean
+): boolean {
+  const raw = config[key];
+  return typeof raw === "boolean" ? raw : fallback;
+}
+
+function buildDeterministicRootedInspectDraft(params: {
+  companyName: string;
+  contactName?: string | null;
+  city: string;
+  niche: string;
+  inspectionFitSummary?: string | null;
+  senderSignature: string;
+}): { subject: string; body: string } {
+  const greetingName =
+    params.contactName && params.contactName.trim().length > 1
+      ? params.contactName.trim().split(/\s+/)[0]
+      : `${params.companyName} Quality & Operations Team`;
+
+  const fitLine =
+    params.inspectionFitSummary ||
+    `automate visual defect detection and dimensional consistency checks across your ${params.niche} production line`;
+
+  const subject = `Automated visual quality inspection for ${params.companyName} (${params.city})`;
+  const body = `Hi ${greetingName},
+
+I am reaching out from RootedAI Solutions regarding your ${params.niche} manufacturing operations in ${params.city}.
+
+We built Rooted Inspect (https://www.rootedai.co.in/rooted-inspect), a configurable AI visual inspection system designed for factory floors to ${fitLine}.
+
+What teams use Rooted Inspect for:
+- Real-time camera-based detection of surface defects, scratches, burrs, missing components, and assembly/label mismatches
+- Consistent pass/fail review without slowing down existing line cycle times
+- Rapid proof-of-concept validation using your actual component samples
+
+You can also view sample inspection workflows here: https://www.rootedai.co.in/demonstrations
+
+Would your QA/QC or plant engineering team be open to a quick 15-minute walkthrough or a sample-part inspection test this week?
+
+Best regards,
+${params.senderSignature}
+RootedAI Solutions | https://www.rootedai.co.in/rooted-inspect`;
+
+  return { subject, body };
+}
+
+async function generateNicheInspectEmail(params: {
+  companyName: string;
+  contactName?: string | null;
+  designation?: string | null;
+  city: string;
+  niche: string;
+  websiteSummary?: string | null;
+  inspectionFitSummary?: string | null;
+  senderSignature: string;
+}): Promise<{ subject: string; body: string }> {
+  const fallback = buildDeterministicRootedInspectDraft(params);
+  try {
+    const ai = await callGroqJson({
+      model: GROQ_AGENT_MODELS[0],
+      fallbackModels: GROQ_AGENT_MODELS.slice(1),
+      systemPrompt: `You write concise, credible B2B manufacturing outreach emails for RootedAI's visual quality inspection product "Rooted Inspect" (https://www.rootedai.co.in/rooted-inspect).
+Rules:
+- Keep it practical, shop-floor focused, zero hype or buzzwords, under 165 words.
+- Reference the prospect's real city, niche, and inspection use case.
+- Mention Rooted Inspect and include https://www.rootedai.co.in/rooted-inspect.
+- End with a soft 15-minute sample assessment CTA.
+Return strict JSON: { "subject": "...", "body": "..." }`,
+      userPrompt: JSON.stringify({
+        companyName: params.companyName,
+        contactName: params.contactName,
+        designation: params.designation,
+        city: params.city,
+        niche: params.niche,
+        websiteSummary: params.websiteSummary,
+        inspectionFitSummary: params.inspectionFitSummary,
+        senderSignature: params.senderSignature,
+      }),
+      maxTokens: 500,
+      functionName: "draft_rooted_inspect_outbound_email",
+      reasoningEffort: "low",
+    });
+
+    const subject =
+      typeof ai.subject === "string" && ai.subject.trim().length > 5
+        ? ai.subject.trim()
+        : fallback.subject;
+    const body =
+      typeof ai.body === "string" && ai.body.trim().length > 40
+        ? ai.body.trim()
+        : fallback.body;
+    return { subject, body };
+  } catch (err) {
+    console.warn(
+      `Groq email draft fallback for ${params.companyName}:`,
+      err instanceof Error ? err.message : err
+    );
+    return fallback;
+  }
+}
+
+async function runWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = [];
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < items.length) {
+        const idx = cursor++;
+        results[idx] = await fn(items[idx]);
+      }
+    })
+  );
+  return results;
+}
+
+export async function executeAutomationFlow(
+  supabase: SupabaseClient,
+  flow: LeadAutomationFlowRow,
+  options: {
+    dryRun: boolean;
+    triggerSource: string;
+  }
+): Promise<LeadAutomationRunRow> {
+  const startedAt = new Date().toISOString();
+  const runId = crypto.randomUUID();
+  const stepLogs: FlowStepLog[] = [];
+  const ctx: FlowExecutionContext = {
+    candidates: [],
+    storedProspects: [],
+    qualifiedProspects: [],
+    draftedLeadIds: [],
+    sentLeadIds: [],
+    digestQueuedIds: [],
+    repliesSyncedCount: 0,
+  };
+
+  // Insert initial run row
+  const { error: initRunErr } = await supabase
+    .from("lead_automation_runs")
+    .insert([
+      {
+        id: runId,
+        flow_id: flow.id,
+        status: "running",
+        dry_run: options.dryRun,
+        trigger_source: options.triggerSource,
+        started_at: startedAt,
+        step_logs_json: [],
+        summary_metrics_json: {},
+      },
+    ]);
+
+  if (initRunErr) {
+    throw new Error(
+      `Failed to initialize automation run record: ${initRunErr.message}`
+    );
+  }
+
+  let hasFailures = false;
+
+  for (const node of flow.nodes_json) {
+    if (!node.enabled) {
+      stepLogs.push({
+        nodeId: node.id,
+        functionKey: node.functionKey,
+        label: node.label,
+        status: "skipped",
+        durationMs: 0,
+        inputCount: 0,
+        outputCount: 0,
+        summary: "Step disabled in flow builder.",
+      });
+      continue;
+    }
+
+    const t0 = Date.now();
+    try {
+      const log = await executeSingleNode(supabase, flow, node, ctx, options);
+      stepLogs.push({
+        ...log,
+        durationMs: Date.now() - t0,
+      });
+    } catch (err) {
+      hasFailures = true;
+      const errMessage = err instanceof Error ? err.message : "Unknown step error";
+      console.error(`Automation flow step ${node.functionKey} failed:`, errMessage);
+      stepLogs.push({
+        nodeId: node.id,
+        functionKey: node.functionKey,
+        label: node.label,
+        status: "failed",
+        durationMs: Date.now() - t0,
+        inputCount: ctx.candidates.length || ctx.qualifiedProspects.length,
+        outputCount: 0,
+        summary: `Failed: ${errMessage}`,
+        error: errMessage,
+      });
+      // Stop downstream sending steps if upstream critical step failed
+      if (
+        node.functionKey === "discover_leads" ||
+        node.functionKey === "deduplicate_and_store"
+      ) {
+        break;
+      }
+    }
+  }
+
+  const finishedAt = new Date().toISOString();
+  const finalStatus: LeadAutomationRunRow["status"] = hasFailures
+    ? stepLogs.some((s) => s.status === "completed")
+      ? "partial"
+      : "failed"
+    : "completed";
+
+  const affectedLeadIds = Array.from(
+    new Set([
+      ...ctx.storedProspects.map((p) => p.id),
+      ...ctx.qualifiedProspects.map((p) => p.id),
+      ...ctx.draftedLeadIds,
+      ...ctx.sentLeadIds,
+    ])
+  );
+
+  const summaryMetrics: FlowRunSummaryMetrics = {
+    discoveredCount: ctx.candidates.length,
+    contactsExtractedCount: ctx.candidates.filter(
+      (c) => Boolean(c.primaryEmail || c.primaryPhone)
+    ).length,
+    storedLeadCount: ctx.storedProspects.length,
+    qualifiedCount: ctx.qualifiedProspects.length,
+    draftedCount: ctx.draftedLeadIds.length,
+    sentCount: ctx.sentLeadIds.length,
+    digestQueuedCount: ctx.digestQueuedIds.length,
+    repliesSyncedCount: ctx.repliesSyncedCount,
+    affectedLeadIds,
+    candidatePreview: ctx.candidates.slice(0, 20),
+  };
+
+  const { data: updatedRun, error: finishErr } = await supabase
+    .from("lead_automation_runs")
+    .update({
+      status: finalStatus,
+      finished_at: finishedAt,
+      step_logs_json: stepLogs,
+      summary_metrics_json: summaryMetrics,
+    })
+    .eq("id", runId)
+    .select("*")
+    .single();
+
+  if (finishErr) {
+    throw new Error(`Failed to finalize automation run: ${finishErr.message}`);
+  }
+
+  if (!options.dryRun) {
+    const { error: flowUpdErr } = await supabase
+      .from("lead_automation_flows")
+      .update({ last_run_at: finishedAt })
+      .eq("id", flow.id);
+    if (flowUpdErr) {
+      console.error("Failed to update flow last_run_at:", flowUpdErr.message);
+    }
+  }
+
+  return updatedRun as LeadAutomationRunRow;
+}
+
+async function executeSingleNode(
+  supabase: SupabaseClient,
+  flow: LeadAutomationFlowRow,
+  node: FlowNode,
+  ctx: FlowExecutionContext,
+  options: { dryRun: boolean; triggerSource: string }
+): Promise<Omit<FlowStepLog, "durationMs">> {
+  const cfg = node.config || {};
+
+  switch (node.functionKey) {
+    case "discover_leads": {
+      const cities = getStringArrayConfig(cfg, "cities", TARGET_CITIES);
+      const niches = getStringArrayConfig(
+        cfg,
+        "niches",
+        TARGET_INSPECTION_NICHES
+      );
+      const maxResults = getNumberConfig(cfg, "maxResults", 12, 1, 40);
+      const seedUrls = getStringArrayConfig(cfg, "seedUrls", []);
+      const { candidates, sourceCounts } = await discoverFreeManufacturingLeads({
+        cities,
+        niches,
+        maxResults,
+        sources: {
+          overpass: getBooleanConfig(cfg, "useOverpass", true),
+          wikidata: getBooleanConfig(cfg, "useWikidata", true),
+          duckduckgo: getBooleanConfig(cfg, "useDuckDuckGo", true),
+        },
+        seedUrls,
+      });
+      ctx.candidates = candidates.slice(0, maxResults);
+      return {
+        nodeId: node.id,
+        functionKey: node.functionKey,
+        label: node.label,
+        status: "completed",
+        inputCount: cities.length * niches.length,
+        outputCount: ctx.candidates.length,
+        summary: `Discovered ${ctx.candidates.length} companies across ${cities.join(
+          ", "
+        )} (OSM: ${sourceCounts.overpass_osm || 0}, Wikidata: ${
+          sourceCounts.wikidata || 0
+        }, Web: ${sourceCounts.duckduckgo_web || 0}, Seeds: ${
+          sourceCounts.seed_url || 0
+        }).`,
+      };
+    }
+
+    case "extract_contacts": {
+      const inputCount = ctx.candidates.length;
+      if (inputCount === 0) {
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount: 0,
+          outputCount: 0,
+          summary: "No discovered candidates to crawl.",
+        };
+      }
+      const concurrency = getNumberConfig(cfg, "maxConcurrency", 3, 1, 6);
+      const requireMx = getBooleanConfig(cfg, "requireMxVerification", true);
+      const crawled = await runWithConcurrency(
+        ctx.candidates,
+        concurrency,
+        crawlCompanyWebsiteForContacts
+      );
+      ctx.candidates = crawled;
+      const withEmail = crawled.filter((c) =>
+        requireMx ? Boolean(c.primaryEmail && c.mxVerified) : Boolean(c.primaryEmail)
+      );
+      return {
+        nodeId: node.id,
+        functionKey: node.functionKey,
+        label: node.label,
+        status: "completed",
+        inputCount,
+        outputCount: withEmail.length,
+        summary: `Crawled ${crawled.length} websites; extracted ${withEmail.length} ${
+          requireMx ? "MX-verified " : ""
+        }business email contacts.`,
+      };
+    }
+
+    case "deduplicate_and_store": {
+      const inputCount = ctx.candidates.length;
+      const requireEmail = getBooleanConfig(cfg, "requireEmailToStore", true);
+      const rawLeadType =
+        typeof cfg.leadType === "string" &&
+        (LEAD_TYPES as readonly string[]).includes(cfg.leadType)
+          ? (cfg.leadType as LeadType)
+          : "outbound";
+      const rawStage =
+        typeof cfg.crmStage === "string" &&
+        (CRM_STAGES as readonly string[]).includes(cfg.crmStage)
+          ? (cfg.crmStage as CrmStage)
+          : "new_lead";
+      const leadSource =
+        typeof cfg.leadSource === "string" && cfg.leadSource.trim()
+          ? cfg.leadSource.trim()
+          : "Automated Free Outbound";
+
+      const { data: existingRows, error: fetchErr } = await supabase
+        .from("prospects")
+        .select("*");
+      if (fetchErr) {
+        throw new Error(`Failed to fetch existing prospects: ${fetchErr.message}`);
+      }
+
+      const existing = ((existingRows || []) as ProspectRow[]).map(enrichProspect);
+      const seenEmails = new Set<string>();
+      const seenPhones = new Set<string>();
+      const seenCompanies = new Set<string>();
+
+      for (const p of existing) {
+        const em = (p.email || "").trim().toLowerCase();
+        if (em && !em.endsWith(SYNTHETIC_LEAD_EMAIL_DOMAIN)) seenEmails.add(em);
+        const ph = normalizePhoneTail(p.analysis.phone);
+        if (ph) seenPhones.add(ph);
+        const co = normalizeCompanyKey(p.company_name);
+        if (co.length >= 4) seenCompanies.add(co);
+      }
+
+      const nowIso = new Date().toISOString();
+      const rowsToInsert: Array<Record<string, unknown>> = [];
+      let duplicateSkips = 0;
+      let missingEmailSkips = 0;
+
+      for (const cand of ctx.candidates) {
+        const email = (cand.primaryEmail || "").trim().toLowerCase();
+        if (requireEmail && !email) {
+          missingEmailSkips += 1;
+          continue;
+        }
+        const phoneTail = normalizePhoneTail(cand.primaryPhone);
+        const companyKey = normalizeCompanyKey(cand.companyName);
+
+        if (
+          (email && seenEmails.has(email)) ||
+          (phoneTail && seenPhones.has(phoneTail)) ||
+          (companyKey.length >= 4 && seenCompanies.has(companyKey))
+        ) {
+          duplicateSkips += 1;
+          continue;
+        }
+
+        if (email) seenEmails.add(email);
+        if (phoneTail) seenPhones.add(phoneTail);
+        if (companyKey.length >= 4) seenCompanies.add(companyKey);
+
+        const storedEmail =
+          email ||
+          `lead-${crypto.randomUUID().slice(0, 8)}${SYNTHETIC_LEAD_EMAIL_DOMAIN}`;
+
+        const nameParts = (cand.contactName || "").trim().split(/\s+/).filter(Boolean);
+        const firstName =
+          nameParts[0] || cand.companyName.slice(0, 60) || "Operations Team";
+        const lastName =
+          nameParts.length > 1 ? nameParts.slice(1).join(" ") : null;
+
+        const score = cand.icpScore ?? 60;
+        const priority = score >= 75 ? "high" : score >= 50 ? "medium" : "low";
+        const analysis: LeadAnalysis = {
+          category: "Industrial Vision / Rooted Inspect",
+          priority,
+          isActionable: true,
+          requirementSummary:
+            cand.inspectionFitSummary ||
+            `Outbound Rooted Inspect prospect (${cand.niche} in ${cand.city}).`,
+          recommendedAction:
+            "Send tailored Rooted Inspect sample assessment email.",
+          relevantUrl: "https://www.rootedai.co.in/rooted-inspect",
+          submittedAt: nowIso,
+          ageLabel: "Automated Outbound",
+          phone: cand.primaryPhone || null,
+          address: cand.address || `${cand.city}, India`,
+          designation: cand.designation || null,
+          hasEmail: Boolean(email),
+          projectType: cand.niche,
+          businessType: `${cand.city} Manufacturing`,
+          source: cand.source,
+          analyzedAt: nowIso,
+        };
+
+        const crm: LeadCrmData = {
+          crmStage: rawStage,
+          leadType: rawLeadType,
+          dealValue: 0,
+          currency: "INR",
+          owner: "Ganesh K",
+          leadSource,
+          nextFollowUpAt: null,
+          convertedAt: null,
+          designation: cand.designation || null,
+          address: cand.address || `${cand.city}, India`,
+          websiteEnrichedAt: nowIso,
+          websiteSummary: cand.websiteSummary || null,
+          activities: [
+            {
+              id: `flow-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              timestamp: nowIso,
+              type: "created",
+              summary: `Discovered via "${flow.name}" (${cand.source}, ${cand.city}, ICP ${score}/100)`,
+            },
+          ],
+        };
+
+        const tags = Array.from(
+          new Set([
+            cand.city,
+            cand.niche,
+            `ICP:${score}`,
+            cand.mxVerified ? "MX-Verified" : "MX-Unverified",
+            ...(cand.extractedTags || []),
+          ])
+        ).slice(0, 6);
+
+        rowsToInsert.push({
+          first_name: firstName,
+          last_name: lastName,
+          email: storedEmail,
+          company_name: cand.companyName,
+          website: cand.website,
+          pain_point:
+            cand.inspectionFitSummary ||
+            `${cand.niche} in ${cand.city} — Rooted Inspect candidate`,
+          status: "drafted",
+          detected_tools: packDetectedTools(tags, analysis, crm),
+        });
+      }
+
+      if (options.dryRun) {
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount,
+          outputCount: rowsToInsert.length,
+          summary: `[Dry Run] Would store ${rowsToInsert.length} new outbound leads (skipped ${duplicateSkips} duplicates, ${missingEmailSkips} without email).`,
+        };
+      }
+
+      if (rowsToInsert.length > 0) {
+        const { data: inserted, error: insErr } = await supabase
+          .from("prospects")
+          .insert(rowsToInsert)
+          .select("*");
+        if (insErr) {
+          throw new Error(`Failed to store outbound leads: ${insErr.message}`);
+        }
+        ctx.storedProspects = ((inserted || []) as ProspectRow[]).map(
+          enrichProspect
+        );
+      }
+
+      return {
+        nodeId: node.id,
+        functionKey: node.functionKey,
+        label: node.label,
+        status: "completed",
+        inputCount,
+        outputCount: ctx.storedProspects.length,
+        summary: `Stored ${ctx.storedProspects.length} new outbound leads in pipeline (skipped ${duplicateSkips} duplicates, ${missingEmailSkips} without email).`,
+      };
+    }
+
+    case "score_icp": {
+      const minScore = getNumberConfig(cfg, "minIcpScore", 55, 0, 100);
+      const requireVerifiedEmail = getBooleanConfig(
+        cfg,
+        "requireVerifiedEmail",
+        true
+      );
+      const includeExistingOutbound = getBooleanConfig(
+        cfg,
+        "includeExistingUncontactedOutbound",
+        true
+      );
+
+      if (options.dryRun) {
+        const qualifiedCands = ctx.candidates.filter((c) => {
+          const score = c.icpScore ?? 0;
+          const emailOk = requireVerifiedEmail
+            ? Boolean(c.primaryEmail && c.mxVerified)
+            : Boolean(c.primaryEmail);
+          return score >= minScore && emailOk;
+        });
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount: ctx.candidates.length,
+          outputCount: qualifiedCands.length,
+          summary: `[Dry Run] ${qualifiedCands.length} candidates meet ICP score >= ${minScore}.`,
+        };
+      }
+
+      const pool = new Map<string, EnrichedProspect>();
+      for (const p of ctx.storedProspects) {
+        pool.set(p.id, p);
+      }
+
+      if (includeExistingOutbound) {
+        const { data: existingRows, error: fetchErr } = await supabase
+          .from("prospects")
+          .select("*")
+          .in("status", ["pending", "drafted", "queued"])
+          .order("created_at", { ascending: false })
+          .limit(60);
+        if (fetchErr) {
+          throw new Error(
+            `Failed to load outbound qualification pool: ${fetchErr.message}`
+          );
+        }
+        for (const row of (existingRows || []) as ProspectRow[]) {
+          const p = enrichProspect(row);
+          if (p.crm.leadType === "outbound" && p.crm.crmStage === "new_lead") {
+            pool.set(p.id, p);
+          }
+        }
+      }
+
+      const allPool = Array.from(pool.values());
+      const qualified = allPool.filter((p) => {
+        if (
+          requireVerifiedEmail &&
+          (p.analysis.hasEmail === false ||
+            p.email.toLowerCase().endsWith(SYNTHETIC_LEAD_EMAIL_DOMAIN))
+        ) {
+          return false;
+        }
+        const icpTag = p.tools.find((t) => t.startsWith("ICP:"));
+        const numericScore = icpTag
+          ? Number(icpTag.replace("ICP:", ""))
+          : p.analysis.priority === "high"
+          ? 80
+          : p.analysis.priority === "medium"
+          ? 65
+          : 40;
+        return numericScore >= minScore;
+      });
+
+      ctx.qualifiedProspects = qualified;
+      return {
+        nodeId: node.id,
+        functionKey: node.functionKey,
+        label: node.label,
+        status: "completed",
+        inputCount: allPool.length,
+        outputCount: qualified.length,
+        summary: `Qualified ${qualified.length} of ${allPool.length} outbound prospects (ICP >= ${minScore}).`,
+      };
+    }
+
+    case "draft_inspection_email": {
+      const overwrite = getBooleanConfig(cfg, "overwriteExistingDraft", false);
+      const senderSignature =
+        typeof cfg.senderSignature === "string" && cfg.senderSignature.trim()
+          ? cfg.senderSignature.trim()
+          : "Ganesh K | RootedAI Solutions";
+
+      if (options.dryRun) {
+        const sample = ctx.candidates.find((c) => Boolean(c.primaryEmail)) || ctx.candidates[0];
+        if (!sample) {
+          return {
+            nodeId: node.id,
+            functionKey: node.functionKey,
+            label: node.label,
+            status: "completed",
+            inputCount: 0,
+            outputCount: 0,
+            summary: "[Dry Run] No candidates available for sample draft.",
+          };
+        }
+        const preview = buildDeterministicRootedInspectDraft({
+          companyName: sample.companyName,
+          contactName: sample.contactName,
+          city: sample.city,
+          niche: sample.niche,
+          inspectionFitSummary: sample.inspectionFitSummary,
+          senderSignature,
+        });
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount: ctx.candidates.length,
+          outputCount: ctx.candidates.length,
+          summary: `[Dry Run] Sample Subject for ${sample.companyName}: "${preview.subject}"`,
+        };
+      }
+
+      const targets =
+        ctx.qualifiedProspects.length > 0
+          ? ctx.qualifiedProspects
+          : ctx.storedProspects;
+
+      let draftedCount = 0;
+      for (const p of targets) {
+        if (
+          !overwrite &&
+          p.humanized_subject &&
+          p.humanized_body &&
+          p.humanized_body.toLowerCase().includes("rooted inspect")
+        ) {
+          ctx.draftedLeadIds.push(p.id);
+          continue;
+        }
+
+        const draft = await generateNicheInspectEmail({
+          companyName: p.company_name || p.first_name,
+          contactName: [p.first_name, p.last_name].filter(Boolean).join(" "),
+          designation: p.analysis.designation,
+          city: p.analysis.businessType?.replace(" Manufacturing", "") || p.analysis.address || "South India",
+          niche: p.analysis.projectType || "Manufacturing",
+          websiteSummary: p.crm.websiteSummary,
+          inspectionFitSummary: p.analysis.requirementSummary,
+          senderSignature,
+        });
+
+        const { data: updated, error: updErr } = await supabase
+          .from("prospects")
+          .update({
+            status: "drafted",
+            humanized_subject: draft.subject,
+            humanized_body: draft.body,
+          })
+          .eq("id", p.id)
+          .select("*")
+          .single();
+
+        if (updErr) {
+          throw new Error(
+            `Failed saving draft for ${p.company_name || p.email}: ${updErr.message}`
+          );
+        }
+        const enrichedUpd = enrichProspect(updated as ProspectRow);
+        ctx.qualifiedProspects = ctx.qualifiedProspects.map((item) =>
+          item.id === enrichedUpd.id ? enrichedUpd : item
+        );
+        ctx.draftedLeadIds.push(enrichedUpd.id);
+        draftedCount += 1;
+      }
+
+      return {
+        nodeId: node.id,
+        functionKey: node.functionKey,
+        label: node.label,
+        status: "completed",
+        inputCount: targets.length,
+        outputCount: draftedCount,
+        summary: `Prepared ${ctx.draftedLeadIds.length} tailored Rooted Inspect outreach drafts (${draftedCount} newly generated).`,
+      };
+    }
+
+    case "outreach_send_or_gate": {
+      const mode = cfg.mode === "auto_send" ? "auto_send" : "approval_gate";
+      const maxPerRun = getNumberConfig(cfg, "maxEmailsPerRun", 8, 1, 25);
+      const delayMs = getNumberConfig(cfg, "delayBetweenSendsMs", 1200, 0, 10000);
+
+      // Enforce flow.daily_send_limit using outreach_logs sent today
+      const startOfDay = new Date();
+      startOfDay.setUTCHours(0, 0, 0, 0);
+      const { count: sentTodayCount, error: countErr } = await supabase
+        .from("outreach_logs")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "sent")
+        .gte("created_at", startOfDay.toISOString());
+
+      if (countErr) {
+        throw new Error(`Failed checking daily send limit: ${countErr.message}`);
+      }
+
+      const remainingDailyQuota = Math.max(
+        0,
+        flow.daily_send_limit - (sentTodayCount || 0)
+      );
+      const batchCap = Math.min(maxPerRun, remainingDailyQuota);
+
+      const candidatesForOutreach = (
+        ctx.qualifiedProspects.length > 0
+          ? ctx.qualifiedProspects
+          : ctx.storedProspects
+      ).filter(
+        (p) =>
+          p.status !== "sent" &&
+          p.status !== "replied" &&
+          p.status !== "opt_out" &&
+          p.analysis.hasEmail !== false &&
+          !p.email.toLowerCase().endsWith(SYNTHETIC_LEAD_EMAIL_DOMAIN)
+      );
+
+      if (options.dryRun) {
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount: candidatesForOutreach.length,
+          outputCount: Math.min(candidatesForOutreach.length, batchCap),
+          summary: `[Dry Run] Mode=${mode}; daily quota remaining=${remainingDailyQuota}/${flow.daily_send_limit}; batch cap=${batchCap}.`,
+        };
+      }
+
+      const batch = candidatesForOutreach.slice(0, batchCap);
+      if (batch.length === 0) {
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount: candidatesForOutreach.length,
+          outputCount: 0,
+          summary:
+            remainingDailyQuota === 0
+              ? `Daily send limit (${flow.daily_send_limit}) reached; no emails dispatched.`
+              : "No new email-ready outbound leads in batch.",
+        };
+      }
+
+      if (mode === "approval_gate") {
+        const digest = await sendApprovalDigestEmail(supabase, batch);
+        ctx.digestQueuedIds = batch.map((b) => b.id);
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount: candidatesForOutreach.length,
+          outputCount: batch.length,
+          summary: `Queued ${batch.length} Rooted Inspect drafts in Workbench & emailed approval digest to ${digest.sentTo}.`,
+        };
+      }
+
+      // Auto-send mode with polite inter-send delay
+      let sentCount = 0;
+      const errors: string[] = [];
+      for (let i = 0; i < batch.length; i++) {
+        const lead = batch[i];
+        try {
+          await approveAndSendLeadEmail(supabase, lead.id);
+          ctx.sentLeadIds.push(lead.id);
+          sentCount += 1;
+          if (i < batch.length - 1 && delayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+          }
+        } catch (sendErr) {
+          const msg = sendErr instanceof Error ? sendErr.message : "Send failed";
+          errors.push(`${lead.company_name || lead.email}: ${msg}`);
+        }
+      }
+
+      if (sentCount === 0 && errors.length > 0) {
+        throw new Error(errors.join(" | "));
+      }
+
+      return {
+        nodeId: node.id,
+        functionKey: node.functionKey,
+        label: node.label,
+        status: "completed",
+        inputCount: batch.length,
+        outputCount: sentCount,
+        summary: `Auto-sent ${sentCount}/${batch.length} Rooted Inspect emails${
+          errors.length > 0 ? ` (${errors.length} failed)` : ""
+        }.`,
+      };
+    }
+
+    case "sync_replies_and_crm": {
+      if (options.dryRun) {
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount: 0,
+          outputCount: 0,
+          summary: "[Dry Run] Skipped live IMAP inbox polling.",
+        };
+      }
+      const daysBack = getNumberConfig(cfg, "daysBack", 14, 1, 60);
+      const summary = await syncInboundEmailsToCrm(supabase, { daysBack });
+      ctx.repliesSyncedCount = summary.matchedRepliesCount;
+      return {
+        nodeId: node.id,
+        functionKey: node.functionKey,
+        label: node.label,
+        status: "completed",
+        inputCount: summary.checkedMessages,
+        outputCount:
+          summary.matchedRepliesCount + summary.createdInboundLeadsCount,
+        summary: `Checked ${summary.checkedMessages} inbox messages; matched ${summary.matchedRepliesCount} CRM replies & ${summary.createdInboundLeadsCount} new inbound leads.`,
+      };
+    }
+  }
+}

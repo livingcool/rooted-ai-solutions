@@ -31,6 +31,7 @@ export interface CrmUiCommand {
     | "table"
     | "calendar"
     | "workbench"
+    | "flows"
     | "converted"
     | "logs";
   search?: string;
@@ -334,6 +335,7 @@ export function sanitizeCrmUiCommand(
     u.tab === "table" ||
     u.tab === "calendar" ||
     u.tab === "workbench" ||
+    u.tab === "flows" ||
     u.tab === "converted" ||
     u.tab === "logs"
   ) {

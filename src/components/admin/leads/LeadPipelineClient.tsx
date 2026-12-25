@@ -28,7 +28,10 @@ import {
   Sparkles,
   Table2,
   Trash2,
+  Workflow,
 } from "lucide-react";
+import ErrorBoundary from "@/components/ErrorBoundary";
+import { CrmAutomationFlowTab } from "@/components/admin/leads/CrmAutomationFlowTab";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { LillyLogo } from "@/components/ui/LillyLogo";
@@ -71,6 +74,7 @@ type CrmTab =
   | "table"
   | "calendar"
   | "workbench"
+  | "flows"
   | "converted"
   | "logs";
 
@@ -991,6 +995,7 @@ export default function LeadPipelineClient() {
     },
     { id: "calendar", label: "Calendar & Events", icon: Calendar },
     { id: "workbench", label: "Email Workbench", icon: Mail },
+    { id: "flows", label: "Automation Flow", icon: Workflow },
     {
       id: "converted",
       label: "Converted & Won",
@@ -1187,6 +1192,19 @@ export default function LeadPipelineClient() {
             metrics={metrics}
             onSelectLead={openDossier}
           />
+        )}
+
+        {activeCrmTab === "flows" && (
+          <ErrorBoundary>
+            <CrmAutomationFlowTab
+              prospects={prospects}
+              buildAuthHeaders={buildAuthHeaders}
+              onRefreshPipeline={async () => {
+                await fetchPipeline(false);
+              }}
+              onSelectLead={openDossier}
+            />
+          </ErrorBoundary>
         )}
 
         {activeCrmTab === "logs" && (

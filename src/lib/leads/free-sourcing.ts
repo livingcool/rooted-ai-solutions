@@ -1,0 +1,851 @@
+import dns from "node:dns/promises";
+import {
+  callGroqJson,
+  GROQ_AGENT_MODELS,
+} from "@/lib/hiring/resume-analyzer";
+import {
+  TARGET_CITIES,
+  TARGET_INSPECTION_NICHES,
+  type DiscoveredCompanyCandidate,
+  type InspectionNiche,
+  type TargetCity,
+} from "@/lib/leads/flows/types";
+
+export {
+  TARGET_CITIES,
+  TARGET_INSPECTION_NICHES,
+  type DiscoveredCompanyCandidate,
+  type InspectionNiche,
+  type TargetCity,
+};
+
+export interface FreeDiscoveryOptions {
+  cities: string[];
+  niches: string[];
+  maxResults: number;
+  sources: {
+    overpass: boolean;
+    wikidata: boolean;
+    duckduckgo: boolean;
+  };
+  seedUrls?: string[];
+}
+
+const CITY_CLUSTERS: Record<
+  string,
+  { bbox: [number, number, number, number]; clusterLabel: string; wikidataQids: string[] }
+> = {
+  Hosur: {
+    bbox: [12.68, 77.76, 12.82, 77.92],
+    clusterLabel: "SIPCOT Hosur Industrial Belt",
+    wikidataQids: ["Q587777"],
+  },
+  Bangalore: {
+    bbox: [12.80, 77.47, 13.07, 77.77],
+    clusterLabel: "Peenya / Bommasandra / Electronic City",
+    wikidataQids: ["Q1355"],
+  },
+  Coimbatore: {
+    bbox: [10.89, 76.89, 11.13, 77.14],
+    clusterLabel: "SIDCO Kurichi / Peelamedu / Neelambur",
+    wikidataQids: ["Q4396"],
+  },
+  Chennai: {
+    bbox: [12.78, 79.88, 13.18, 80.28],
+    clusterLabel: "Ambattur / Guindy / Oragadam / Sriperumbudur",
+    wikidataQids: ["Q1352"],
+  },
+};
+
+const BLOCKED_AGGREGATOR_HOSTS = new Set([
+  "linkedin.com",
+  "facebook.com",
+  "instagram.com",
+  "twitter.com",
+  "x.com",
+  "youtube.com",
+  "wikipedia.org",
+  "wikidata.org",
+  "indiamart.com",
+  "tradeindia.com",
+  "justdial.com",
+  "sulekha.com",
+  "exportersindia.com",
+  "zaubacorp.com",
+  "tofler.in",
+  "ambitionbox.com",
+  "glassdoor.co.in",
+  "glassdoor.com",
+  "naukri.com",
+  "indeed.com",
+  "foundit.in",
+  "bloomberg.com",
+  "dnb.com",
+  "tracxn.com",
+  "crunchbase.com",
+  "zoominfo.com",
+  "apollo.io",
+  "duckduckgo.com",
+  "google.com",
+  "bing.com",
+]);
+
+const NICHE_QUERY_KEYWORDS: Record<string, string[]> = {
+  "Automotive & EV Components": [
+    "automotive components manufacturer",
+    "EV parts manufacturing",
+  ],
+  "Precision Machining & CNC": [
+    "CNC precision machining manufacturer",
+    "turned components manufacturer",
+  ],
+  "Foundry, Pumps & Castings": [
+    "foundry castings manufacturer",
+    "industrial pump valve manufacturer",
+  ],
+  "Electronics & PCB/EMS": [
+    "PCB assembly EMS manufacturer",
+    "electronic manufacturing services",
+  ],
+  "Pharma, Medical & Packaging": [
+    "pharmaceutical packaging manufacturer",
+    "medical device manufacturing",
+  ],
+  "Aerospace & Heavy Engineering": [
+    "aerospace precision engineering manufacturer",
+    "sheet metal fabrication industrial",
+  ],
+};
+
+function normalizeWebsiteUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  let cleaned = raw.trim();
+  if (!cleaned) return null;
+  if (!/^https?:\/\//i.test(cleaned)) {
+    cleaned = `https://${cleaned}`;
+  }
+  try {
+    const parsed = new URL(cleaned);
+    if (!parsed.hostname || !parsed.hostname.includes(".")) return null;
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    for (const blocked of Array.from(BLOCKED_AGGREGATOR_HOSTS)) {
+      if (host === blocked || host.endsWith(`.${blocked}`)) {
+        return null;
+      }
+    }
+    return `${parsed.protocol}//${parsed.hostname}`;
+  } catch {
+    return null;
+  }
+}
+
+function getHostnameRoot(website: string): string {
+  try {
+    return new URL(website).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return website.toLowerCase();
+  }
+}
+
+function isValidBusinessEmail(email: string): boolean {
+  const lower = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(lower)) return false;
+  if (/\.(png|jpe?g|gif|svg|webp|css|js|woff2?|pdf)$/i.test(lower)) {
+    return false;
+  }
+  const domain = lower.split("@")[1] || "";
+  if (
+    domain.includes("example.com") ||
+    domain.includes("sentry.io") ||
+    domain.includes("wixpress.com") ||
+    domain.includes("wordpress.com") ||
+    domain.includes("rootedai.")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function extractEmailsFromHtml(html: string): string[] {
+  const found = new Set<string>();
+  const mailtoRegex = /mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi;
+  let m: RegExpExecArray | null;
+  while ((m = mailtoRegex.exec(html)) !== null) {
+    const candidate = m[1].trim().toLowerCase();
+    if (isValidBusinessEmail(candidate)) found.add(candidate);
+  }
+  const generalRegex = /\b([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b/g;
+  while ((m = generalRegex.exec(html)) !== null) {
+    const candidate = m[1].trim().toLowerCase();
+    if (isValidBusinessEmail(candidate)) found.add(candidate);
+  }
+  return Array.from(found).slice(0, 8);
+}
+
+function extractPhonesFromHtml(html: string): string[] {
+  const found = new Set<string>();
+  const telRegex = /tel:([+\d\s().-]{8,22})/gi;
+  let m: RegExpExecArray | null;
+  while ((m = telRegex.exec(html)) !== null) {
+    const cleaned = m[1].replace(/\s+/g, " ").trim();
+    const digits = cleaned.replace(/\D+/g, "");
+    if (digits.length >= 10 && digits.length <= 13) found.add(cleaned);
+  }
+  const indianPhoneRegex =
+    /(?:\+91[\s-]?)?(?:[6-9]\d{9}|0(?:44|80|422|4344)[\s-]?\d{6,8})\b/g;
+  while ((m = indianPhoneRegex.exec(html)) !== null) {
+    const cleaned = m[0].replace(/\s+/g, " ").trim();
+    const digits = cleaned.replace(/\D+/g, "");
+    if (digits.length >= 10 && digits.length <= 13) found.add(cleaned);
+  }
+  return Array.from(found).slice(0, 6);
+}
+
+function extractJsonLdSignals(html: string): {
+  emails: string[];
+  phones: string[];
+  address: string | null;
+  orgName: string | null;
+} {
+  const emails: string[] = [];
+  const phones: string[] = [];
+  let address: string | null = null;
+  let orgName: string | null = null;
+
+  const scriptRegex =
+    /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = scriptRegex.exec(html)) !== null) {
+    try {
+      const parsed = JSON.parse(m[1]) as unknown;
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      for (const rawItem of items) {
+        if (!rawItem || typeof rawItem !== "object") continue;
+        const item = rawItem as Record<string, unknown>;
+        if (typeof item.name === "string" && !orgName) {
+          orgName = item.name.trim();
+        }
+        if (typeof item.email === "string" && isValidBusinessEmail(item.email)) {
+          emails.push(item.email.trim().toLowerCase());
+        }
+        if (typeof item.telephone === "string") {
+          phones.push(item.telephone.trim());
+        }
+        if (item.address && typeof item.address === "object" && !address) {
+          const a = item.address as Record<string, unknown>;
+          const parts = [
+            a.streetAddress,
+            a.addressLocality,
+            a.addressRegion,
+            a.postalCode,
+          ]
+            .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+            .map((v) => v.trim());
+          if (parts.length > 0) address = parts.join(", ");
+        }
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks on third-party websites
+    }
+  }
+  return { emails, phones, address, orgName };
+}
+
+function stripHtmlToText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit & { timeoutMs?: number } = {}
+): Promise<Response> {
+  const { timeoutMs = 6000, ...rest } = init;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...rest,
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "RootedAI-LeadResearch/1.0 (+https://www.rootedai.co.in)",
+        ...(rest.headers || {}),
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function verifyEmailDomainMx(email: string): Promise<boolean> {
+  const domain = email.split("@")[1]?.trim().toLowerCase();
+  if (!domain) return false;
+  try {
+    const mxPromise = dns.resolveMx(domain);
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("DNS MX timeout")), 3000)
+    );
+    const records = await Promise.race([mxPromise, timeoutPromise]);
+    return Array.isArray(records) && records.length > 0;
+  } catch (err) {
+    console.warn(`DNS MX lookup skipped/failed for ${domain}:`, err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+/**
+ * Free Source 1: OpenStreetMap Overpass API for factories & industrial works
+ */
+async function discoverViaOverpass(
+  city: string,
+  limit: number
+): Promise<DiscoveredCompanyCandidate[]> {
+  const meta = CITY_CLUSTERS[city];
+  if (!meta) return [];
+  const [south, west, north, east] = meta.bbox;
+  const bboxStr = `${south},${west},${north},${east}`;
+  const query = `
+[out:json][timeout:12];
+(
+  node["industrial"]["name"]["website"](${bboxStr});
+  way["industrial"]["name"]["website"](${bboxStr});
+  node["man_made"="works"]["name"]["website"](${bboxStr});
+  way["man_made"="works"]["name"]["website"](${bboxStr});
+  node["industrial"]["name"]["contact:website"](${bboxStr});
+  way["industrial"]["name"]["contact:website"](${bboxStr});
+  node["office"="company"]["name"]["website"](${bboxStr});
+  way["office"="company"]["name"]["website"](${bboxStr});
+);
+out center ${Math.min(limit * 3, 40)};
+`.trim();
+
+  const endpoints = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+  ];
+
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetchWithTimeout(endpoint, {
+        method: "POST",
+        timeoutMs: 9000,
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `data=${encodeURIComponent(query)}`,
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        elements?: Array<{ tags?: Record<string, string> }>;
+      };
+      const out: DiscoveredCompanyCandidate[] = [];
+      for (const el of json.elements || []) {
+        const tags = el.tags || {};
+        const name = (tags.name || "").trim();
+        const website = normalizeWebsiteUrl(
+          tags.website || tags["contact:website"] || tags.url
+        );
+        if (!name || !website) continue;
+
+        const rawEmails = [tags.email, tags["contact:email"]]
+          .filter((v): v is string => Boolean(v && isValidBusinessEmail(v)))
+          .map((v) => v.trim().toLowerCase());
+        const rawPhones = [tags.phone, tags["contact:phone"]]
+          .filter((v): v is string => Boolean(v && v.trim()))
+          .map((v) => v.trim());
+        const addr = [
+          tags["addr:housenumber"],
+          tags["addr:street"],
+          tags["addr:suburb"] || tags["addr:city"] || city,
+        ]
+          .filter(Boolean)
+          .join(", ");
+
+        out.push({
+          companyName: name,
+          website,
+          city,
+          industrialCluster: meta.clusterLabel,
+          niche: tags.industrial || "Manufacturing",
+          source: "overpass_osm",
+          rawEmails,
+          rawPhones,
+          address: addr || `${meta.clusterLabel}, ${city}`,
+        });
+        if (out.length >= limit) break;
+      }
+      return out;
+    } catch (err) {
+      console.warn(`Overpass endpoint ${endpoint} failed for ${city}:`, err instanceof Error ? err.message : err);
+    }
+  }
+  return [];
+}
+
+/**
+ * Free Source 2: Wikidata SPARQL for manufacturing enterprises by Indian city
+ */
+async function discoverViaWikidata(
+  city: string,
+  limit: number
+): Promise<DiscoveredCompanyCandidate[]> {
+  const meta = CITY_CLUSTERS[city];
+  if (!meta || meta.wikidataQids.length === 0) return [];
+  const qidFilter = meta.wikidataQids.map((q) => `wd:${q}`).join(" ");
+  const sparql = `
+SELECT DISTINCT ?companyLabel ?website ?industryLabel WHERE {
+  VALUES ?city { ${qidFilter} }
+  ?company wdt:P159 ?city;
+           wdt:P856 ?website.
+  OPTIONAL { ?company wdt:P452 ?industry. }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+}
+LIMIT ${Math.min(limit * 3, 30)}
+`.trim();
+
+  try {
+    const url = `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(
+      sparql
+    )}`;
+    const res = await fetchWithTimeout(url, {
+      timeoutMs: 8000,
+      headers: { Accept: "application/sparql-results+json" },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      results?: {
+        bindings?: Array<{
+          companyLabel?: { value?: string };
+          website?: { value?: string };
+          industryLabel?: { value?: string };
+        }>;
+      };
+    };
+
+    const out: DiscoveredCompanyCandidate[] = [];
+    for (const row of data.results?.bindings || []) {
+      const name = row.companyLabel?.value?.trim();
+      const website = normalizeWebsiteUrl(row.website?.value);
+      const industry = row.industryLabel?.value?.trim() || "Manufacturing";
+      if (!name || !website || /^Q\d+$/.test(name)) continue;
+
+      const industryLower = industry.toLowerCase();
+      const isIndustrialFit =
+        /manufact|auto|engine|machin|electron|semiconductor|pharma|aerospace|steel|cast|pump|textile|packag|industri|tool/i.test(
+          industryLower
+        );
+      if (!isIndustrialFit && industry !== "Manufacturing") continue;
+
+      out.push({
+        companyName: name,
+        website,
+        city,
+        industrialCluster: meta.clusterLabel,
+        niche: industry,
+        source: "wikidata",
+        rawEmails: [],
+        rawPhones: [],
+        address: `${city}, India`,
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch (err) {
+    console.warn(`Wikidata discovery failed for ${city}:`, err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+/**
+ * Free Source 3: DuckDuckGo public HTML search (no API key, filters out portals)
+ */
+async function discoverViaDuckDuckGo(
+  city: string,
+  niche: string,
+  limit: number
+): Promise<DiscoveredCompanyCandidate[]> {
+  const keywords = NICHE_QUERY_KEYWORDS[niche] || [`${niche} manufacturer`];
+  const query = `${keywords[0]} ${city} contact email -site:indiamart.com -site:justdial.com -site:linkedin.com -site:tradeindia.com`;
+  try {
+    const res = await fetchWithTimeout(
+      `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+      {
+        timeoutMs: 8000,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        },
+      }
+    );
+    if (!res.ok) return [];
+    const html = await res.text();
+    const out: DiscoveredCompanyCandidate[] = [];
+    const linkRegex =
+      /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = linkRegex.exec(html)) !== null) {
+      let href = m[1];
+      if (href.includes("uddg=")) {
+        try {
+          const u = new URL(
+            href.startsWith("http") ? href : `https://duckduckgo.com${href}`
+          );
+          href = u.searchParams.get("uddg") || href;
+        } catch {
+          // Keep raw href fallback
+        }
+      }
+      const website = normalizeWebsiteUrl(href);
+      if (!website) continue;
+      const rawTitle = stripHtmlToText(m[2])
+        .replace(/\s*[-|–]\s*(Home|Contact|About|Official).*$/i, "")
+        .trim();
+      if (!rawTitle || rawTitle.length < 3) continue;
+
+      out.push({
+        companyName: rawTitle.slice(0, 120),
+        website,
+        city,
+        industrialCluster: CITY_CLUSTERS[city]?.clusterLabel || city,
+        niche,
+        source: "duckduckgo_web",
+        rawEmails: [],
+        rawPhones: [],
+        address: `${city}, India`,
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch (err) {
+    console.warn(`DuckDuckGo web search failed for ${city} (${niche}):`, err instanceof Error ? err.message : err);
+    return [];
+  }
+}
+
+export async function discoverFreeManufacturingLeads(
+  options: FreeDiscoveryOptions
+): Promise<{
+  candidates: DiscoveredCompanyCandidate[];
+  sourceCounts: Record<string, number>;
+}> {
+  const cities =
+    options.cities.length > 0 ? options.cities : [...TARGET_CITIES];
+  const niches =
+    options.niches.length > 0
+      ? options.niches
+      : [...TARGET_INSPECTION_NICHES];
+
+  const byDomain = new Map<string, DiscoveredCompanyCandidate>();
+  const sourceCounts: Record<string, number> = {
+    seed_url: 0,
+    overpass_osm: 0,
+    wikidata: 0,
+    duckduckgo_web: 0,
+  };
+
+  const addCandidate = (cand: DiscoveredCompanyCandidate) => {
+    const root = getHostnameRoot(cand.website);
+    if (!root || byDomain.has(root)) return;
+    byDomain.set(root, cand);
+    sourceCounts[cand.source] = (sourceCounts[cand.source] || 0) + 1;
+  };
+
+  // 1. Seed URLs provided by operator
+  for (const rawSeed of options.seedUrls || []) {
+    const website = normalizeWebsiteUrl(rawSeed);
+    if (!website) continue;
+    const host = getHostnameRoot(website);
+    const guessedName = host
+      .split(".")[0]
+      .replace(/[-_]+/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    addCandidate({
+      companyName: guessedName,
+      website,
+      city: cities[0] || "Hosur",
+      industrialCluster: CITY_CLUSTERS[cities[0]]?.clusterLabel || null,
+      niche: niches[0] || "Precision Machining & CNC",
+      source: "seed_url",
+      rawEmails: [],
+      rawPhones: [],
+    });
+  }
+
+  const perCityCap = Math.max(3, Math.ceil(options.maxResults / cities.length));
+
+  // 2. Run Overpass & Wikidata in parallel across cities
+  if (options.sources.overpass || options.sources.wikidata) {
+    const geoResults = await Promise.all(
+      cities.map(async (city) => {
+        const [osm, wiki] = await Promise.all([
+          options.sources.overpass
+            ? discoverViaOverpass(city, perCityCap)
+            : Promise.resolve([]),
+          options.sources.wikidata
+            ? discoverViaWikidata(city, perCityCap)
+            : Promise.resolve([]),
+        ]);
+        return [...osm, ...wiki];
+      })
+    );
+    for (const list of geoResults) {
+      for (const c of list) {
+        if (byDomain.size >= options.maxResults * 2) break;
+        addCandidate(c);
+      }
+    }
+  }
+
+  // 3. Run DuckDuckGo across city + niche pairs until we have enough diverse candidates
+  if (options.sources.duckduckgo && byDomain.size < options.maxResults * 2) {
+    const pairs: Array<{ city: string; niche: string }> = [];
+    for (let i = 0; i < Math.max(cities.length, niches.length); i++) {
+      const city = cities[i % cities.length];
+      const niche = niches[i % niches.length];
+      pairs.push({ city, niche });
+    }
+    // Add cross-coverage pairs for remaining city-niche combinations
+    for (const city of cities) {
+      for (const niche of niches) {
+        if (!pairs.some((p) => p.city === city && p.niche === niche)) {
+          pairs.push({ city, niche });
+        }
+      }
+    }
+
+    for (const pair of pairs.slice(0, 8)) {
+      if (byDomain.size >= options.maxResults * 2) break;
+      const found = await discoverViaDuckDuckGo(pair.city, pair.niche, 5);
+      for (const c of found) {
+        addCandidate(c);
+      }
+    }
+  }
+
+  return {
+    candidates: Array.from(byDomain.values()).slice(0, options.maxResults * 2),
+    sourceCounts,
+  };
+}
+
+function findContactAndAboutLinks(baseUrl: string, html: string): string[] {
+  const urls = new Set<string>();
+  const baseHost = getHostnameRoot(baseUrl);
+  const hrefRegex = /href=["']([^"'#]+)["']/gi;
+  let m: RegExpExecArray | null;
+  while ((m = hrefRegex.exec(html)) !== null) {
+    const rawHref = m[1].trim();
+    if (!/(contact|about|reach|quality|product)/i.test(rawHref)) continue;
+    try {
+      const resolved = new URL(rawHref, baseUrl);
+      if (getHostnameRoot(resolved.href) !== baseHost) continue;
+      if (/\.(pdf|png|jpg|jpeg|zip)$/i.test(resolved.pathname)) continue;
+      urls.add(resolved.href);
+    } catch {
+      // Ignore invalid relative href
+    }
+  }
+
+  // Fallback standard paths if none matched explicitly
+  if (urls.size === 0) {
+    urls.add(`${baseUrl.replace(/\/$/, "")}/contact`);
+    urls.add(`${baseUrl.replace(/\/$/, "")}/contact-us`);
+  }
+
+  return Array.from(urls).slice(0, 3);
+}
+
+function pickBestBusinessEmail(emails: string[], website: string): string | null {
+  if (emails.length === 0) return null;
+  const siteRoot = getHostnameRoot(website);
+  const scored = emails.map((email) => {
+    let score = 0;
+    const [local = "", domain = ""] = email.toLowerCase().split("@");
+    if (domain === siteRoot || domain.endsWith(`.${siteRoot}`)) score += 50;
+    if (/^(quality|qa|qc|ops|operations|plant|info|sales|contact|enquiry|inquiry|business)/.test(local)) {
+      score += 20;
+    }
+    if (!/^(noreply|no-reply|donotreply|privacy|abuse|careers|hr)/.test(local)) {
+      score += 15;
+    } else {
+      score -= 40;
+    }
+    return { email, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]?.score > -10 ? scored[0].email : emails[0];
+}
+
+export async function crawlCompanyWebsiteForContacts(
+  candidate: DiscoveredCompanyCandidate
+): Promise<DiscoveredCompanyCandidate> {
+  const emailSet = new Set<string>(candidate.rawEmails);
+  const phoneSet = new Set<string>(candidate.rawPhones);
+  let bestAddress = candidate.address || null;
+  let detectedOrgName = candidate.companyName;
+  const textChunks: string[] = [];
+
+  try {
+    const homeRes = await fetchWithTimeout(candidate.website, { timeoutMs: 6000 });
+    if (homeRes.ok) {
+      const homeHtml = await homeRes.text();
+      for (const e of extractEmailsFromHtml(homeHtml)) emailSet.add(e);
+      for (const p of extractPhonesFromHtml(homeHtml)) phoneSet.add(p);
+      const ld = extractJsonLdSignals(homeHtml);
+      for (const e of ld.emails) emailSet.add(e);
+      for (const p of ld.phones) phoneSet.add(p);
+      if (ld.address && !bestAddress) bestAddress = ld.address;
+      if (ld.orgName && ld.orgName.length > 2) detectedOrgName = ld.orgName;
+      textChunks.push(stripHtmlToText(homeHtml).slice(0, 2200));
+
+      const subPages = findContactAndAboutLinks(candidate.website, homeHtml);
+      const subResponses = await Promise.allSettled(
+        subPages.map((url) => fetchWithTimeout(url, { timeoutMs: 5000 }))
+      );
+      for (const res of subResponses) {
+        if (res.status !== "fulfilled" || !res.value.ok) continue;
+        const subHtml = await res.value.text();
+        for (const e of extractEmailsFromHtml(subHtml)) emailSet.add(e);
+        for (const p of extractPhonesFromHtml(subHtml)) phoneSet.add(p);
+        const subLd = extractJsonLdSignals(subHtml);
+        for (const e of subLd.emails) emailSet.add(e);
+        for (const p of subLd.phones) phoneSet.add(p);
+        if (subLd.address && !bestAddress) bestAddress = subLd.address;
+        textChunks.push(stripHtmlToText(subHtml).slice(0, 1400));
+      }
+    }
+  } catch (err) {
+    console.warn(
+      `Website crawl failed for ${candidate.website}:`,
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  const allEmails = Array.from(emailSet);
+  const allPhones = Array.from(phoneSet);
+  const primaryEmail = pickBestBusinessEmail(allEmails, candidate.website);
+  const mxVerified = primaryEmail
+    ? await verifyEmailDomainMx(primaryEmail)
+    : false;
+  const combinedText = textChunks.join(" \n ").slice(0, 4500);
+
+  // Deterministic baseline scoring & inspection fit
+  const isIndustrialText =
+    /manufactur|machin|cnc|cast|forg|assembl|pcb|ems|inspect|quality|iso\s*9001|iatf|auto|ev|pharma|packag|fabricat|mould|die|weld|stamping/i.test(
+      `${detectedOrgName} ${candidate.niche} ${combinedText}`
+    );
+
+  let icpScore = 35;
+  if (isIndustrialText) icpScore += 30;
+  if (primaryEmail) icpScore += 15;
+  if (mxVerified) icpScore += 10;
+  if (allPhones.length > 0) icpScore += 5;
+  if (combinedText.length > 200) icpScore += 5;
+
+  let enriched: DiscoveredCompanyCandidate = {
+    ...candidate,
+    companyName: detectedOrgName,
+    rawEmails: allEmails,
+    rawPhones: allPhones,
+    primaryEmail,
+    primaryPhone: allPhones[0] || null,
+    address: bestAddress,
+    mxVerified,
+    icpScore: Math.min(100, icpScore),
+    inspectionFitSummary: `Suitable for Rooted Inspect automated visual quality inspection (${candidate.niche} in ${candidate.city}).`,
+    websiteSummary: combinedText.slice(0, 320) || null,
+    extractedTags: [candidate.city, candidate.niche, "Rooted Inspect Fit"],
+  };
+
+  if (combinedText.length >= 80) {
+    try {
+      const ai = await callGroqJson({
+        model: GROQ_AGENT_MODELS[0],
+        fallbackModels: GROQ_AGENT_MODELS.slice(1),
+        systemPrompt: `You are RootedAI's B2B industrial researcher in South India.
+Analyze the crawled manufacturing company website text and return strict JSON:
+{
+  "companyName": "Clean official company name",
+  "contactName": "Named decision maker or null if none explicitly listed",
+  "designation": "Role e.g. Quality Head / Plant Manager / Director or null",
+  "city": "Hosur | Bangalore | Coimbatore | Chennai | Other",
+  "niche": "Automotive & EV Components | Precision Machining & CNC | Foundry, Pumps & Castings | Electronics & PCB/EMS | Pharma, Medical & Packaging | Aerospace & Heavy Engineering | Non-Manufacturing",
+  "address": "Short factory/office address if visible or null",
+  "icpScore": 0-100,
+  "websiteSummary": "2 crisp sentences describing what they manufacture",
+  "inspectionFitSummary": "1 specific sentence explaining what defects or parts Rooted Inspect visual AI can inspect on their line",
+  "tags": ["up to 4 short tags"]
+}`,
+        userPrompt: JSON.stringify({
+          candidateCompany: detectedOrgName,
+          website: candidate.website,
+          targetCity: candidate.city,
+          targetNiche: candidate.niche,
+          emailsFound: allEmails,
+          phonesFound: allPhones,
+          crawledText: combinedText.slice(0, 3500),
+        }),
+        maxTokens: 600,
+        functionName: "extract_free_manufacturing_contacts",
+        reasoningEffort: "low",
+      });
+
+      const aiScore =
+        typeof ai.icpScore === "number"
+          ? Math.max(0, Math.min(100, Math.round(ai.icpScore)))
+          : enriched.icpScore;
+
+      enriched = {
+        ...enriched,
+        companyName:
+          typeof ai.companyName === "string" && ai.companyName.trim().length > 1
+            ? ai.companyName.trim()
+            : enriched.companyName,
+        contactName:
+          typeof ai.contactName === "string" && ai.contactName.trim().length > 1
+            ? ai.contactName.trim()
+            : null,
+        designation:
+          typeof ai.designation === "string" && ai.designation.trim().length > 1
+            ? ai.designation.trim()
+            : null,
+        city:
+          typeof ai.city === "string" && ai.city.trim().length > 1
+            ? ai.city.trim()
+            : enriched.city,
+        niche:
+          typeof ai.niche === "string" && ai.niche.trim().length > 1
+            ? ai.niche.trim()
+            : enriched.niche,
+        address:
+          typeof ai.address === "string" && ai.address.trim().length > 3
+            ? ai.address.trim()
+            : enriched.address,
+        icpScore: aiScore,
+        websiteSummary:
+          typeof ai.websiteSummary === "string"
+            ? ai.websiteSummary.trim()
+            : enriched.websiteSummary,
+        inspectionFitSummary:
+          typeof ai.inspectionFitSummary === "string"
+            ? ai.inspectionFitSummary.trim()
+            : enriched.inspectionFitSummary,
+        extractedTags: Array.isArray(ai.tags)
+          ? ai.tags.filter((t): t is string => typeof t === "string").slice(0, 4)
+          : enriched.extractedTags,
+      };
+    } catch (err) {
+      console.warn(
+        `Groq contact extraction fallback for ${candidate.website}:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  return enriched;
+}
