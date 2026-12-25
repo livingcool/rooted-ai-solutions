@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizeLeadRequest } from "@/lib/leads/auth";
 import { getSupabaseAdmin } from "@/lib/leads/pipeline";
 import { executeAutomationFlow } from "@/lib/leads/flows/runner";
-import type { LeadAutomationFlowRow } from "@/lib/leads/flows/types";
+import {
+  shouldRunFlowNow,
+  type LeadAutomationFlowRow,
+} from "@/lib/leads/flows/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,6 +26,8 @@ async function handleCronRun(request: NextRequest) {
       }
     }
 
+    const forceRun = request.nextUrl.searchParams.get("force") === "1";
+
     const supabase = getSupabaseAdmin();
     const { data: activeFlows, error } = await supabase
       .from("lead_automation_flows")
@@ -36,9 +41,22 @@ async function handleCronRun(request: NextRequest) {
     }
 
     const flows = (activeFlows || []) as LeadAutomationFlowRow[];
-    const results = [];
+    const results: Array<Record<string, unknown>> = [];
+    const skipped: Array<{ flowId: string; flowName: string; reason: string }> = [];
 
-    for (const flow of flows.slice(0, 3)) {
+    for (const flow of flows) {
+      const scheduleCheck = shouldRunFlowNow(flow);
+      if (!forceRun && !scheduleCheck.shouldRun) {
+        skipped.push({
+          flowId: flow.id,
+          flowName: flow.name,
+          reason: scheduleCheck.reason,
+        });
+        continue;
+      }
+
+      if (results.length >= 3) break;
+
       const run = await executeAutomationFlow(supabase, flow, {
         dryRun: false,
         triggerSource: "cron",
@@ -48,6 +66,7 @@ async function handleCronRun(request: NextRequest) {
         flowName: flow.name,
         runId: run.id,
         status: run.status,
+        reason: scheduleCheck.reason,
         metrics: run.summary_metrics_json,
       });
     }
@@ -55,7 +74,9 @@ async function handleCronRun(request: NextRequest) {
     return NextResponse.json({
       success: true,
       executedFlowsCount: results.length,
+      skippedCount: skipped.length,
       results,
+      skipped,
     });
   } catch (err) {
     const message =

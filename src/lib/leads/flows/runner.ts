@@ -31,6 +31,7 @@ import {
 } from "@/lib/leads/pipeline";
 import type {
   FlowNode,
+  FlowProgressEvent,
   FlowRunSummaryMetrics,
   FlowStepLog,
   LeadAutomationFlowRow,
@@ -215,11 +216,19 @@ export async function executeAutomationFlow(
   options: {
     dryRun: boolean;
     triggerSource: string;
+    onProgress?: (event: FlowProgressEvent) => void;
   }
 ): Promise<LeadAutomationRunRow> {
   const startedAt = new Date().toISOString();
   const runId = crypto.randomUUID();
   const stepLogs: FlowStepLog[] = [];
+  const emit = (event: FlowProgressEvent) => {
+    try {
+      options.onProgress?.(event);
+    } catch (cbErr) {
+      console.warn("Flow progress callback error:", cbErr);
+    }
+  };
   const ctx: FlowExecutionContext = {
     candidates: [],
     storedProspects: [],
@@ -252,11 +261,18 @@ export async function executeAutomationFlow(
     );
   }
 
+  emit({
+    type: "run_started",
+    runId,
+    totalSteps: flow.nodes_json.length,
+  });
+
   let hasFailures = false;
 
-  for (const node of flow.nodes_json) {
+  for (let i = 0; i < flow.nodes_json.length; i++) {
+    const node = flow.nodes_json[i];
     if (!node.enabled) {
-      stepLogs.push({
+      const skippedLog: FlowStepLog = {
         nodeId: node.id,
         functionKey: node.functionKey,
         label: node.label,
@@ -265,22 +281,34 @@ export async function executeAutomationFlow(
         inputCount: 0,
         outputCount: 0,
         summary: "Step disabled in flow builder.",
-      });
+      };
+      stepLogs.push(skippedLog);
+      emit({ type: "step_finished", runId, stepLog: skippedLog });
       continue;
     }
+
+    emit({
+      type: "step_started",
+      runId,
+      nodeId: node.id,
+      stepIndex: i,
+      label: node.label,
+    });
 
     const t0 = Date.now();
     try {
       const log = await executeSingleNode(supabase, flow, node, ctx, options);
-      stepLogs.push({
+      const completedLog: FlowStepLog = {
         ...log,
         durationMs: Date.now() - t0,
-      });
+      };
+      stepLogs.push(completedLog);
+      emit({ type: "step_finished", runId, stepLog: completedLog });
     } catch (err) {
       hasFailures = true;
       const errMessage = err instanceof Error ? err.message : "Unknown step error";
       console.error(`Automation flow step ${node.functionKey} failed:`, errMessage);
-      stepLogs.push({
+      const failedLog: FlowStepLog = {
         nodeId: node.id,
         functionKey: node.functionKey,
         label: node.label,
@@ -290,7 +318,9 @@ export async function executeAutomationFlow(
         outputCount: 0,
         summary: `Failed: ${errMessage}`,
         error: errMessage,
-      });
+      };
+      stepLogs.push(failedLog);
+      emit({ type: "step_finished", runId, stepLog: failedLog });
       // Stop downstream sending steps if upstream critical step failed
       if (
         node.functionKey === "discover_leads" ||
@@ -358,7 +388,9 @@ export async function executeAutomationFlow(
     }
   }
 
-  return updatedRun as LeadAutomationRunRow;
+  const finalRun = updatedRun as LeadAutomationRunRow;
+  emit({ type: "run_finished", run: finalRun });
+  return finalRun;
 }
 
 async function executeSingleNode(

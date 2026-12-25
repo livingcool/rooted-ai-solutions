@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Calendar,
   CheckCircle2,
   Clock,
   Database,
@@ -24,6 +25,7 @@ import {
   Sparkles,
   Trash2,
   Workflow,
+  X,
   XCircle,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -35,13 +37,19 @@ import type { EnrichedProspect } from "@/lib/leads/pipeline";
 import {
   DEFAULT_SOUTH_INDIA_INSPECT_FLOW,
   FLOW_FUNCTION_CATALOG,
+  parseFlowSchedule,
+  serializeFlowSchedule,
   TARGET_CITIES,
   TARGET_INSPECTION_NICHES,
+  WEEKDAY_OPTIONS,
   type DiscoveredCompanyCandidate,
   type FlowFunctionKey,
   type FlowFunctionMeta,
   type FlowNode,
+  type FlowProgressEvent,
   type FlowRunSummaryMetrics,
+  type FlowScheduleConfig,
+  type FlowStepLog,
   type LeadAutomationFlowInput,
   type LeadAutomationFlowRow,
   type LeadAutomationRunRow,
@@ -142,6 +150,9 @@ export function CrmAutomationFlowTab({
   const [saving, setSaving] = useState(false);
   const [runningMode, setRunningMode] = useState<"idle" | "dry" | "live">("idle");
   const [latestRun, setLatestRun] = useState<LeadAutomationRunRow | null>(null);
+  const [liveStepStates, setLiveStepStates] = useState<Record<string, FlowStepLog>>({});
+  const [activeRunningNodeId, setActiveRunningNodeId] = useState<string | null>(null);
+  const [omitDateInput, setOmitDateInput] = useState<string>("");
 
   const loadFlows = useCallback(async () => {
     setLoading(true);
@@ -223,6 +234,22 @@ export function CrmAutomationFlowTab({
     const filtered = runs.filter((r) => r.flow_id === selectedFlowId);
     return filtered.length > 0 ? filtered : runs;
   }, [runs, selectedFlowId]);
+
+  const scheduleConfig = useMemo(
+    () => parseFlowSchedule(draftFlow.schedule_cron),
+    [draftFlow.schedule_cron]
+  );
+
+  const updateScheduleConfig = (patch: Partial<FlowScheduleConfig>) => {
+    const next: FlowScheduleConfig = {
+      ...scheduleConfig,
+      ...patch,
+    };
+    setDraftFlow((prev) => ({
+      ...prev,
+      schedule_cron: serializeFlowSchedule(next),
+    }));
+  };
 
   const handleSelectFlow = (flowId: string) => {
     if (flowId === "__new__") {
@@ -379,6 +406,8 @@ export function CrmAutomationFlowTab({
     }
 
     setRunningMode(dryRun ? "dry" : "live");
+    setLiveStepStates({});
+    setActiveRunningNodeId(null);
     try {
       const saved = await handleSaveFlow();
       const targetId = saved?.id || selectedFlowId;
@@ -389,21 +418,93 @@ export function CrmAutomationFlowTab({
       const res = await fetch(`/api/leads/flows/${targetId}/run`, {
         method: "POST",
         headers: buildAuthHeaders(),
-        body: JSON.stringify({ dryRun }),
+        body: JSON.stringify({ dryRun, stream: true }),
       });
-      const data = (await res.json()) as {
-        error?: string;
-        run?: LeadAutomationRunRow;
-      };
-      if (!res.ok || !data.run) {
-        throw new Error(data.error || "Flow execution failed");
+
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || "Flow execution failed");
       }
 
-      setLatestRun(data.run);
-      setRuns((curr) => [data.run!, ...curr.filter((r) => r.id !== data.run!.id)]);
+      const contentType = res.headers.get("content-type") || "";
+      let completedRun: LeadAutomationRunRow | null = null;
+
+      if (contentType.includes("application/x-ndjson") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        const handleEvent = (ev: FlowProgressEvent) => {
+          if (ev.type === "step_started") {
+            setActiveRunningNodeId(ev.nodeId);
+            setLiveStepStates((prev) => ({
+              ...prev,
+              [ev.nodeId]: {
+                nodeId: ev.nodeId,
+                functionKey:
+                  draftFlow.nodes_json.find((n) => n.id === ev.nodeId)
+                    ?.functionKey || "discover_leads",
+                label: ev.label,
+                status: "running",
+                durationMs: 0,
+                inputCount: 0,
+                outputCount: 0,
+                summary: "Running step...",
+              },
+            }));
+          } else if (ev.type === "step_finished") {
+            setActiveRunningNodeId((curr) =>
+              curr === ev.stepLog.nodeId ? null : curr
+            );
+            setLiveStepStates((prev) => ({
+              ...prev,
+              [ev.stepLog.nodeId]: ev.stepLog,
+            }));
+          } else if (ev.type === "run_finished") {
+            completedRun = ev.run;
+          } else if (ev.type === "run_error") {
+            throw new Error(ev.message);
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            const parsed = JSON.parse(trimmed) as FlowProgressEvent;
+            handleEvent(parsed);
+          }
+        }
+        if (buffer.trim()) {
+          const parsed = JSON.parse(buffer.trim()) as FlowProgressEvent;
+          handleEvent(parsed);
+        }
+      } else {
+        const data = (await res.json()) as {
+          error?: string;
+          run?: LeadAutomationRunRow;
+        };
+        if (!data.run) {
+          throw new Error(data.error || "Flow execution failed");
+        }
+        completedRun = data.run;
+      }
+
+      if (!completedRun) {
+        throw new Error("Run stream closed without final run summary.");
+      }
+
+      const finalRun: LeadAutomationRunRow = completedRun;
+      setLatestRun(finalRun);
+      setRuns((curr) => [finalRun, ...curr.filter((r) => r.id !== finalRun.id)]);
       setRightPanelTab("runs");
 
-      const metrics = data.run.summary_metrics_json;
+      const metrics = finalRun.summary_metrics_json;
       toast({
         title: dryRun ? "Dry Run Complete" : "Automation Flow Executed",
         description: `Discovered ${metrics.discoveredCount || 0} · Stored ${
@@ -423,6 +524,7 @@ export function CrmAutomationFlowTab({
         variant: "destructive",
       });
     } finally {
+      setActiveRunningNodeId(null);
       setRunningMode("idle");
     }
   };
@@ -631,6 +733,121 @@ export function CrmAutomationFlowTab({
             </label>
           </div>
         </div>
+
+        {/* Daily Timer & Omit Days Scheduler */}
+        {draftFlow.trigger_type === "schedule" && (
+          <div className="rounded-xl border-2 border-[#240747]/25 bg-[#FAF7F4] p-3.5 space-y-3">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[#240747]">
+                  <Clock className="h-4 w-4 text-[#F6851B]" />
+                  <span>Daily Run Timer (IST)</span>
+                </div>
+                <input
+                  type="time"
+                  value={scheduleConfig.timeIst}
+                  onChange={(e) =>
+                    updateScheduleConfig({
+                      timeIst: e.target.value || "10:00",
+                    })
+                  }
+                  className="rounded-xl border-2 border-[#240747] bg-[#FFFFFF] px-3 py-1.5 text-xs font-black text-[#240747]"
+                />
+                <span className="text-[11px] font-semibold text-[#5C5266]">
+                  Runs daily at {scheduleConfig.timeIst} IST except omitted days
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-[#5C5266]">
+                  Active / Omit Weekdays:
+                </span>
+                {WEEKDAY_OPTIONS.map((wk) => {
+                  const isActiveDay = scheduleConfig.activeDays.includes(wk.day);
+                  return (
+                    <button
+                      key={wk.day}
+                      type="button"
+                      title={
+                        isActiveDay
+                          ? `${wk.label}: Runs (click to omit)`
+                          : `${wk.label}: Omitted (click to enable)`
+                      }
+                      onClick={() => {
+                        const nextDays = isActiveDay
+                          ? scheduleConfig.activeDays.filter((d) => d !== wk.day)
+                          : [...scheduleConfig.activeDays, wk.day];
+                        updateScheduleConfig({ activeDays: nextDays });
+                      }}
+                      className={`rounded-lg border-2 px-2.5 py-1 text-[11px] font-black transition ${
+                        isActiveDay
+                          ? "border-[#240747] bg-[#240747] text-[#F9EFE9]"
+                          : "border-[#240747]/25 bg-[#FFFFFF] text-[#5C5266] line-through opacity-70 hover:opacity-100"
+                      }`}
+                    >
+                      {wk.short}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-[#240747]/10 pt-2.5">
+              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-[#5C5266]">
+                <Calendar className="h-3.5 w-3.5 text-[#F6851B]" />
+                Omit Specific Dates:
+              </span>
+              <input
+                type="date"
+                value={omitDateInput}
+                onChange={(e) => setOmitDateInput(e.target.value)}
+                className="rounded-lg border-2 border-[#240747]/40 bg-[#FFFFFF] px-2.5 py-1 text-xs font-bold text-[#240747]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!omitDateInput) return;
+                  updateScheduleConfig({
+                    omitDates: [...scheduleConfig.omitDates, omitDateInput],
+                  });
+                  setOmitDateInput("");
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border-2 border-[#240747] bg-[#F9EFE9] px-2.5 py-1 text-[11px] font-black text-[#240747] hover:bg-[#F0DCC8]"
+              >
+                <Plus className="h-3 w-3" />
+                Omit Date
+              </button>
+
+              {scheduleConfig.omitDates.length === 0 ? (
+                <span className="text-[11px] text-[#5C5266]">
+                  No specific holiday dates omitted.
+                </span>
+              ) : (
+                scheduleConfig.omitDates.map((d) => (
+                  <span
+                    key={d}
+                    className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2.5 py-0.5 text-[11px] font-bold text-red-800"
+                  >
+                    {d}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateScheduleConfig({
+                          omitDates: scheduleConfig.omitDates.filter(
+                            (item) => item !== d
+                          ),
+                        })
+                      }
+                      className="hover:text-red-950"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 3-Column Flow Builder Workspace */}
@@ -687,18 +904,52 @@ export function CrmAutomationFlowTab({
             <h3 className="font-display text-sm font-black uppercase text-[#240747]">
               Pipeline Sequence ({draftFlow.nodes_json.length})
             </h3>
-            <span className="text-[11px] font-bold text-[#5C5266]">
-              Click any step to configure
-            </span>
+            {runningMode !== "idle" ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F6851B] px-2.5 py-0.5 text-[10px] font-black uppercase text-[#1E1926] animate-pulse">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Executing Live
+              </span>
+            ) : (
+              <span className="text-[11px] font-bold text-[#5C5266]">
+                Click any step to configure
+              </span>
+            )}
           </div>
 
           <div className="space-y-2">
             {draftFlow.nodes_json.map((node, index) => {
               const Icon = FUNCTION_ICON_MAP[node.functionKey];
               const isSelected = node.id === selectedNode?.id;
-              const stepRunLog = activeRun?.step_logs_json?.find(
-                (l) => l.nodeId === node.id
-              );
+              const isActivelyRunning = runningMode !== "idle";
+              const stepRunLog = isActivelyRunning
+                ? liveStepStates[node.id]
+                : liveStepStates[node.id] ||
+                  activeRun?.step_logs_json?.find((l) => l.nodeId === node.id);
+
+              const stepStatus =
+                stepRunLog?.status ||
+                (isActivelyRunning && node.enabled ? "queued" : null);
+
+              const cardAnimationClass =
+                stepStatus === "running"
+                  ? "border-[#F6851B] bg-[#FFF8F0] ring-2 ring-[#F6851B]/60 shadow-[0_0_20px_rgba(246,133,27,0.35)]"
+                  : stepStatus === "completed"
+                  ? isSelected
+                    ? "border-emerald-600 bg-[#FFFFFF] shadow-[4px_4px_0_#10B981]"
+                    : "border-emerald-600/80 bg-emerald-50/35 hover:border-emerald-700"
+                  : stepStatus === "failed"
+                  ? "border-red-600 bg-red-50/50 shadow-[4px_4px_0_#DC2626]"
+                  : isSelected
+                  ? "border-[#240747] bg-[#FFFFFF] shadow-[4px_4px_0_#F6851B]"
+                  : "border-[#240747]/35 bg-[#FFFFFF]/85 hover:border-[#240747]";
+
+              const nextNode = draftFlow.nodes_json[index + 1];
+              const nextStatus = nextNode
+                ? liveStepStates[nextNode.id]?.status
+                : null;
+              const connectorActive =
+                isActivelyRunning &&
+                (stepStatus === "completed" || nextStatus === "running");
 
               return (
                 <React.Fragment key={node.id}>
@@ -707,16 +958,36 @@ export function CrmAutomationFlowTab({
                       setSelectedNodeId(node.id);
                       setRightPanelTab("config");
                     }}
-                    className={`cursor-pointer rounded-xl border-2 p-3.5 transition ${
-                      isSelected
-                        ? "border-[#240747] bg-[#FFFFFF] shadow-[4px_4px_0_#F6851B]"
-                        : "border-[#240747]/35 bg-[#FFFFFF]/85 hover:border-[#240747]"
-                    } ${!node.enabled ? "opacity-55" : ""}`}
+                    className={`relative overflow-hidden cursor-pointer rounded-xl border-2 p-3.5 transition-all duration-300 ${cardAnimationClass} ${
+                      !node.enabled ? "opacity-55" : ""
+                    }`}
                   >
+                    {stepStatus === "running" && (
+                      <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#240747] via-[#F6851B] to-[#240747] animate-pulse" />
+                    )}
+
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-start gap-2.5 min-w-0">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[#240747] bg-[#240747] text-[11px] font-black text-[#F9EFE9]">
-                          {index + 1}
+                        <span
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border text-[11px] font-black transition-colors ${
+                            stepStatus === "running"
+                              ? "border-[#F6851B] bg-[#F6851B] text-[#1E1926]"
+                              : stepStatus === "completed"
+                              ? "border-emerald-700 bg-emerald-600 text-white"
+                              : stepStatus === "failed"
+                              ? "border-red-700 bg-red-600 text-white"
+                              : "border-[#240747] bg-[#240747] text-[#F9EFE9]"
+                          }`}
+                        >
+                          {stepStatus === "running" ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : stepStatus === "completed" ? (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          ) : stepStatus === "failed" ? (
+                            <XCircle className="h-3.5 w-3.5" />
+                          ) : (
+                            index + 1
+                          )}
                         </span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
@@ -739,7 +1010,7 @@ export function CrmAutomationFlowTab({
                           type="button"
                           title="Move Up"
                           onClick={() => handleMoveNode(index, -1)}
-                          disabled={index === 0}
+                          disabled={index === 0 || isActivelyRunning}
                           className="rounded-lg border border-[#240747]/25 p-1 text-[#240747] hover:bg-[#F0DCC8] disabled:opacity-30"
                         >
                           <ArrowUp className="h-3 w-3" />
@@ -748,7 +1019,10 @@ export function CrmAutomationFlowTab({
                           type="button"
                           title="Move Down"
                           onClick={() => handleMoveNode(index, 1)}
-                          disabled={index === draftFlow.nodes_json.length - 1}
+                          disabled={
+                            index === draftFlow.nodes_json.length - 1 ||
+                            isActivelyRunning
+                          }
                           className="rounded-lg border border-[#240747]/25 p-1 text-[#240747] hover:bg-[#F0DCC8] disabled:opacity-30"
                         >
                           <ArrowDown className="h-3 w-3" />
@@ -757,7 +1031,8 @@ export function CrmAutomationFlowTab({
                           type="button"
                           title="Remove Step"
                           onClick={() => handleRemoveNode(node.id)}
-                          className="rounded-lg border border-red-300 p-1 text-red-700 hover:bg-red-50"
+                          disabled={isActivelyRunning}
+                          className="rounded-lg border border-red-300 p-1 text-red-700 hover:bg-red-50 disabled:opacity-30"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
@@ -765,28 +1040,57 @@ export function CrmAutomationFlowTab({
                     </div>
 
                     {stepRunLog && (
-                      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#240747]/15 bg-[#FAF7F4] px-2.5 py-1 text-[10px] font-semibold">
-                        <span className="truncate text-[#433A4D]">
-                          {stepRunLog.summary}
-                        </span>
+                      <div
+                        className={`mt-2 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[10px] font-semibold transition-all ${
+                          stepRunLog.status === "running"
+                            ? "border-[#F6851B]/50 bg-[#F9EFE9] text-[#240747] animate-pulse"
+                            : stepRunLog.status === "completed"
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-950"
+                            : stepRunLog.status === "failed"
+                            ? "border-red-300 bg-red-50 text-red-900"
+                            : "border-[#240747]/15 bg-[#FAF7F4] text-[#433A4D]"
+                        }`}
+                      >
+                        <span className="truncate">{stepRunLog.summary}</span>
                         <span
                           className={`shrink-0 font-black uppercase ${
-                            stepRunLog.status === "completed"
+                            stepRunLog.status === "running"
+                              ? "text-[#D96B08]"
+                              : stepRunLog.status === "completed"
                               ? "text-emerald-700"
                               : stepRunLog.status === "failed"
                               ? "text-red-700"
                               : "text-stone-500"
                           }`}
                         >
-                          {stepRunLog.status}
+                          {stepRunLog.status === "running"
+                            ? "Running..."
+                            : stepRunLog.status === "completed"
+                            ? `OK · ${stepRunLog.durationMs}ms`
+                            : stepRunLog.status}
                         </span>
+                      </div>
+                    )}
+
+                    {!stepRunLog && stepStatus === "queued" && (
+                      <div className="mt-2 flex items-center justify-between rounded-lg border border-dashed border-[#240747]/20 bg-[#FAF7F4] px-2.5 py-1 text-[10px] font-bold text-[#5C5266]">
+                        <span>Waiting for previous step...</span>
+                        <span className="uppercase">Queued</span>
                       </div>
                     )}
                   </div>
 
                   {index < draftFlow.nodes_json.length - 1 && (
                     <div className="flex justify-center">
-                      <div className="flex h-5 w-5 items-center justify-center rounded-full border border-[#240747] bg-[#F6851B] text-[#1E1926]">
+                      <div
+                        className={`flex h-5 w-5 items-center justify-center rounded-full border border-[#240747] transition-all ${
+                          connectorActive
+                            ? "bg-[#F6851B] text-[#1E1926] animate-bounce shadow-[0_0_10px_rgba(246,133,27,0.6)]"
+                            : activeRunningNodeId === nextNode?.id
+                            ? "bg-[#F6851B] text-[#1E1926] animate-pulse"
+                            : "bg-[#F6851B] text-[#1E1926]"
+                        }`}
+                      >
                         <ArrowDown className="h-3 w-3" />
                       </div>
                     </div>

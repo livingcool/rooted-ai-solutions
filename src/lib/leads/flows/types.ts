@@ -68,7 +68,7 @@ export const LeadAutomationFlowInputSchema = z.object({
   description: z.string().max(500).optional().default(""),
   is_active: z.boolean().optional().default(false),
   trigger_type: z.enum(["manual", "schedule", "new_lead"]).optional().default("manual"),
-  schedule_cron: z.string().max(80).optional().default("0 10 * * 1-5"),
+  schedule_cron: z.string().max(500).optional().default("0 10 * * 1,2,3,4,5"),
   daily_send_limit: z.number().int().min(1).max(100).optional().default(10),
   nodes_json: z.array(FlowNodeSchema).min(1).max(20),
 });
@@ -86,12 +86,187 @@ export interface FlowStepLog {
   nodeId: string;
   functionKey: FlowFunctionKey;
   label: string;
-  status: "completed" | "skipped" | "failed";
+  status: "running" | "completed" | "skipped" | "failed";
   durationMs: number;
   inputCount: number;
   outputCount: number;
   summary: string;
   error?: string;
+}
+
+export type FlowProgressEvent =
+  | { type: "run_started"; runId: string; totalSteps: number }
+  | { type: "step_started"; runId: string; nodeId: string; stepIndex: number; label: string }
+  | { type: "step_finished"; runId: string; stepLog: FlowStepLog }
+  | { type: "run_finished"; run: LeadAutomationRunRow }
+  | { type: "run_error"; message: string };
+
+export interface FlowScheduleConfig {
+  timeIst: string; // "HH:MM" in 24h Asia/Kolkata
+  activeDays: number[]; // 0 = Sun ... 6 = Sat
+  omitDates: string[]; // "YYYY-MM-DD" in Asia/Kolkata
+}
+
+export const WEEKDAY_OPTIONS: ReadonlyArray<{
+  day: number;
+  short: string;
+  label: string;
+}> = [
+  { day: 1, short: "Mon", label: "Monday" },
+  { day: 2, short: "Tue", label: "Tuesday" },
+  { day: 3, short: "Wed", label: "Wednesday" },
+  { day: 4, short: "Thu", label: "Thursday" },
+  { day: 5, short: "Fri", label: "Friday" },
+  { day: 6, short: "Sat", label: "Saturday" },
+  { day: 0, short: "Sun", label: "Sunday" },
+];
+
+function expandCronDays(rawDays: string): number[] {
+  const token = rawDays.trim();
+  if (!token || token === "*") return [0, 1, 2, 3, 4, 5, 6];
+  const out = new Set<number>();
+  for (const part of token.split(",")) {
+    const rangeMatch = part.trim().match(/^(\d)-(\d)$/);
+    if (rangeMatch) {
+      const start = Number(rangeMatch[1]);
+      const end = Number(rangeMatch[2]);
+      for (let d = start; d <= end; d++) {
+        if (d >= 0 && d <= 6) out.add(d);
+      }
+      continue;
+    }
+    const single = Number(part.trim());
+    if (Number.isInteger(single) && single >= 0 && single <= 6) {
+      out.add(single);
+    }
+  }
+  return out.size > 0 ? Array.from(out) : [1, 2, 3, 4, 5];
+}
+
+export function parseFlowSchedule(scheduleCron?: string | null): FlowScheduleConfig {
+  const raw = (scheduleCron || "0 10 * * 1,2,3,4,5").trim();
+  const [cronPart, ...metaParts] = raw.split(";");
+  const fields = cronPart.trim().split(/\s+/);
+  const minuteNum = Math.max(0, Math.min(59, Number(fields[0] ?? 0) || 0));
+  const hourNum = Math.max(0, Math.min(23, Number(fields[1] ?? 10) || 10));
+  const activeDays = expandCronDays(fields[4] ?? "1-5");
+
+  const omitDates: string[] = [];
+  for (const meta of metaParts) {
+    if (meta.startsWith("omit=")) {
+      const dates = meta
+        .slice(5)
+        .split(",")
+        .map((d) => d.trim())
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+      omitDates.push(...dates);
+    }
+  }
+
+  return {
+    timeIst: `${String(hourNum).padStart(2, "0")}:${String(minuteNum).padStart(2, "0")}`,
+    activeDays,
+    omitDates: Array.from(new Set(omitDates)).sort(),
+  };
+}
+
+export function serializeFlowSchedule(cfg: FlowScheduleConfig): string {
+  const [hRaw, mRaw] = cfg.timeIst.split(":");
+  const hour = Math.max(0, Math.min(23, Number(hRaw) || 0));
+  const minute = Math.max(0, Math.min(59, Number(mRaw) || 0));
+  const days = Array.from(
+    new Set(cfg.activeDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
+  ).sort((a, b) => a - b);
+  const daysToken = days.length > 0 ? days.join(",") : "1,2,3,4,5";
+  const base = `${minute} ${hour} * * ${daysToken}`;
+  const cleanOmits = Array.from(
+    new Set(cfg.omitDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
+  ).sort();
+  return cleanOmits.length > 0 ? `${base};omit=${cleanOmits.join(",")}` : base;
+}
+
+export function getIstDateAndTimeParts(date = new Date()): {
+  dateStr: string;
+  timeStr: string;
+  dayOfWeek: number;
+} {
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    weekday: "short",
+  });
+  const parts = fmt.formatToParts(date);
+  const map = new Map(parts.map((p) => [p.type, p.value]));
+  const dateStr = `${map.get("year")}-${map.get("month")}-${map.get("day")}`;
+  const hour = map.get("hour") === "24" ? "00" : map.get("hour") || "00";
+  const minute = map.get("minute") || "00";
+  const wk = (map.get("weekday") || "").toLowerCase();
+  const weekdayMap: Record<string, number> = {
+    sun: 0,
+    mon: 1,
+    tue: 2,
+    wed: 3,
+    thu: 4,
+    fri: 5,
+    sat: 6,
+  };
+  return {
+    dateStr,
+    timeStr: `${hour}:${minute}`,
+    dayOfWeek: weekdayMap[wk.slice(0, 3)] ?? 1,
+  };
+}
+
+export function shouldRunFlowNow(
+  flow: { schedule_cron?: string | null; last_run_at?: string | null },
+  now = new Date()
+): { shouldRun: boolean; reason: string } {
+  const schedule = parseFlowSchedule(flow.schedule_cron);
+  const istNow = getIstDateAndTimeParts(now);
+
+  if (schedule.omitDates.includes(istNow.dateStr)) {
+    return {
+      shouldRun: false,
+      reason: `Omitted date (${istNow.dateStr} IST)`,
+    };
+  }
+
+  if (!schedule.activeDays.includes(istNow.dayOfWeek)) {
+    return {
+      shouldRun: false,
+      reason: `Omitted weekday (IST weekday=${istNow.dayOfWeek})`,
+    };
+  }
+
+  if (istNow.timeStr < schedule.timeIst) {
+    return {
+      shouldRun: false,
+      reason: `Scheduled for ${schedule.timeIst} IST (current ${istNow.timeStr} IST)`,
+    };
+  }
+
+  if (flow.last_run_at) {
+    const lastRunDate = new Date(flow.last_run_at);
+    if (!Number.isNaN(lastRunDate.getTime())) {
+      const lastIst = getIstDateAndTimeParts(lastRunDate);
+      if (lastIst.dateStr === istNow.dateStr) {
+        return {
+          shouldRun: false,
+          reason: `Already ran today (${istNow.dateStr} IST)`,
+        };
+      }
+    }
+  }
+
+  return {
+    shouldRun: true,
+    reason: `Due at ${schedule.timeIst} IST on ${istNow.dateStr}`,
+  };
 }
 
 export interface FlowRunSummaryMetrics {
