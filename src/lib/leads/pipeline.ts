@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { normalizeEmailRecipients, sendGmail } from "@/lib/email/gmail";
+import {
+  DEFAULT_BCC_EMAILS,
+  normalizeEmailRecipients,
+  sendGmail,
+} from "@/lib/email/gmail";
 import {
   callGroqJson,
   GROQ_AGENT_MODELS,
@@ -1333,6 +1337,7 @@ export async function approveAndSendLeadEmail(
   prospect: EnrichedProspect;
   recipient: string;
   subject: string;
+  bcc: string[];
 }> {
   const { data: row, error } = await supabase
     .from("prospects")
@@ -1383,9 +1388,10 @@ export async function approveAndSendLeadEmail(
       </div>`;
 
     const ccList = normalizeEmailRecipients(overrides?.cc, prospect.email);
-    await sendGmail({
+    const mailResult = await sendGmail({
       to: prospect.email,
       cc: ccList.length > 0 ? ccList : undefined,
+      bcc: [...DEFAULT_BCC_EMAILS],
       subject,
       text: textWithCalendly,
       html: `<div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 15px; line-height: 1.6; color: #1E1926; max-width: 640px;">${htmlBody}${calendlyCtaHtml}</div>`,
@@ -1404,6 +1410,10 @@ export async function approveAndSendLeadEmail(
       prospect.crm.crmStage === "new_lead" || prospect.crm.crmStage === "spam"
         ? "contacted"
         : prospect.crm.crmStage;
+    const bccLabel =
+      mailResult.bcc && mailResult.bcc.length > 0
+        ? ` (BCC: ${mailResult.bcc.join(", ")})`
+        : "";
     const updatedCrm: LeadCrmData = {
       ...prospect.crm,
       crmStage: nextStage,
@@ -1412,7 +1422,7 @@ export async function approveAndSendLeadEmail(
           id: `act-${Date.now()}`,
           timestamp: nowSentIso,
           type: "email_sent" as const,
-          summary: `Sent reply "${subject}" to ${prospect.email}`,
+          summary: `Sent reply "${subject}" to ${prospect.email}${bccLabel}`,
         },
         ...prospect.crm.activities,
       ].slice(0, 50),
@@ -1453,6 +1463,7 @@ export async function approveAndSendLeadEmail(
       prospect: enrichProspect(updatedRow as ProspectRow),
       recipient: prospect.email,
       subject,
+      bcc: mailResult.bcc || [],
     };
   } catch (sendErr) {
     const errMsg =
@@ -1732,6 +1743,7 @@ export async function sendApprovalDigestEmail(
 
   await sendGmail({
     to: OWNER_REVIEW_EMAIL,
+    bcc: [...DEFAULT_BCC_EMAILS],
     subject,
     text: textSections.join("\n"),
     html,

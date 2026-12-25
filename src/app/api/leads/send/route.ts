@@ -52,6 +52,7 @@ export async function POST(request: NextRequest) {
       prospect: result.prospect,
       recipient: result.recipient,
       subject: result.subject,
+      bcc: result.bcc,
     });
   } catch (err) {
     const message =

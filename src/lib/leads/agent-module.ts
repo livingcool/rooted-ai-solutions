@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { syncInboundEmailsToCrm } from "@/lib/email/imap-sync";
@@ -11,14 +12,26 @@ import {
   isSyntheticLeadEmail,
   LEAD_TYPES,
   SCHEDULED_EVENT_TYPES,
+  SYNTHETIC_LEAD_EMAIL_DOMAIN,
   type CrmStage,
   type LeadCrmData,
 } from "@/lib/leads/crm";
+import { executeAutomationFlow } from "@/lib/leads/flows/runner";
+import {
+  FLOW_FUNCTION_CATALOG,
+  parseFlowSchedule,
+  serializeFlowSchedule,
+  type LeadAutomationFlowRow,
+  type LeadAutomationRunRow,
+} from "@/lib/leads/flows/types";
 import {
   approveAndSendLeadEmail,
+  deterministicAnalyzeAndDraft,
   enrichLeadFromWebsite,
   enrichProspect,
   packDetectedTools,
+  sendApprovalDigestEmail,
+  syncAndAnalyzeLeads,
   type EnrichedProspect,
   type ProspectRow,
   type ProspectStatus,
@@ -119,6 +132,65 @@ export const CrmProposalSchemas = [
     leadIds: z.array(z.string().uuid()).min(1).max(100),
     leadsPreview: z.array(LeadPreviewSchema).default([]),
   }),
+  z.object({
+    id: z.string(),
+    actionType: z.literal("crm_run_automation_flow"),
+    title: z.string(),
+    description: z.string(),
+    riskLevel: z.enum(["low", "medium", "high"]).default("medium"),
+    flowId: z.string().uuid(),
+    flowName: z.string().optional().default(""),
+    dryRun: z.boolean().optional().default(false),
+  }),
+  z.object({
+    id: z.string(),
+    actionType: z.literal("crm_update_automation_flow"),
+    title: z.string(),
+    description: z.string(),
+    riskLevel: z.enum(["low", "medium", "high"]).default("low"),
+    flowId: z.string().uuid(),
+    flowName: z.string().optional().default(""),
+    isActive: z.boolean().optional(),
+    triggerType: z.enum(["manual", "schedule", "new_lead"]).optional(),
+    timeIst: z.string().max(10).optional(),
+    activeDays: z.array(z.number().int().min(0).max(6)).optional(),
+    omitDates: z.array(z.string().max(20)).optional(),
+    dailySendLimit: z.number().int().min(1).max(100).optional(),
+    cities: z.array(z.string().max(60)).optional(),
+    niches: z.array(z.string().max(120)).optional(),
+    maxResults: z.number().int().min(1).max(40).optional(),
+    seedUrls: z.array(z.string().max(300)).optional(),
+    dispatchMode: z.enum(["approval_gate", "auto_send"]).optional(),
+    maxEmailsPerRun: z.number().int().min(1).max(25).optional(),
+  }),
+  z.object({
+    id: z.string(),
+    actionType: z.literal("crm_create_lead"),
+    title: z.string(),
+    description: z.string(),
+    riskLevel: z.enum(["low", "medium", "high"]).default("low"),
+    firstName: z.string().trim().min(1).max(120),
+    lastName: z.string().max(120).nullable().optional(),
+    email: z.string().trim().max(254).nullable().optional(),
+    phone: z.string().max(40).nullable().optional(),
+    companyName: z.string().max(180).nullable().optional(),
+    website: z.string().max(300).nullable().optional(),
+    address: z.string().max(300).nullable().optional(),
+    designation: z.string().max(120).nullable().optional(),
+    requirement: z.string().max(3000).optional().default("Outbound / CRM prospect"),
+    crmStage: z.enum(CRM_STAGES).optional().default("new_lead"),
+    leadType: z.enum(LEAD_TYPES).optional().default("outbound"),
+    priority: z.enum(["high", "medium", "low", "spam"]).optional().default("medium"),
+  }),
+  z.object({
+    id: z.string(),
+    actionType: z.literal("crm_sync_and_digest"),
+    title: z.string(),
+    description: z.string(),
+    riskLevel: z.enum(["low", "medium", "high"]).default("low"),
+    sendDigest: z.boolean().optional().default(false),
+    refreshDrafts: z.boolean().optional().default(false),
+  }),
 ] as const;
 
 export const CRM_PROPOSAL_ACTION_TYPES = new Set<string>([
@@ -128,6 +200,10 @@ export const CRM_PROPOSAL_ACTION_TYPES = new Set<string>([
   "crm_enrich_websites",
   "crm_sync_inbound_mail",
   "crm_delete_leads",
+  "crm_run_automation_flow",
+  "crm_update_automation_flow",
+  "crm_create_lead",
+  "crm_sync_and_digest",
 ]);
 
 function getLeadDisplayName(p: EnrichedProspect): string {
@@ -168,21 +244,37 @@ export async function fetchCompactCrmContext(
   history: Array<{ role?: string; content?: string }>,
   maxRoster = 30
 ) {
-  const [prospectsRes, logsRes] = await Promise.all([
+  const [prospectsRes, logsRes, flowsRes, runsRes] = await Promise.all([
     supabase
       .from("prospects")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(300),
+      .limit(400),
     supabase
       .from("outreach_logs")
       .select("*")
       .order("created_at", { ascending: false })
       .limit(100),
+    supabase
+      .from("lead_automation_flows")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(20),
+    supabase
+      .from("lead_automation_runs")
+      .select("*")
+      .order("started_at", { ascending: false })
+      .limit(10),
   ]);
 
   if (prospectsRes.error) {
     throw new Error(`Failed to fetch leads: ${prospectsRes.error.message}`);
+  }
+  if (flowsRes.error) {
+    console.warn("Lilly flow context fetch skipped:", flowsRes.error.message);
+  }
+  if (runsRes.error) {
+    console.warn("Lilly flow runs fetch skipped:", runsRes.error.message);
   }
 
   const prospects = ((prospectsRes.data || []) as ProspectRow[]).map(
@@ -260,6 +352,42 @@ export async function fetchCompactCrmContext(
       nowMs - new Date(p.sent_at).getTime() > 4 * 24 * 60 * 60 * 1000
   ).length;
 
+  const flowRows = (
+    flowsRes.error ? [] : flowsRes.data || []
+  ) as LeadAutomationFlowRow[];
+  const runRows = (
+    runsRes.error ? [] : runsRes.data || []
+  ) as LeadAutomationRunRow[];
+
+  const flowMap = new Map<string, LeadAutomationFlowRow>();
+  for (const f of flowRows) {
+    flowMap.set(f.id, f);
+  }
+
+  const startOfDay = new Date();
+  startOfDay.setUTCHours(0, 0, 0, 0);
+  const sentTodayCount = logs.filter(
+    (l) => l.status === "sent" && new Date(l.created_at) >= startOfDay
+  ).length;
+
+  const upcomingScheduledEvents = prospects
+    .flatMap((p) =>
+      (p.crm.scheduledEvents || [])
+        .filter((ev) => ev.status === "scheduled")
+        .map((ev) => ({
+          leadId: p.id,
+          leadName: getLeadDisplayName(p),
+          company: p.company_name,
+          eventId: ev.id,
+          title: ev.title,
+          dateTime: ev.dateTime,
+          type: ev.type,
+          location: ev.location || null,
+        }))
+    )
+    .sort((a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime())
+    .slice(0, 15);
+
   const crmSummary = {
     totalStored: crmMetrics.totalStored,
     activeLeads: crmMetrics.activeLeads,
@@ -272,13 +400,18 @@ export async function fetchCompactCrmContext(
     dueFollowUps: crmMetrics.dueFollowUps.length,
     staleContactedGt4d: staleContactedCount,
     pipelineValueInr: Math.round(crmMetrics.pipelineValueInr),
+    sentTodayCount,
+    totalFlowsCount: flowRows.length,
+    activeFlowsCount: flowRows.filter((f) => f.is_active).length,
+    upcomingEventsCount: upcomingScheduledEvents.length,
+    leadTypeBreakdown: crmMetrics.leadTypeBreakdown,
     stageBreakdown: crmMetrics.stageFunnel.map((s) => ({
       stage: s.stage,
       count: s.count,
     })),
   };
 
-  const focusLeads = ranked.slice(0, 6).map(({ p, daysSinceTouch }) => {
+  const focusLeads = ranked.slice(0, 8).map(({ p, daysSinceTouch }) => {
     const latestReply = p.crm.activities.find((a) => a.type === "email_reply");
     return {
       id: p.id,
@@ -287,6 +420,8 @@ export async function fetchCompactCrmContext(
       email: formatLeadEmailDisplay(p.email) || null,
       phone: p.analysis.phone || null,
       website: p.website || null,
+      address: p.analysis.address || p.crm.address || null,
+      designation: p.analysis.designation || p.crm.designation || null,
       stage: p.crm.crmStage,
       type: p.crm.leadType,
       priority: p.analysis.priority,
@@ -294,8 +429,12 @@ export async function fetchCompactCrmContext(
       currency: p.crm.currency,
       daysSinceTouch,
       nextFollowUpAt: p.crm.nextFollowUpAt,
+      sentAt: p.sent_at,
+      tags: p.tools.slice(0, 5),
+      websiteSummary: p.crm.websiteSummary?.slice(0, 220) || null,
       requirement: p.analysis.requirementSummary.slice(0, 220),
       latestReply: latestReply ? latestReply.summary.slice(0, 200) : null,
+      scheduledEventsCount: (p.crm.scheduledEvents || []).length,
     };
   });
 
@@ -306,6 +445,9 @@ export async function fetchCompactCrmContext(
       name: getLeadDisplayName(p),
       company: p.company_name || null,
       email: formatLeadEmailDisplay(p.email) || null,
+      phone: p.analysis.phone || null,
+      cityOrAddress: p.analysis.address || p.crm.address || null,
+      niche: p.analysis.projectType || null,
       stage: p.crm.crmStage,
       type: p.crm.leadType,
       priority: p.analysis.priority,
@@ -313,12 +455,90 @@ export async function fetchCompactCrmContext(
       days: daysSinceTouch,
     }));
 
+  const automationFlows = flowRows.map((f) => ({
+    id: f.id,
+    name: f.name,
+    isActive: f.is_active,
+    triggerType: f.trigger_type,
+    scheduleIst: parseFlowSchedule(f.schedule_cron),
+    dailySendLimit: f.daily_send_limit,
+    lastRunAt: f.last_run_at,
+    steps: f.nodes_json.map((n) => ({
+      id: n.id,
+      functionKey: n.functionKey,
+      label: n.label,
+      enabled: n.enabled,
+      config: n.config,
+    })),
+  }));
+
+  const recentFlowRuns = runRows.slice(0, 8).map((r) => ({
+    id: r.id,
+    flowId: r.flow_id,
+    status: r.status,
+    dryRun: r.dry_run,
+    triggerSource: r.trigger_source,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at,
+    metrics: {
+      discoveredCount: r.summary_metrics_json?.discoveredCount ?? 0,
+      contactsExtractedCount: r.summary_metrics_json?.contactsExtractedCount ?? 0,
+      storedLeadCount: r.summary_metrics_json?.storedLeadCount ?? 0,
+      qualifiedCount: r.summary_metrics_json?.qualifiedCount ?? 0,
+      draftedCount: r.summary_metrics_json?.draftedCount ?? 0,
+      sentCount: r.summary_metrics_json?.sentCount ?? 0,
+      digestQueuedCount: r.summary_metrics_json?.digestQueuedCount ?? 0,
+      repliesSyncedCount: r.summary_metrics_json?.repliesSyncedCount ?? 0,
+    },
+    stepLogs: (r.step_logs_json || []).map((s) => ({
+      label: s.label,
+      status: s.status,
+      durationMs: s.durationMs,
+      summary: s.summary,
+    })),
+    discoveredCompaniesPreview: (
+      r.summary_metrics_json?.candidatePreview || []
+    )
+      .slice(0, 10)
+      .map((c) => ({
+        companyName: c.companyName,
+        city: c.city,
+        niche: c.niche,
+        email: c.primaryEmail || null,
+        mxVerified: Boolean(c.mxVerified),
+        phone: c.primaryPhone || null,
+        icpScore: c.icpScore ?? null,
+        website: c.website,
+      })),
+  }));
+
+  const recentOutreachLogs = logs.slice(0, 20).map((l) => ({
+    id: l.id,
+    prospectId: l.prospect_id,
+    sender: l.sender_email,
+    recipient: l.recipient_email,
+    subject: l.subject,
+    status: l.status,
+    errorMessage: l.error_message,
+    sentAt: l.created_at,
+  }));
+
   return {
     prospects,
     prospectMap,
+    flowMap,
     crmSummary,
     focusLeads,
     compactLeadRoster,
+    automationFlows,
+    recentFlowRuns,
+    recentOutreachLogs,
+    upcomingScheduledEvents,
+    flowFunctionCatalog: FLOW_FUNCTION_CATALOG.map((c) => ({
+      key: c.key,
+      category: c.category,
+      title: c.title,
+    })),
   };
 }
 
@@ -372,7 +592,8 @@ export function sanitizeCrmUiCommand(
 
 export function normalizeCrmProposalFields(
   p: Record<string, unknown>,
-  prospectMap: Map<string, EnrichedProspect>
+  prospectMap: Map<string, EnrichedProspect>,
+  flowMap?: Map<string, LeadAutomationFlowRow>
 ): string | null {
   if ("leadIds" in p && Array.isArray(p.leadIds)) {
     const validIds = Array.from(
@@ -387,6 +608,29 @@ export function normalizeCrmProposalFields(
     }
     p.leadIds = validIds;
     p.leadsPreview = buildLeadsPreview(validIds, prospectMap);
+  }
+
+  if (
+    (p.actionType === "crm_run_automation_flow" ||
+      p.actionType === "crm_update_automation_flow") &&
+    flowMap
+  ) {
+    const rawFlowId = typeof p.flowId === "string" ? p.flowId.trim() : "";
+    let matchedFlow = rawFlowId ? flowMap.get(rawFlowId) : undefined;
+    if (!matchedFlow && typeof p.flowName === "string" && p.flowName.trim()) {
+      const targetName = p.flowName.trim().toLowerCase();
+      matchedFlow = Array.from(flowMap.values()).find((f) =>
+        f.name.toLowerCase().includes(targetName)
+      );
+    }
+    if (!matchedFlow && flowMap.size === 1) {
+      matchedFlow = Array.from(flowMap.values())[0];
+    }
+    if (!matchedFlow) {
+      return `Skipped "${String(p.title || p.actionType)}" because no matching automation flow was found.`;
+    }
+    p.flowId = matchedFlow.id;
+    p.flowName = matchedFlow.name;
   }
 
   if (p.actionType === "crm_bulk_email") {
@@ -747,6 +991,309 @@ export async function executeCrmProposal(
       title: proposal.title,
       status: "success",
       summary: `Deleted ${leadIds.length} lead record(s) from CRM.`,
+      details: [],
+    };
+  }
+
+  if (proposal.actionType === "crm_run_automation_flow") {
+    const flowId = String(proposal.flowId || "");
+    const dryRun = proposal.dryRun === true;
+    const { data: flow, error: flowErr } = await supabase
+      .from("lead_automation_flows")
+      .select("*")
+      .eq("id", flowId)
+      .single();
+    if (flowErr || !flow) {
+      throw new Error(`Automation flow not found (${flowId})`);
+    }
+    const run = await executeAutomationFlow(
+      supabase,
+      flow as LeadAutomationFlowRow,
+      {
+        dryRun,
+        triggerSource: dryRun ? "lilly_dry_run" : "lilly_ai",
+      }
+    );
+    const m = run.summary_metrics_json;
+    return {
+      proposalId: proposal.id,
+      actionType: proposal.actionType,
+      title: proposal.title,
+      status: run.status === "failed" ? "failed" : run.status === "partial" ? "partial" : "success",
+      summary: `${dryRun ? "[Dry Run] " : ""}Flow "${flow.name}" ${run.status}: discovered ${
+        m?.discoveredCount ?? 0
+      }, stored ${m?.storedLeadCount ?? 0}, sent ${m?.sentCount ?? 0}, queued ${
+        m?.digestQueuedCount ?? 0
+      }.`,
+      details: (run.step_logs_json || []).map(
+        (s) => `${s.label}: [${s.status}] ${s.summary}`
+      ),
+    };
+  }
+
+  if (proposal.actionType === "crm_update_automation_flow") {
+    const flowId = String(proposal.flowId || "");
+    const { data: existing, error: fetchErr } = await supabase
+      .from("lead_automation_flows")
+      .select("*")
+      .eq("id", flowId)
+      .single();
+    if (fetchErr || !existing) {
+      throw new Error(`Automation flow not found (${flowId})`);
+    }
+    const flow = existing as LeadAutomationFlowRow;
+    const currSchedule = parseFlowSchedule(flow.schedule_cron);
+    const nextSchedule = serializeFlowSchedule({
+      timeIst:
+        typeof proposal.timeIst === "string" && proposal.timeIst.trim()
+          ? proposal.timeIst.trim()
+          : currSchedule.timeIst,
+      activeDays: Array.isArray(proposal.activeDays)
+        ? (proposal.activeDays as number[])
+        : currSchedule.activeDays,
+      omitDates: Array.isArray(proposal.omitDates)
+        ? (proposal.omitDates as string[])
+        : currSchedule.omitDates,
+    });
+
+    const nextNodes = flow.nodes_json.map((node) => {
+      if (node.functionKey === "discover_leads") {
+        return {
+          ...node,
+          config: {
+            ...node.config,
+            ...(Array.isArray(proposal.cities) ? { cities: proposal.cities } : {}),
+            ...(Array.isArray(proposal.niches) ? { niches: proposal.niches } : {}),
+            ...(typeof proposal.maxResults === "number"
+              ? { maxResults: proposal.maxResults }
+              : {}),
+            ...(Array.isArray(proposal.seedUrls)
+              ? { seedUrls: proposal.seedUrls }
+              : {}),
+          },
+        };
+      }
+      if (node.functionKey === "outreach_send_or_gate") {
+        return {
+          ...node,
+          config: {
+            ...node.config,
+            ...(proposal.dispatchMode === "auto_send" ||
+            proposal.dispatchMode === "approval_gate"
+              ? { mode: proposal.dispatchMode }
+              : {}),
+            ...(typeof proposal.maxEmailsPerRun === "number"
+              ? { maxEmailsPerRun: proposal.maxEmailsPerRun }
+              : {}),
+          },
+        };
+      }
+      return node;
+    });
+
+    const updatePayload: Record<string, unknown> = {
+      schedule_cron: nextSchedule,
+      nodes_json: nextNodes,
+    };
+    if (typeof proposal.isActive === "boolean") {
+      updatePayload.is_active = proposal.isActive;
+    }
+    if (typeof proposal.triggerType === "string") {
+      updatePayload.trigger_type = proposal.triggerType;
+    }
+    if (typeof proposal.dailySendLimit === "number") {
+      updatePayload.daily_send_limit = proposal.dailySendLimit;
+    }
+
+    const { error: updErr } = await supabase
+      .from("lead_automation_flows")
+      .update(updatePayload)
+      .eq("id", flowId);
+    if (updErr) throw new Error(updErr.message);
+
+    return {
+      proposalId: proposal.id,
+      actionType: proposal.actionType,
+      title: proposal.title,
+      status: "success",
+      summary: `Updated flow "${flow.name}" (schedule: ${nextSchedule}).`,
+      details: [
+        `Active: ${typeof proposal.isActive === "boolean" ? proposal.isActive : flow.is_active}`,
+        `Schedule: ${nextSchedule}`,
+      ],
+    };
+  }
+
+  if (proposal.actionType === "crm_create_lead") {
+    const nowIso = new Date().toISOString();
+    const rawEmail =
+      typeof proposal.email === "string" ? proposal.email.trim().toLowerCase() : "";
+    const validEmail =
+      rawEmail && z.string().email().safeParse(rawEmail).success ? rawEmail : "";
+    const storedEmail =
+      validEmail ||
+      `lead-${crypto.randomUUID().slice(0, 8)}${SYNTHETIC_LEAD_EMAIL_DOMAIN}`;
+
+    if (validEmail) {
+      const { data: dupCheck } = await supabase
+        .from("prospects")
+        .select("id")
+        .ilike("email", validEmail)
+        .limit(1);
+      if (dupCheck && dupCheck.length > 0) {
+        return {
+          proposalId: proposal.id,
+          actionType: proposal.actionType,
+          title: proposal.title,
+          status: "partial",
+          summary: `Lead with email ${validEmail} already exists in CRM.`,
+          details: [`Existing lead ID: ${dupCheck[0].id}`],
+        };
+      }
+    }
+
+    const firstName = String(proposal.firstName || "Prospect").trim();
+    const lastName =
+      typeof proposal.lastName === "string" && proposal.lastName.trim()
+        ? proposal.lastName.trim()
+        : null;
+    const companyName =
+      typeof proposal.companyName === "string" && proposal.companyName.trim()
+        ? proposal.companyName.trim()
+        : null;
+    const phone =
+      typeof proposal.phone === "string" && proposal.phone.trim()
+        ? proposal.phone.trim()
+        : null;
+    const address =
+      typeof proposal.address === "string" && proposal.address.trim()
+        ? proposal.address.trim()
+        : null;
+    const designation =
+      typeof proposal.designation === "string" && proposal.designation.trim()
+        ? proposal.designation.trim()
+        : null;
+    const website =
+      typeof proposal.website === "string" && proposal.website.trim()
+        ? proposal.website.trim()
+        : null;
+    const requirement = String(
+      proposal.requirement || "Outbound / CRM prospect"
+    ).trim();
+    const crmStage = (proposal.crmStage as CrmStage) || "new_lead";
+    const leadType =
+      (proposal.leadType as (typeof LEAD_TYPES)[number]) || "outbound";
+
+    const baseRow: ProspectRow = {
+      id: crypto.randomUUID(),
+      first_name: firstName,
+      last_name: lastName,
+      email: storedEmail,
+      company_name: companyName,
+      website,
+      detected_tools: [],
+      pain_point: requirement,
+      status: "drafted",
+      humanized_subject: null,
+      humanized_body: null,
+      sent_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const drafted = deterministicAnalyzeAndDraft(baseRow, {
+      name: `${firstName} ${lastName || ""}`.trim(),
+      email: storedEmail,
+      company: companyName,
+      phone,
+      message: requirement,
+      created_at: nowIso,
+    });
+
+    const crmData: LeadCrmData = {
+      crmStage,
+      leadType,
+      dealValue: 0,
+      currency: "INR",
+      owner: "Ganesh K",
+      leadSource: "Lilly AI Entry",
+      nextFollowUpAt: null,
+      convertedAt: crmStage === "converted" ? nowIso : null,
+      designation,
+      address,
+      activities: [
+        {
+          id: `lilly-create-${Date.now()}`,
+          timestamp: nowIso,
+          type: "created",
+          summary: `Created via Lilly AI (${leadType} / ${crmStage})`,
+        },
+      ],
+    };
+
+    const { data: inserted, error: insErr } = await supabase
+      .from("prospects")
+      .insert([
+        {
+          first_name: firstName,
+          last_name: lastName,
+          email: storedEmail,
+          company_name: companyName,
+          website,
+          pain_point: requirement,
+          status: crmStageToProspectStatus(crmStage, "drafted"),
+          humanized_subject: drafted.subject,
+          humanized_body: drafted.body,
+          detected_tools: packDetectedTools(
+            drafted.tools,
+            {
+              ...drafted.analysis,
+              priority:
+                (proposal.priority as "high" | "medium" | "low" | "spam") ||
+                drafted.analysis.priority,
+              phone,
+              address,
+              designation,
+              hasEmail: Boolean(validEmail),
+              source: "lilly_ai",
+            },
+            crmData
+          ),
+        },
+      ])
+      .select("id")
+      .single();
+
+    if (insErr || !inserted) {
+      throw new Error(`Failed creating lead: ${insErr?.message || "unknown"}`);
+    }
+
+    return {
+      proposalId: proposal.id,
+      actionType: proposal.actionType,
+      title: proposal.title,
+      status: "success",
+      summary: `Created lead ${firstName}${companyName ? ` (${companyName})` : ""} in ${crmStage}.`,
+      details: [`Lead ID: ${inserted.id}`, `Email: ${validEmail || "none"}`],
+    };
+  }
+
+  if (proposal.actionType === "crm_sync_and_digest") {
+    const res = await syncAndAnalyzeLeads(supabase);
+    let digestNote = "";
+    if (proposal.sendDigest === true) {
+      const digest = await sendApprovalDigestEmail(supabase, res.prospects);
+      digestNote = ` — approval digest emailed to ${digest.sentTo} (${digest.draftedCount} drafts, BCC: rootedaiofficial@gmail.com)`;
+    }
+    const actionableCount = res.prospects.filter(
+      (p) => p.analysis.isActionable
+    ).length;
+    return {
+      proposalId: proposal.id,
+      actionType: proposal.actionType,
+      title: proposal.title,
+      status: "success",
+      summary: `Synced website enquiries: ${res.backfilledCount} new lead(s), ${res.analyzedCount} analyzed, ${actionableCount} actionable${digestNote}.`,
       details: [],
     };
   }

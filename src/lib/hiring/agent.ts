@@ -1028,7 +1028,7 @@ export async function planHiringAgentCommand(
 
   const crmContractDocs = includeLeads
     ? `  "crmUiCommand": {
-    "tab": "overview" | "board" | "table" | "calendar" | "workbench" | "converted" | "logs" | null,
+    "tab": "overview" | "board" | "table" | "calendar" | "workbench" | "flows" | "converted" | "logs" | null,
     "search": "string or null",
     "crmStageFilter": "new_lead|contacted|replied|meeting_booked|proposal_sent|converted|lost|spam|'all'|null",
     "leadTypeFilter": "inbound|outbound|referral|partner_vendor|internal_test|'all'|null",
@@ -1038,12 +1038,16 @@ export async function planHiringAgentCommand(
     : "";
 
   const crmProposalsDocs = includeLeads
-    ? `    // CRM Actions:
+    ? `    // CRM & Automation Flow Actions:
     // - "crm_bulk_stage_update": { actionType, title, description, riskLevel: "low"|"medium", targetStage: "new_lead"|"contacted"|"replied"|"meeting_booked"|"proposal_sent"|"converted"|"lost"|"spam", leadIds: [UUIDs] }
-    // - "crm_bulk_email": { actionType, title, description, riskLevel: "medium", leadIds: [UUIDs], subjectTemplate, bodyTemplate, cc?: ["email"], replyTo?: "email" } (supports {{firstName}}, {{name}}, {{company}}, {{requirement}})
+    // - "crm_bulk_email": { actionType, title, description, riskLevel: "medium", leadIds: [UUIDs], subjectTemplate, bodyTemplate, cc?: ["email"], replyTo?: "email" } (supports {{firstName}}, {{name}}, {{company}}, {{requirement}}; all emails auto-BCC rootedaiofficial@gmail.com)
     // - "crm_schedule_event": { actionType, title, description, riskLevel: "low", leadIds: [UUIDs], eventTitle, dateTimeIso: "UTC ISO-8601", eventType: "meeting"|"demo"|"call"|"site_visit"|"follow_up"|"proposal_review"|"other", location?, notes? }
     // - "crm_enrich_websites": { actionType, title, description, riskLevel: "low", leadIds: [UUIDs] }
     // - "crm_sync_inbound_mail": { actionType, title, description, riskLevel: "low", daysBack: 14 }
+    // - "crm_sync_and_digest": { actionType, title, description, riskLevel: "low", sendDigest: boolean, refreshDrafts: boolean }
+    // - "crm_create_lead": { actionType, title, description, riskLevel: "low", firstName, lastName?, email?, phone?, companyName?, website?, address?, designation?, requirement, crmStage?: "new_lead"|..., leadType?: "outbound"|"inbound"|..., priority?: "high"|"medium"|"low" }
+    // - "crm_run_automation_flow": { actionType, title, description, riskLevel: "low"|"medium", flowId: UUID, flowName?: string, dryRun: boolean }
+    // - "crm_update_automation_flow": { actionType, title, description, riskLevel: "low", flowId: UUID, flowName?: string, isActive?: boolean, triggerType?: "manual"|"schedule"|"new_lead", timeIst?: "HH:MM", activeDays?: [0..6], omitDates?: ["YYYY-MM-DD"], dailySendLimit?: number, cities?: [string], niches?: [string], maxResults?: number, seedUrls?: [string], dispatchMode?: "approval_gate"|"auto_send", maxEmailsPerRun?: number }
     // - "crm_delete_leads": { actionType, title, description, riskLevel: "high", leadIds: [UUIDs] }`
     : "";
 
@@ -1125,7 +1129,7 @@ CRITICAL RULES:
 1. ZERO HALLUCINATIONS: ONLY use real UUIDs, names, emails, scores, deal values, and counts from the live JSON context.
 2. CONTEXT: Resolve follow-up pronouns ("them", "this lead", "CC ...") from RECENT_CONVERSATION.
 3. HIRING RULES (when Hiring active): Statuses are ONLY Applied, AI Assessed, Final Interview, Offer Sent, Hired, Rejected. Below 50 auto-rejected without email; never send rejection emails unless asked.
-4. LEAD CRM RULES (when Leads active): CRM stages are new_lead, contacted, replied, meeting_booked, proposal_sent, converted, lost, spam. Lead types: inbound, outbound, referral, partner_vendor, internal_test. Flag contacted leads with daysSinceTouch >= 4 as needing follow-up. Include ${CALENDLY_URL} in outreach drafts when booking calls.
+4. LEAD CRM & AUTOMATION RULES (when Leads active): CRM stages are new_lead, contacted, replied, meeting_booked, proposal_sent, converted, lost, spam. Lead types: inbound, outbound, referral, partner_vendor, internal_test. Flag contacted leads with daysSinceTouch >= 4 as needing follow-up. Include ${CALENDLY_URL} in outreach drafts when booking calls. You have FULL read & trigger access to AUTOMATION_FLOWS (cities: Hosur, Bangalore, Coimbatore, Chennai; IST daily timer + omit weekdays/dates; dryRun vs live run), RECENT_FLOW_RUNS, UPCOMING_CRM_EVENTS, and RECENT_OUTREACH_LOGS. Every sent email automatically BCCs ganeshkhovalan2203@gmail.com and rootedaiofficial@gmail.com.
 5. CC EMAIL SUPPORT: Whenever user mentions CC / carbon copy, populate "cc": ["..."].
 6. TIMEZONE: Default local timezone is IST (Asia/Kolkata, UTC+05:30). Convert relative times into UTC ISO-8601.
 7. PURE QUESTIONS VS ACTIONS: Set "proposals": [] for read-only analysis. Populate "uiCommand" / "crmUiCommand" when asked to filter/open/view records.
@@ -1173,7 +1177,22 @@ ${JSON.stringify(
 )}
 
 CRM_LEAD_ROSTER (${crmCtx.compactLeadRoster.length}):
-${JSON.stringify(crmCtx.compactLeadRoster)}`
+${JSON.stringify(crmCtx.compactLeadRoster)}
+
+AUTOMATION_FLOWS (${crmCtx.automationFlows.length}):
+${JSON.stringify(crmCtx.automationFlows)}
+
+RECENT_FLOW_RUNS (${crmCtx.recentFlowRuns.length}):
+${JSON.stringify(crmCtx.recentFlowRuns.slice(0, scope === "both" ? 3 : 6))}
+
+UPCOMING_CRM_EVENTS (${crmCtx.upcomingScheduledEvents.length}):
+${JSON.stringify(crmCtx.upcomingScheduledEvents)}
+
+RECENT_OUTREACH_LOGS (${crmCtx.recentOutreachLogs.length}):
+${JSON.stringify(crmCtx.recentOutreachLogs.slice(0, scope === "both" ? 8 : 15))}
+
+FLOW_FUNCTION_CATALOG:
+${JSON.stringify(crmCtx.flowFunctionCatalog)}`
       : "";
 
   const userPrompt = `CURRENT_TIME_UTC: ${nowUtc.toISOString()}
@@ -1213,7 +1232,16 @@ ROSTER_TOP: ${JSON.stringify(compactRoster.slice(0, 15))}`
 ${
   includeLeads && crmCtx
     ? `CRM_SUMMARY: ${JSON.stringify(crmCtx.crmSummary)}
-CRM_ROSTER_TOP: ${JSON.stringify(crmCtx.compactLeadRoster.slice(0, 15))}`
+CRM_ROSTER_TOP: ${JSON.stringify(crmCtx.compactLeadRoster.slice(0, 15))}
+AUTOMATION_FLOWS: ${JSON.stringify(
+        crmCtx.automationFlows.map((f) => ({
+          id: f.id,
+          name: f.name,
+          isActive: f.isActive,
+          triggerType: f.triggerType,
+          scheduleIst: f.scheduleIst,
+        }))
+      )}`
     : ""
 }
 USER_COMMAND: ${input.prompt}`;
@@ -1510,7 +1538,11 @@ USER_COMMAND: ${input.prompt}`;
       p.id = typeof p.id === "string" && p.id.trim() ? p.id : `prop-${Date.now()}-${idx}`;
 
       if (CRM_PROPOSAL_ACTION_TYPES.has(String(p.actionType || ""))) {
-        const crmWarning = normalizeCrmProposalFields(p, prospectMap);
+        const crmWarning = normalizeCrmProposalFields(
+          p,
+          prospectMap,
+          crmCtx?.flowMap
+        );
         if (crmWarning) {
           warnings.push(crmWarning);
           return;
