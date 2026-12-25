@@ -8,6 +8,7 @@ import {
   extractResumeContent,
   formatInsightFeedback,
   GROQ_AGENT_MODELS,
+  GroqRateLimitError,
   JobRecordSchema,
 } from "@/lib/hiring/resume-analyzer";
 import { CALENDLY_URL, getSupabaseAdmin } from "@/lib/leads/pipeline";
@@ -1079,15 +1080,42 @@ ${focusedDeepContext ? `\nFOCUSED_DEEP_INSPECT:\n${JSON.stringify(focusedDeepCon
 RECRUITER_COMMAND:
 ${input.prompt}`;
 
-  const raw = await callGroqJson({
-    model: GROQ_AGENT_MODELS[0],
-    fallbackModels: GROQ_AGENT_MODELS.slice(1),
-    systemPrompt,
-    userPrompt,
-    maxTokens: 2000,
-    functionName: "hiring-agent-planner",
-    reasoningEffort: "low",
-  });
+  let raw: Record<string, unknown>;
+  try {
+    raw = await callGroqJson({
+      model: GROQ_AGENT_MODELS[0],
+      fallbackModels: GROQ_AGENT_MODELS.slice(1),
+      systemPrompt,
+      userPrompt,
+      maxTokens: 1800,
+      functionName: "hiring-agent-planner",
+      reasoningEffort: "low",
+    });
+  } catch (err) {
+    // If prompt size pushed TPM limits over 8,000, retry with an ultra-compact context
+    if (err instanceof GroqRateLimitError) {
+      const compactUserPrompt = `CURRENT_TIME_UTC: ${nowUtc.toISOString()}
+CURRENT_TIME_IST: ${nowIst}
+ACTIVE_ROLE_FILTER_HINT: ${input.activeJobId || "none"}
+LIVE_ANALYTICS_SUMMARY: ${JSON.stringify({ ...analyticsSnapshot, scoreBuckets })}
+LIVE_JOBS: ${JSON.stringify(compactJobs.map((j) => ({ id: j.id, title: j.title, type: j.type, location: j.location, is_active: j.is_active })))}
+FOCUS_CANDIDATES: ${JSON.stringify(focusDossiers.slice(0, 4).map((d) => ({ id: d.id, name: d.name, email: d.email, role: d.role, status: d.status, score: d.score, eval: d.evaluation.slice(0, 140) })))}
+ROSTER_TOP: ${JSON.stringify(compactRoster.slice(0, 20))}
+RECRUITER_COMMAND: ${input.prompt}`;
+
+      raw = await callGroqJson({
+        model: GROQ_AGENT_MODELS[1] || GROQ_AGENT_MODELS[0],
+        fallbackModels: GROQ_AGENT_MODELS,
+        systemPrompt,
+        userPrompt: compactUserPrompt,
+        maxTokens: 1200,
+        functionName: "hiring-agent-planner-compact",
+        reasoningEffort: "low",
+      });
+    } else {
+      throw err;
+    }
+  }
 
   const warnings: string[] = [];
 

@@ -531,17 +531,81 @@ export class GroqRateLimitError extends Error {
 }
 
 export const GROQ_SCREENING_MODELS = [
-  "llama-3.3-70b-versatile",
   "openai/gpt-oss-120b",
+  "qwen/qwen3.8-27b",
   "openai/gpt-oss-20b",
-  "llama-3.1-8b-instant",
 ] as const;
 
 export const GROQ_AGENT_MODELS = [
-  "llama-3.3-70b-versatile",
   "openai/gpt-oss-120b",
+  "qwen/qwen3.8-27b",
   "openai/gpt-oss-20b",
 ] as const;
+
+const modelCooldownUntil = new Map<string, number>();
+
+function cleanJsonResponseText(rawContent: string): string {
+  const withoutThink = rawContent
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/```json\s*/gi, "")
+    .replace(/```/g, "")
+    .trim();
+  const firstBrace = withoutThink.indexOf("{");
+  const lastBrace = withoutThink.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return withoutThink.slice(firstBrace, lastBrace + 1);
+  }
+  return withoutThink;
+}
+
+async function callGeminiJsonFallback(params: {
+  apiKey: string;
+  systemPrompt: string;
+  userPrompt: string;
+  maxTokens: number;
+}): Promise<Record<string, unknown>> {
+  const geminiModels = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  let lastErr: Error | null = null;
+  for (const gm of geminiModels) {
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${gm}:generateContent?key=${encodeURIComponent(
+        params.apiKey
+      )}`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: params.systemPrompt }] },
+          contents: [{ role: "user", parts: [{ text: params.userPrompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: Math.max(1024, params.maxTokens),
+            responseMimeType: "application/json",
+          },
+        }),
+      });
+      if (!res.ok) {
+        const txt = await res.text();
+        lastErr = new Error(`Gemini ${gm} error (${res.status}): ${txt}`);
+        continue;
+      }
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      if (!text.trim()) {
+        lastErr = new Error(`Gemini ${gm} returned empty output.`);
+        continue;
+      }
+      return JSON.parse(cleanJsonResponseText(text)) as Record<string, unknown>;
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  throw lastErr || new Error("Gemini fallback failed.");
+}
 
 function parseRetrySeconds(rawError: string, retryHeader: string | null): number {
   const fromHeader = retryHeader ? Number(retryHeader) : NaN;
@@ -700,7 +764,7 @@ async function callSingleGroqModel(params: {
   });
 
   const rawContent = json.choices?.[0]?.message?.content || "";
-  const cleaned = rawContent.replace(/```json\n?|\n?```/g, "").trim();
+  const cleaned = cleanJsonResponseText(rawContent);
   return JSON.parse(cleaned) as Record<string, unknown>;
 }
 
@@ -714,19 +778,43 @@ export async function callGroqJson(params: {
   reasoningEffort?: "low" | "medium" | "high";
 }): Promise<Record<string, unknown>> {
   const groqKey = process.env.GROQ_API_KEY;
+  const geminiKey =
+    process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || "";
   if (!groqKey) {
+    if (geminiKey) {
+      return callGeminiJsonFallback({
+        apiKey: geminiKey,
+        systemPrompt: params.systemPrompt,
+        userPrompt: params.userPrompt,
+        maxTokens: params.maxTokens,
+      });
+    }
     throw new Error("Missing GROQ_API_KEY environment variable on server.");
   }
 
-  const candidates = Array.from(
+  const now = Date.now();
+  const baseCandidates = Array.from(
     new Set([params.model, ...(params.fallbackModels || [])])
   );
+  // Prioritize models not currently in a rate-limit cooldown window
+  const readyModels = baseCandidates.filter(
+    (m) => (modelCooldownUntil.get(m) ?? 0) <= now
+  );
+  const cooledModels = baseCandidates
+    .filter((m) => (modelCooldownUntil.get(m) ?? 0) > now)
+    .sort(
+      (a, b) =>
+        (modelCooldownUntil.get(a) ?? 0) - (modelCooldownUntil.get(b) ?? 0)
+    );
+  const orderedCandidates = [...readyModels, ...cooledModels];
+
   let shortestRateLimitErr: GroqRateLimitError | null = null;
+  let shortestRateModel: string | null = null;
   let lastRecoverableErr: Error | null = null;
 
-  for (const candidateModel of candidates) {
+  for (const candidateModel of orderedCandidates) {
     try {
-      return await callSingleGroqModel({
+      const result = await callSingleGroqModel({
         groqKey,
         model: candidateModel,
         systemPrompt: params.systemPrompt,
@@ -735,16 +823,23 @@ export async function callGroqJson(params: {
         functionName: params.functionName,
         reasoningEffort: params.reasoningEffort,
       });
+      modelCooldownUntil.delete(candidateModel);
+      return result;
     } catch (err) {
       if (err instanceof GroqRateLimitError) {
+        modelCooldownUntil.set(
+          candidateModel,
+          Date.now() + err.retryAfterSeconds * 1000
+        );
         if (
           !shortestRateLimitErr ||
           err.retryAfterSeconds < shortestRateLimitErr.retryAfterSeconds
         ) {
           shortestRateLimitErr = err;
+          shortestRateModel = candidateModel;
         }
         console.warn(
-          `Groq 429 on ${candidateModel} (${err.retryAfterSeconds}s), trying next fallback model...`
+          `Groq limit on ${candidateModel} (${err.retryAfterSeconds}s), switching to next model...`
         );
         continue;
       }
@@ -753,6 +848,9 @@ export async function callGroqJson(params: {
         message.includes("(401)") || message.includes("(403)");
       if (isAuthFailure) {
         throw err;
+      }
+      if (message.includes("(404)") || message.includes("model_not_found")) {
+        modelCooldownUntil.set(candidateModel, Date.now() + 3600_000);
       }
       // Recoverable model issues (e.g. 400 json_validate_failed, 5xx, truncated JSON)
       lastRecoverableErr =
@@ -763,13 +861,58 @@ export async function callGroqJson(params: {
     }
   }
 
+  // Automatic short wait & retry once if a model recovers within <= 12s
+  if (
+    shortestRateLimitErr &&
+    shortestRateModel &&
+    shortestRateLimitErr.retryAfterSeconds <= 12
+  ) {
+    const waitMs = (shortestRateLimitErr.retryAfterSeconds + 0.5) * 1000;
+    console.warn(
+      `All Groq models busy; waiting ${Math.ceil(waitMs / 1000)}s to retry ${shortestRateModel}...`
+    );
+    await new Promise((res) => setTimeout(res, waitMs));
+    try {
+      const retryResult = await callSingleGroqModel({
+        groqKey,
+        model: shortestRateModel,
+        systemPrompt: params.systemPrompt,
+        userPrompt: params.userPrompt,
+        maxTokens: params.maxTokens,
+        functionName: params.functionName,
+        reasoningEffort: params.reasoningEffort,
+      });
+      modelCooldownUntil.delete(shortestRateModel);
+      return retryResult;
+    } catch (retryErr) {
+      if (retryErr instanceof GroqRateLimitError) {
+        shortestRateLimitErr = retryErr;
+      }
+    }
+  }
+
+  // Cross-provider fallback to Google Gemini if key is configured
+  if (geminiKey) {
+    try {
+      console.warn("All Groq models hit limits; falling back to Google Gemini.");
+      return await callGeminiJsonFallback({
+        apiKey: geminiKey,
+        systemPrompt: params.systemPrompt,
+        userPrompt: params.userPrompt,
+        maxTokens: params.maxTokens,
+      });
+    } catch (gemErr) {
+      console.warn("Gemini fallback also failed:", gemErr);
+    }
+  }
+
   if (shortestRateLimitErr) {
     throw shortestRateLimitErr;
   }
   if (lastRecoverableErr) {
     throw lastRecoverableErr;
   }
-  throw new Error("All Groq models failed.");
+  throw new Error("All AI models are currently busy. Please retry shortly.");
 }
 
 function clampBounded(value: unknown, min: number, max: number, fallback: number): number {

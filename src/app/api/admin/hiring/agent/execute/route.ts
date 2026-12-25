@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeLeadRequest } from "@/lib/leads/auth";
+import { GroqRateLimitError } from "@/lib/hiring/resume-analyzer";
 import {
   AgentExecuteRequestSchema,
   executeHiringAgentActions,
@@ -52,6 +53,18 @@ export async function POST(request: NextRequest) {
       rollbackStatusUpdates: outcome.rollbackStatusUpdates,
     });
   } catch (err) {
+    if (err instanceof GroqRateLimitError) {
+      return NextResponse.json(
+        {
+          error: err.message,
+          retryAfterSeconds: err.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(err.retryAfterSeconds) },
+        }
+      );
+    }
     const message =
       err instanceof Error ? err.message : "Failed to execute hiring actions.";
     console.error("POST /api/admin/hiring/agent/execute error:", err);

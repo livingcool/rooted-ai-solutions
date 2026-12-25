@@ -890,7 +890,8 @@ export function HiringAgentCopilot({
 
   const executeBatchRequest = async (
     authHeaders: Record<string, string>,
-    payload: AgentProposal[]
+    payload: AgentProposal[],
+    attempt = 0
   ): Promise<{
     results: ExecutedActionResult[];
     rollbackStatusUpdates: RollbackStatusEntry[];
@@ -908,17 +909,35 @@ export function HiringAgentCopilot({
     const raw = await res.text();
     let data: {
       error?: string;
+      retryAfterSeconds?: number;
       results?: ExecutedActionResult[];
       rollbackStatusUpdates?: RollbackStatusEntry[];
     } | null = null;
     try {
       data = JSON.parse(raw) as {
         error?: string;
+        retryAfterSeconds?: number;
         results?: ExecutedActionResult[];
         rollbackStatusUpdates?: RollbackStatusEntry[];
       };
     } catch {
       throw new Error(`Server returned unexpected response (${res.status}).`);
+    }
+
+    if (res.status === 429 && attempt < 2 && !cancelExecutionRef.current) {
+      const waitSec = Math.min(18, Math.max(3, Number(data?.retryAfterSeconds) || 8));
+      setExecutionProgress((prev) =>
+        prev
+          ? {
+              ...prev,
+              currentCandidate: `${prev.currentCandidate} (waiting ${waitSec}s for rate limit...)`,
+            }
+          : prev
+      );
+      await new Promise((resolve) => setTimeout(resolve, waitSec * 1000));
+      if (!cancelExecutionRef.current) {
+        return executeBatchRequest(authHeaders, payload, attempt + 1);
+      }
     }
 
     if (!res.ok || !data?.results) {
