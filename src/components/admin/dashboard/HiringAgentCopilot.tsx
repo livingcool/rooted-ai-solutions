@@ -96,6 +96,39 @@ interface ExecutionProgressState {
 const LILLY_CHAT_STORAGE_KEY = "rooted_lilly_copilot_history_v1";
 const AUTO_BCC_NOTE = "ganeshkhovalan2203@gmail.com, rootedaiofficial@gmail.com";
 
+function getScopeStorageKey(scope: LillyWorkspaceScope): string {
+  return `${LILLY_CHAT_STORAGE_KEY}_${scope}`;
+}
+
+function loadMessagesForScope(scope: LillyWorkspaceScope): CopilotMessage[] {
+  try {
+    const key = getScopeStorageKey(scope);
+    let saved = window.localStorage.getItem(key);
+    if (!saved && scope === "hiring") {
+      saved = window.localStorage.getItem(LILLY_CHAT_STORAGE_KEY);
+      if (saved) {
+        window.localStorage.setItem(key, saved);
+        window.localStorage.removeItem(LILLY_CHAT_STORAGE_KEY);
+      }
+    }
+    if (!saved) return [];
+    const parsed = JSON.parse(saved) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (m): m is CopilotMessage =>
+          Boolean(m && typeof m === "object") &&
+          typeof (m as CopilotMessage).id === "string" &&
+          ((m as CopilotMessage).role === "user" ||
+            (m as CopilotMessage).role === "assistant") &&
+          typeof (m as CopilotMessage).content === "string"
+      )
+      .slice(-30);
+  } catch {
+    return [];
+  }
+}
+
 const QUICK_COMMANDS_BY_SCOPE: Record<
   LillyWorkspaceScope,
   Array<{ label: string; prompt: string }>
@@ -672,50 +705,35 @@ export function HiringAgentCopilot({
   >({});
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
-  const historyHydratedRef = useRef(false);
+  const hydratedScopeRef = useRef<LillyWorkspaceScope | null>(null);
   const cancelExecutionRef = useRef(false);
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(LILLY_CHAT_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as unknown;
-        if (Array.isArray(parsed)) {
-          const valid = parsed.filter(
-            (m): m is CopilotMessage =>
-              Boolean(m && typeof m === "object") &&
-              typeof (m as CopilotMessage).id === "string" &&
-              ((m as CopilotMessage).role === "user" ||
-                (m as CopilotMessage).role === "assistant") &&
-              typeof (m as CopilotMessage).content === "string"
-          );
-          if (valid.length > 0) {
-            setMessages(valid.slice(-30));
-          }
-        }
-      }
-    } catch {
-      // Ignore malformed localStorage cache cleanly
-    } finally {
-      historyHydratedRef.current = true;
-    }
-  }, []);
+    hydratedScopeRef.current = null;
+    const loaded = loadMessagesForScope(workspaceScope);
+    setMessages(loaded);
+    setExcludedCandidateMap({});
+    setProposalEdits({});
+    setExpandedInspectTabs({});
+    hydratedScopeRef.current = workspaceScope;
+  }, [workspaceScope]);
 
   useEffect(() => {
-    if (!historyHydratedRef.current) return;
+    if (hydratedScopeRef.current !== workspaceScope) return;
+    const storageKey = getScopeStorageKey(workspaceScope);
     try {
       if (messages.length === 0) {
-        window.localStorage.removeItem(LILLY_CHAT_STORAGE_KEY);
+        window.localStorage.removeItem(storageKey);
       } else {
         window.localStorage.setItem(
-          LILLY_CHAT_STORAGE_KEY,
+          storageKey,
           JSON.stringify(messages.slice(-30))
         );
       }
     } catch {
       // Ignore quota errors in restricted browsing modes
     }
-  }, [messages]);
+  }, [messages, workspaceScope]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1506,7 +1524,9 @@ export function HiringAgentCopilot({
                     setProposalEdits({});
                     setExpandedInspectTabs({});
                     try {
-                      window.localStorage.removeItem(LILLY_CHAT_STORAGE_KEY);
+                      window.localStorage.removeItem(
+                        getScopeStorageKey(workspaceScope)
+                      );
                     } catch {
                       // Ignore storage restrictions
                     }
