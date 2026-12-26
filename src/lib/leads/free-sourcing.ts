@@ -8,6 +8,7 @@ import {
   TARGET_CITIES,
   TARGET_INSPECTION_NICHES,
   type DiscoveredCompanyCandidate,
+  type FlowStepProcessedItem,
   type InspectionNiche,
   type RootedTheme,
   type TargetCity,
@@ -324,18 +325,14 @@ async function discoverViaOverpass(
   const [south, west, north, east] = meta.bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const query = `
-[out:json][timeout:12];
+[out:json][timeout:6];
 (
-  node["industrial"]["name"]["website"](${bboxStr});
-  way["industrial"]["name"]["website"](${bboxStr});
-  node["man_made"="works"]["name"]["website"](${bboxStr});
-  way["man_made"="works"]["name"]["website"](${bboxStr});
-  node["industrial"]["name"]["contact:website"](${bboxStr});
-  way["industrial"]["name"]["contact:website"](${bboxStr});
-  node["office"="company"]["name"]["website"](${bboxStr});
-  way["office"="company"]["name"]["website"](${bboxStr});
+  nwr["industrial"]["name"]["website"][!"amenity"][!"shop"](${bboxStr});
+  nwr["man_made"="works"]["name"]["website"][!"amenity"][!"shop"](${bboxStr});
+  nwr["industrial"]["name"]["contact:website"][!"amenity"][!"shop"](${bboxStr});
+  nwr["office"="company"]["name"]["website"][!"amenity"][!"shop"](${bboxStr});
 );
-out center ${Math.min(limit * 3, 40)};
+out tags center ${Math.min(limit * 3, 40)};
 `.trim();
 
   const endpoints = [
@@ -347,8 +344,11 @@ out center ${Math.min(limit * 3, 40)};
     try {
       const res = await fetchWithTimeout(endpoint, {
         method: "POST",
-        timeoutMs: 9000,
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        timeoutMs: 5500,
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
         body: `data=${encodeURIComponent(query)}`,
       });
       if (!res.ok) continue;
@@ -363,6 +363,9 @@ out center ${Math.min(limit * 3, 40)};
           tags.website || tags["contact:website"] || tags.url
         );
         if (!name || !website) continue;
+        if (/\b(bank|college|school|hospital|temple|church|hotel|restaurant|bakery)\b/i.test(name)) {
+          continue;
+        }
 
         const rawEmails = [tags.email, tags["contact:email"]]
           .filter((v): v is string => Boolean(v && isValidBusinessEmail(v)))
@@ -399,25 +402,45 @@ out center ${Math.min(limit * 3, 40)};
   return [];
 }
 
+const CITY_WIKIDATA_QIDS: Record<string, string> = {
+  Hosur: "wd:Q587777",
+  Bangalore: "wd:Q1355",
+  Coimbatore: "wd:Q4396",
+  Chennai: "wd:Q1352",
+};
+
 /**
- * Free Source 2: Wikidata SPARQL for manufacturing enterprises by Indian city
+ * Free Source 2: Wikidata SPARQL for manufacturing, automotive, electronics, and robotics enterprises
  */
 async function discoverViaWikidata(
-  city: string,
-  limit: number
+  cities: string[],
+  limit: number,
+  offset = 0
 ): Promise<DiscoveredCompanyCandidate[]> {
-  const meta = CITY_CLUSTERS[city];
-  if (!meta || meta.wikidataQids.length === 0) return [];
-  const qidFilter = meta.wikidataQids.map((q) => `wd:${q}`).join(" ");
+  const qids = new Set<string>();
+  for (const c of cities) {
+    const q = CITY_WIKIDATA_QIDS[c];
+    if (q) qids.add(q);
+  }
+  // Include Tamil Nadu & Karnataka hubs on deeper rounds or broad coverage
+  if (offset > 0 || qids.size === 0) {
+    qids.add("wd:Q1445");
+    qids.add("wd:Q1185");
+  }
+  const qidFilter = Array.from(qids).join(" ");
   const sparql = `
-SELECT DISTINCT ?companyLabel ?website ?industryLabel WHERE {
+SELECT DISTINCT ?companyLabel ?website ?cityLabel ?industryLabel WHERE {
   VALUES ?city { ${qidFilter} }
   ?company wdt:P159 ?city;
-           wdt:P856 ?website.
-  OPTIONAL { ?company wdt:P452 ?industry. }
+           wdt:P856 ?website;
+           wdt:P452 ?industry.
+  ?industry rdfs:label ?industryEn.
+  FILTER(LANG(?industryEn) = "en")
+  FILTER(REGEX(?industryEn, "manufactur|automot|engineer|machin|electron|pharma|aerospace|foundry|cast|pump|metal|steel|robot|semiconductor|hardware|industrial|chemical|machinery|packaging|defense|composite|energy", "i"))
   SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
 }
-LIMIT ${Math.min(limit * 3, 30)}
+LIMIT ${Math.min(limit, 80)}
+OFFSET ${Math.max(0, offset)}
 `.trim();
 
   try {
@@ -425,7 +448,7 @@ LIMIT ${Math.min(limit * 3, 30)}
       sparql
     )}`;
     const res = await fetchWithTimeout(url, {
-      timeoutMs: 8000,
+      timeoutMs: 6500,
       headers: { Accept: "application/sparql-results+json" },
     });
     if (!res.ok) return [];
@@ -434,6 +457,7 @@ LIMIT ${Math.min(limit * 3, 30)}
         bindings?: Array<{
           companyLabel?: { value?: string };
           website?: { value?: string };
+          cityLabel?: { value?: string };
           industryLabel?: { value?: string };
         }>;
       };
@@ -444,101 +468,118 @@ LIMIT ${Math.min(limit * 3, 30)}
       const name = row.companyLabel?.value?.trim();
       const website = normalizeWebsiteUrl(row.website?.value);
       const industry = row.industryLabel?.value?.trim() || "Manufacturing";
+      const rawCity = row.cityLabel?.value?.trim() || cities[0] || "Bangalore";
       if (!name || !website || /^Q\d+$/.test(name)) continue;
 
-      const industryLower = industry.toLowerCase();
-      const isIndustrialFit =
-        /manufact|auto|engine|machin|electron|semiconductor|pharma|aerospace|steel|cast|pump|textile|packag|industri|tool/i.test(
-          industryLower
-        );
-      if (!isIndustrialFit && industry !== "Manufacturing") continue;
+      const normalizedCity = /bengaluru|bangalore|karnataka/i.test(rawCity)
+        ? "Bangalore"
+        : /hosur/i.test(rawCity)
+        ? "Hosur"
+        : /coimbatore/i.test(rawCity)
+        ? "Coimbatore"
+        : /chennai|tamil nadu/i.test(rawCity)
+        ? "Chennai"
+        : rawCity;
+
+      if (cities.length > 0 && !cities.includes(normalizedCity)) {
+        continue;
+      }
 
       out.push({
         companyName: name,
         website,
-        city,
-        industrialCluster: meta.clusterLabel,
+        city: normalizedCity,
+        industrialCluster: CITY_CLUSTERS[normalizedCity]?.clusterLabel || normalizedCity,
         niche: industry,
         source: "wikidata",
         rawEmails: [],
         rawPhones: [],
-        address: `${city}, India`,
+        address: `${normalizedCity}, India`,
       });
-      if (out.length >= limit) break;
     }
     return out;
   } catch (err) {
-    console.warn(`Wikidata discovery failed for ${city}:`, err instanceof Error ? err.message : err);
+    console.warn("Wikidata discovery failed:", err instanceof Error ? err.message : err);
     return [];
   }
 }
 
-const CITY_ESTATE_KEYWORDS: Record<string, string> = {
-  Hosur: "SIPCOT Hosur",
-  Bangalore: "Peenya OR Bommasandra Bangalore",
-  Coimbatore: "SIDCO OR Kurichi Coimbatore",
-  Chennai: "Ambattur OR Oragadam OR Sriperumbudur Chennai",
-};
-
 /**
- * Free Source 3: DuckDuckGo public HTML search (no API key, filters out portals)
+ * Free Source 3: Wikipedia Search + Wikidata P856 Official Website Resolver (zero bot blocks)
  */
-async function discoverViaDuckDuckGo(
+async function discoverViaWikipediaCompanies(
   city: string,
   niche: string,
-  limit: number,
-  variant = 0
+  limit: number
 ): Promise<DiscoveredCompanyCandidate[]> {
   const keywords = NICHE_QUERY_KEYWORDS[niche] || [`${niche} manufacturer`];
-  const estate = CITY_ESTATE_KEYWORDS[city] || city;
-  const baseExclude =
-    "-site:indiamart.com -site:justdial.com -site:linkedin.com -site:tradeindia.com -site:wikipedia.org -site:naukri.com";
-  const query =
-    variant === 0
-      ? `${keywords[0]} ${city} contact email ${baseExclude}`
-      : variant === 1
-      ? `${keywords[1] || keywords[0]} "${estate}" manufacturing ${baseExclude}`
-      : variant === 2
-      ? `"ISO 9001" ${keywords[0]} ${city} plant contact ${baseExclude}`
-      : `${niche} factory ${city} "sales@" OR "info@" OR "quality" ${baseExclude}`;
+  const searchQuery = `${keywords[0]} ${city}`;
   try {
-    const res = await fetchWithTimeout(
-      `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
-      {
-        timeoutMs: 8000,
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        },
-      }
+    const searchRes = await fetchWithTimeout(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+        searchQuery
+      )}&srlimit=${Math.min(limit * 2, 14)}&format=json`,
+      { timeoutMs: 4500 }
     );
-    if (!res.ok) return [];
-    const html = await res.text();
-    const out: DiscoveredCompanyCandidate[] = [];
-    const linkRegex =
-      /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = linkRegex.exec(html)) !== null) {
-      let href = m[1];
-      if (href.includes("uddg=")) {
-        try {
-          const u = new URL(
-            href.startsWith("http") ? href : `https://duckduckgo.com${href}`
-          );
-          href = u.searchParams.get("uddg") || href;
-        } catch {
-          // Keep raw href fallback
+    if (!searchRes.ok) return [];
+    const searchJson = (await searchRes.json()) as {
+      query?: { search?: Array<{ pageid: number; title: string }> };
+    };
+    const pages = searchJson.query?.search || [];
+    if (pages.length === 0) return [];
+
+    const pageIds = pages.map((p) => p.pageid).join("|");
+    const propsRes = await fetchWithTimeout(
+      `https://en.wikipedia.org/w/api.php?action=query&pageids=${pageIds}&prop=pageprops&ppprop=wikibase_item&format=json`,
+      { timeoutMs: 4500 }
+    );
+    if (!propsRes.ok) return [];
+    const propsJson = (await propsRes.json()) as {
+      query?: {
+        pages?: Record<string, { title?: string; pageprops?: { wikibase_item?: string } }>;
+      };
+    };
+
+    const qidToTitle = new Map<string, string>();
+    for (const p of Object.values(propsJson.query?.pages || {})) {
+      const qid = p.pageprops?.wikibase_item;
+      if (qid && p.title) qidToTitle.set(qid, p.title);
+    }
+    const qids = Array.from(qidToTitle.keys());
+    if (qids.length === 0) return [];
+
+    const wdRes = await fetchWithTimeout(
+      `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qids.join(
+        "|"
+      )}&props=claims&format=json`,
+      { timeoutMs: 4500 }
+    );
+    if (!wdRes.ok) return [];
+    const wdJson = (await wdRes.json()) as {
+      entities?: Record<
+        string,
+        {
+          claims?: {
+            P856?: Array<{ mainsnak?: { datavalue?: { value?: string } } }>;
+            P31?: Array<{ mainsnak?: { datavalue?: { value?: { id?: string } } } }>;
+          };
         }
+      >;
+    };
+
+    const out: DiscoveredCompanyCandidate[] = [];
+    for (const qid of qids) {
+      const ent = wdJson.entities?.[qid];
+      const rawUrl = ent?.claims?.P856?.[0]?.mainsnak?.datavalue?.value;
+      const website = normalizeWebsiteUrl(rawUrl);
+      const title = qidToTitle.get(qid) || "";
+      if (!website || !title) continue;
+      if (/\b(city|district|railway|airport|university|college|school|municipality|constituency|list of)\b/i.test(title)) {
+        continue;
       }
-      const website = normalizeWebsiteUrl(href);
-      if (!website) continue;
-      const rawTitle = stripHtmlToText(m[2])
-        .replace(/\s*[-|–]\s*(Home|Contact|About|Official).*$/i, "")
-        .trim();
-      if (!rawTitle || rawTitle.length < 3) continue;
 
       out.push({
-        companyName: rawTitle.slice(0, 120),
+        companyName: title.replace(/\s*\(.*?\)\s*/g, "").trim(),
         website,
         city,
         industrialCluster: CITY_CLUSTERS[city]?.clusterLabel || city,
@@ -552,13 +593,13 @@ async function discoverViaDuckDuckGo(
     }
     return out;
   } catch (err) {
-    console.warn(`DuckDuckGo web search failed for ${city} (${niche}):`, err instanceof Error ? err.message : err);
+    console.warn(`Wikipedia company discovery failed for ${city} (${niche}):`, err instanceof Error ? err.message : err);
     return [];
   }
 }
 
 export async function discoverFreeManufacturingLeads(
-  options: FreeDiscoveryOptions
+  options: FreeDiscoveryOptions & { wikidataOffset?: number; roundIndex?: number }
 ): Promise<{
   candidates: DiscoveredCompanyCandidate[];
   sourceCounts: Record<string, number>;
@@ -586,79 +627,67 @@ export async function discoverFreeManufacturingLeads(
   };
 
   // 1. Seed URLs provided by operator
-  for (const rawSeed of options.seedUrls || []) {
-    const website = normalizeWebsiteUrl(rawSeed);
-    if (!website) continue;
-    const host = getHostnameRoot(website);
-    const guessedName = host
-      .split(".")[0]
-      .replace(/[-_]+/g, " ")
-      .replace(/\b\w/g, (c) => c.toUpperCase());
-    addCandidate({
-      companyName: guessedName,
-      website,
-      city: cities[0] || "Hosur",
-      industrialCluster: CITY_CLUSTERS[cities[0]]?.clusterLabel || null,
-      niche: niches[0] || "Precision Machining & CNC",
-      source: "seed_url",
-      rawEmails: [],
-      rawPhones: [],
-    });
-  }
-
-  const perCityCap = Math.max(3, Math.ceil(options.maxResults / cities.length));
-
-  // 2. Run Overpass & Wikidata in parallel across cities
-  if (options.sources.overpass || options.sources.wikidata) {
-    const geoResults = await Promise.all(
-      cities.map(async (city) => {
-        const [osm, wiki] = await Promise.all([
-          options.sources.overpass
-            ? discoverViaOverpass(city, perCityCap)
-            : Promise.resolve([]),
-          options.sources.wikidata
-            ? discoverViaWikidata(city, perCityCap)
-            : Promise.resolve([]),
-        ]);
-        return [...osm, ...wiki];
-      })
-    );
-    for (const list of geoResults) {
-      for (const c of list) {
-        if (byDomain.size >= options.maxResults * 2) break;
-        addCandidate(c);
-      }
+  if ((options.roundIndex ?? 0) === 0) {
+    for (const rawSeed of options.seedUrls || []) {
+      const website = normalizeWebsiteUrl(rawSeed);
+      if (!website) continue;
+      const host = getHostnameRoot(website);
+      const guessedName = host
+        .split(".")[0]
+        .replace(/[-_]+/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+      addCandidate({
+        companyName: guessedName,
+        website,
+        city: cities[0] || "Hosur",
+        industrialCluster: CITY_CLUSTERS[cities[0]]?.clusterLabel || null,
+        niche: niches[0] || "Precision Machining & CNC",
+        source: "seed_url",
+        rawEmails: [],
+        rawPhones: [],
+      });
     }
   }
 
-  // 3. Run DuckDuckGo across city + niche pairs until we have enough diverse candidates
-  if (options.sources.duckduckgo && byDomain.size < options.maxResults * 2) {
-    const pairs: Array<{ city: string; niche: string }> = [];
-    for (let i = 0; i < Math.max(cities.length, niches.length); i++) {
-      const city = cities[i % cities.length];
-      const niche = niches[i % niches.length];
-      pairs.push({ city, niche });
-    }
-    // Add cross-coverage pairs for remaining city-niche combinations
+  const perCityCap = Math.max(4, Math.ceil(options.maxResults / cities.length) + 2);
+
+  // 2. Run Overpass (round 0) & Wikidata (paginated by offset) in parallel
+  const geoTasks: Promise<DiscoveredCompanyCandidate[]>[] = [];
+  if (options.sources.overpass && (options.roundIndex ?? 0) === 0) {
     for (const city of cities) {
-      for (const niche of niches) {
-        if (!pairs.some((p) => p.city === city && p.niche === niche)) {
-          pairs.push({ city, niche });
-        }
-      }
+      geoTasks.push(discoverViaOverpass(city, perCityCap));
     }
+  }
+  if (options.sources.wikidata) {
+    geoTasks.push(
+      discoverViaWikidata(
+        cities,
+        Math.max(25, options.maxResults * 3),
+        options.wikidataOffset ?? 0
+      )
+    );
+  }
+  if (options.sources.duckduckgo) {
+    const pairIdx = (options.roundIndex ?? 0) * 2;
+    const c1 = cities[pairIdx % cities.length];
+    const n1 = niches[pairIdx % niches.length];
+    const c2 = cities[(pairIdx + 1) % cities.length];
+    const n2 = niches[(pairIdx + 1) % niches.length];
+    geoTasks.push(discoverViaWikipediaCompanies(c1, n1, 8));
+    if (c2 !== c1 || n2 !== n1) {
+      geoTasks.push(discoverViaWikipediaCompanies(c2, n2, 8));
+    }
+  }
 
-    for (const pair of pairs.slice(0, 8)) {
-      if (byDomain.size >= options.maxResults * 2) break;
-      const found = await discoverViaDuckDuckGo(pair.city, pair.niche, 5);
-      for (const c of found) {
-        addCandidate(c);
-      }
+  const results = await Promise.all(geoTasks);
+  for (const list of results) {
+    for (const c of list) {
+      addCandidate(c);
     }
   }
 
   return {
-    candidates: Array.from(byDomain.values()).slice(0, options.maxResults * 2),
+    candidates: Array.from(byDomain.values()),
     sourceCounts,
   };
 }
@@ -687,7 +716,7 @@ function findContactAndAboutLinks(baseUrl: string, html: string): string[] {
     urls.add(`${baseUrl.replace(/\/$/, "")}/contact-us`);
   }
 
-  return Array.from(urls).slice(0, 3);
+  return Array.from(urls).slice(0, 2);
 }
 
 function pickBestBusinessEmail(emails: string[], website: string): string | null {
@@ -721,7 +750,7 @@ export async function crawlCompanyWebsiteForContacts(
   const textChunks: string[] = [];
 
   try {
-    const homeRes = await fetchWithTimeout(candidate.website, { timeoutMs: 6000 });
+    const homeRes = await fetchWithTimeout(candidate.website, { timeoutMs: 4200 });
     if (homeRes.ok) {
       const homeHtml = await homeRes.text();
       for (const e of extractEmailsFromHtml(homeHtml)) emailSet.add(e);
@@ -735,7 +764,7 @@ export async function crawlCompanyWebsiteForContacts(
 
       const subPages = findContactAndAboutLinks(candidate.website, homeHtml);
       const subResponses = await Promise.allSettled(
-        subPages.map((url) => fetchWithTimeout(url, { timeoutMs: 5000 }))
+        subPages.map((url) => fetchWithTimeout(url, { timeoutMs: 3500 }))
       );
       for (const res of subResponses) {
         if (res.status !== "fulfilled" || !res.value.ok) continue;
@@ -1046,15 +1075,17 @@ export async function discoverAndQualifyApplicableLeads(options: {
   excludeCompanies?: Set<string>;
   concurrency?: number;
   timeBudgetMs?: number;
+  onCandidateEvent?: (item: FlowStepProcessedItem) => void;
 }): Promise<{
   applicableCandidates: DiscoveredCompanyCandidate[];
   rejectedCandidates: DiscoveredCompanyCandidate[];
+  processedItems: FlowStepProcessedItem[];
   duplicateSkippedCount: number;
   sourceCounts: Record<string, number>;
   roundsExecuted: number;
 }> {
   const startMs = Date.now();
-  const timeBudgetMs = options.timeBudgetMs ?? 36000;
+  const timeBudgetMs = options.timeBudgetMs ?? 42000;
   const cities =
     options.cities.length > 0 ? options.cities : [...TARGET_CITIES];
   const niches =
@@ -1076,6 +1107,15 @@ export async function discoverAndQualifyApplicableLeads(options: {
   };
   const applicableCandidates: DiscoveredCompanyCandidate[] = [];
   const rejectedCandidates: DiscoveredCompanyCandidate[] = [];
+  const processedItems: FlowStepProcessedItem[] = [];
+
+  const emitItem = (item: FlowStepProcessedItem) => {
+    try {
+      options.onCandidateEvent?.(item);
+    } catch {
+      // ignore callback error
+    }
+  };
 
   const crawlBatch = async (rawList: DiscoveredCompanyCandidate[]) => {
     const unseen: DiscoveredCompanyCandidate[] = [];
@@ -1088,6 +1128,17 @@ export async function discoverAndQualifyApplicableLeads(options: {
         (companyKey.length >= 4 && seenCompanies.has(companyKey))
       ) {
         duplicateSkippedCount += 1;
+        const dupItem: FlowStepProcessedItem = {
+          id: root || cand.companyName,
+          companyName: cand.companyName,
+          website: cand.website,
+          city: cand.city,
+          niche: cand.niche,
+          outcome: "duplicate",
+          reason: "Already in CRM or already checked in this run.",
+        };
+        processedItems.push(dupItem);
+        emitItem(dupItem);
         continue;
       }
       seenDomains.add(root);
@@ -1096,92 +1147,148 @@ export async function discoverAndQualifyApplicableLeads(options: {
     }
     if (unseen.length === 0) return;
 
-    const concurrency = Math.max(1, Math.min(options.concurrency ?? 3, 5));
+    const concurrency = Math.max(2, Math.min(options.concurrency ?? 4, 5));
     let cursor = 0;
-    const crawled: DiscoveredCompanyCandidate[] = [];
     await Promise.all(
       Array.from({ length: Math.min(concurrency, unseen.length) }, async () => {
         while (cursor < unseen.length) {
+          if (
+            applicableCandidates.length >= options.targetApplicableCount ||
+            Date.now() - startMs >= timeBudgetMs
+          ) {
+            break;
+          }
           const idx = cursor++;
-          crawled[idx] = await crawlCompanyWebsiteForContacts(unseen[idx]);
+          const cand = unseen[idx];
+          const itemId = getHostnameRoot(cand.website) || cand.companyName;
+
+          emitItem({
+            id: itemId,
+            companyName: cand.companyName,
+            website: cand.website,
+            city: cand.city,
+            niche: cand.niche,
+            outcome: "processing",
+            reason: `Crawling ${cand.website} for contacts & RootedAI theme fit...`,
+          });
+
+          const c = await crawlCompanyWebsiteForContacts(cand);
+          const email = (c.primaryEmail || "").trim().toLowerCase();
+          const phoneTail = normalizePhoneDedupeTail(c.primaryPhone);
+          const companyKey = normalizeCompanyDedupeKey(c.companyName);
+
+          if (
+            (email && seenEmails.has(email)) ||
+            (phoneTail && seenPhones.has(phoneTail)) ||
+            (companyKey.length >= 4 && seenCompanies.has(companyKey))
+          ) {
+            duplicateSkippedCount += 1;
+            const dupItem: FlowStepProcessedItem = {
+              id: itemId,
+              companyName: c.companyName,
+              website: c.website,
+              city: c.city,
+              niche: c.niche,
+              email: c.primaryEmail,
+              phone: c.primaryPhone,
+              outcome: "duplicate",
+              reason: "Matched existing CRM contact/company after crawl.",
+            };
+            processedItems.push(dupItem);
+            emitItem(dupItem);
+            continue;
+          }
+
+          const emailOk = options.requireVerifiedEmail
+            ? Boolean(c.primaryEmail && c.mxVerified)
+            : Boolean(c.primaryEmail);
+          const scoreOk = (c.icpScore ?? 0) >= options.minIcpScore;
+
+          if (c.isApplicable && emailOk && scoreOk) {
+            if (email) seenEmails.add(email);
+            if (phoneTail) seenPhones.add(phoneTail);
+            if (companyKey.length >= 4) seenCompanies.add(companyKey);
+            applicableCandidates.push(c);
+
+            const matchItem: FlowStepProcessedItem = {
+              id: itemId,
+              companyName: c.companyName,
+              website: c.website,
+              city: c.city,
+              niche: c.niche,
+              email: c.primaryEmail,
+              phone: c.primaryPhone,
+              mxVerified: c.mxVerified,
+              icpScore: c.icpScore ?? null,
+              matchedTheme: c.applicableOffering || c.matchedTheme || "Rooted Inspect",
+              acquisitionAngle: c.acquisitionAngle || c.inspectionFitSummary || null,
+              outcome: "matched",
+              reason: `Fits ${c.applicableOffering || "Rooted Inspect"} (ICP ${c.icpScore}/100).`,
+            };
+            processedItems.push(matchItem);
+            emitItem(matchItem);
+          } else {
+            rejectedCandidates.push(c);
+            const failReason = !c.isApplicable
+              ? c.nonApplicableReason || "Not applicable to Rooted Inspect / ML / Edge AI."
+              : !c.primaryEmail
+              ? "No public business email found on website."
+              : options.requireVerifiedEmail && !c.mxVerified
+              ? `Email domain MX check failed (${c.primaryEmail}).`
+              : `ICP score ${c.icpScore ?? 0} below threshold ${options.minIcpScore}.`;
+
+            const rejItem: FlowStepProcessedItem = {
+              id: itemId,
+              companyName: c.companyName,
+              website: c.website,
+              city: c.city,
+              niche: c.niche,
+              email: c.primaryEmail,
+              phone: c.primaryPhone,
+              mxVerified: c.mxVerified,
+              icpScore: c.icpScore ?? null,
+              matchedTheme: c.applicableOffering || "Not Applicable",
+              outcome: "rejected",
+              reason: failReason,
+            };
+            processedItems.push(rejItem);
+            emitItem(rejItem);
+          }
         }
       })
     );
-
-    for (const c of crawled) {
-      const email = (c.primaryEmail || "").trim().toLowerCase();
-      const phoneTail = normalizePhoneDedupeTail(c.primaryPhone);
-      const companyKey = normalizeCompanyDedupeKey(c.companyName);
-
-      if (
-        (email && seenEmails.has(email)) ||
-        (phoneTail && seenPhones.has(phoneTail)) ||
-        (companyKey.length >= 4 && seenCompanies.has(companyKey))
-      ) {
-        duplicateSkippedCount += 1;
-        continue;
-      }
-
-      const emailOk = options.requireVerifiedEmail
-        ? Boolean(c.primaryEmail && c.mxVerified)
-        : Boolean(c.primaryEmail);
-      const scoreOk = (c.icpScore ?? 0) >= options.minIcpScore;
-      if (c.isApplicable && emailOk && scoreOk) {
-        if (email) seenEmails.add(email);
-        if (phoneTail) seenPhones.add(phoneTail);
-        if (companyKey.length >= 4) seenCompanies.add(companyKey);
-        applicableCandidates.push(c);
-      } else {
-        rejectedCandidates.push(c);
-      }
-    }
   };
 
   let roundsExecuted = 0;
 
-  // Round 1: Seed URLs + Overpass + Wikidata + initial DuckDuckGo queries
-  roundsExecuted += 1;
-  const initialPool = await discoverFreeManufacturingLeads({
-    cities,
-    niches,
-    maxResults: Math.max(options.targetApplicableCount * 2, 10),
-    sources: options.sources,
-    seedUrls: options.seedUrls,
-  });
-  await crawlBatch(initialPool.candidates);
-
-  // Rounds 2..4: Keep searching across city-niche variants until targetApplicableCount is met
-  if (options.sources.duckduckgo) {
-    const pairs: Array<{ city: string; niche: string }> = [];
-    for (const city of cities) {
-      for (const niche of niches) {
-        pairs.push({ city, niche });
-      }
+  // Iterate across rounds (up to 5 rounds) with Wikidata OFFSET pagination & Wikipedia rotation until targetApplicableCount is found
+  for (let roundIdx = 0; roundIdx < 5; roundIdx++) {
+    if (
+      applicableCandidates.length >= options.targetApplicableCount ||
+      Date.now() - startMs >= timeBudgetMs
+    ) {
+      break;
     }
-
-    for (let variant = 1; variant <= 3; variant++) {
-      if (
-        applicableCandidates.length >= options.targetApplicableCount ||
-        Date.now() - startMs >= timeBudgetMs
-      ) {
-        break;
-      }
-      roundsExecuted += 1;
-      const roundRaw: DiscoveredCompanyCandidate[] = [];
-      const sliceStart = ((variant - 1) * 4) % Math.max(1, pairs.length);
-      for (let i = 0; i < Math.min(5, pairs.length); i++) {
-        if (Date.now() - startMs >= timeBudgetMs) break;
-        const pair = pairs[(sliceStart + i) % pairs.length];
-        const found = await discoverViaDuckDuckGo(pair.city, pair.niche, 5, variant);
-        roundRaw.push(...found);
-      }
-      await crawlBatch(roundRaw);
+    roundsExecuted += 1;
+    const pool = await discoverFreeManufacturingLeads({
+      cities,
+      niches,
+      maxResults: Math.max(options.targetApplicableCount * 2, 10),
+      sources: options.sources,
+      seedUrls: options.seedUrls,
+      wikidataOffset: roundIdx * 40,
+      roundIndex: roundIdx,
+    });
+    if (pool.candidates.length === 0 && roundIdx > 0) {
+      continue;
     }
+    await crawlBatch(pool.candidates);
   }
 
   return {
     applicableCandidates: applicableCandidates.slice(0, options.targetApplicableCount),
     rejectedCandidates,
+    processedItems: processedItems.slice(0, 60),
     duplicateSkippedCount,
     sourceCounts,
     roundsExecuted,

@@ -100,6 +100,31 @@ export interface LeadAutomationFlowRow extends LeadAutomationFlowInput {
   updated_at: string;
 }
 
+export interface FlowStepProcessedItem {
+  id: string;
+  companyName: string;
+  website?: string | null;
+  city?: string | null;
+  niche?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  mxVerified?: boolean;
+  icpScore?: number | null;
+  matchedTheme?: string | null;
+  acquisitionAngle?: string | null;
+  outcome:
+    | "processing"
+    | "matched"
+    | "rejected"
+    | "duplicate"
+    | "stored"
+    | "drafted"
+    | "sent"
+    | "queued"
+    | "skipped";
+  reason: string;
+}
+
 export interface FlowStepLog {
   nodeId: string;
   functionKey: FlowFunctionKey;
@@ -109,12 +134,14 @@ export interface FlowStepLog {
   inputCount: number;
   outputCount: number;
   summary: string;
+  processedItems?: FlowStepProcessedItem[];
   error?: string;
 }
 
 export type FlowProgressEvent =
-  | { type: "run_started"; runId: string; totalSteps: number }
+  | { type: "run_started"; runId: string; totalSteps: number; startedAt: string }
   | { type: "step_started"; runId: string; nodeId: string; stepIndex: number; label: string }
+  | { type: "step_item"; runId: string; nodeId: string; item: FlowStepProcessedItem; liveSummary?: string }
   | { type: "step_finished"; runId: string; stepLog: FlowStepLog }
   | { type: "run_finished"; run: LeadAutomationRunRow }
   | { type: "run_error"; message: string };

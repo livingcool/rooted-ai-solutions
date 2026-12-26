@@ -34,6 +34,7 @@ import type {
   FlowProgressEvent,
   FlowRunSummaryMetrics,
   FlowStepLog,
+  FlowStepProcessedItem,
   LeadAutomationFlowRow,
   LeadAutomationRunRow,
 } from "@/lib/leads/flows/types";
@@ -360,6 +361,7 @@ export async function executeAutomationFlow(
     type: "run_started",
     runId,
     totalSteps: flow.nodes_json.length,
+    startedAt,
   });
 
   let hasFailures = false;
@@ -392,7 +394,16 @@ export async function executeAutomationFlow(
 
     const t0 = Date.now();
     try {
-      const log = await executeSingleNode(supabase, flow, node, ctx, options);
+      const log = await executeSingleNode(supabase, flow, node, ctx, {
+        ...options,
+        emitItem: (item) =>
+          emit({
+            type: "step_item",
+            runId,
+            nodeId: node.id,
+            item,
+          }),
+      });
       const completedLog: FlowStepLog = {
         ...log,
         durationMs: Date.now() - t0,
@@ -495,7 +506,11 @@ async function executeSingleNode(
   flow: LeadAutomationFlowRow,
   node: FlowNode,
   ctx: FlowExecutionContext,
-  options: { dryRun: boolean; triggerSource: string }
+  options: {
+    dryRun: boolean;
+    triggerSource: string;
+    emitItem?: (item: FlowStepProcessedItem) => void;
+  }
 ): Promise<Omit<FlowStepLog, "durationMs">> {
   const cfg = node.config || {};
 
@@ -570,6 +585,7 @@ async function executeSingleNode(
       const {
         applicableCandidates,
         rejectedCandidates,
+        processedItems,
         duplicateSkippedCount,
         sourceCounts,
         roundsExecuted,
@@ -590,6 +606,7 @@ async function executeSingleNode(
         excludePhones,
         excludeCompanies,
         concurrency,
+        onCandidateEvent: options.emitItem,
       });
 
       ctx.candidates = applicableCandidates;
@@ -602,13 +619,14 @@ async function executeSingleNode(
         status: "completed",
         inputCount: cities.length * niches.length,
         outputCount: ctx.candidates.length,
+        processedItems,
         summary: `Searched ${roundsExecuted} round(s) across ${cities.join(
           ", "
         )}: found ${ctx.candidates.length} unique applicable companies (omitted ${duplicateSkippedCount} duplicates, filtered ${
           rejectedCandidates.length
         } non-applicable/unreachable; OSM: ${sourceCounts.overpass_osm || 0}, Wikidata: ${
           sourceCounts.wikidata || 0
-        }, Web: ${sourceCounts.duckduckgo_web || 0}, Seeds: ${
+        }, Wiki/Web: ${sourceCounts.duckduckgo_web || 0}, Seeds: ${
           sourceCounts.seed_url || 0
         }).`,
       };
@@ -624,7 +642,8 @@ async function executeSingleNode(
           status: "completed",
           inputCount: 0,
           outputCount: 0,
-          summary: "No applicable candidates to crawl.",
+          processedItems: [],
+          summary: "No applicable candidates passed discovery filters.",
         };
       }
       const concurrency = getNumberConfig(cfg, "maxConcurrency", 3, 1, 6);
@@ -642,6 +661,23 @@ async function executeSingleNode(
       const withEmail = merged.filter((c) =>
         requireMx ? Boolean(c.primaryEmail && c.mxVerified) : Boolean(c.primaryEmail)
       );
+      const items: FlowStepProcessedItem[] = merged.map((c) => ({
+        id: c.website,
+        companyName: c.companyName,
+        website: c.website,
+        city: c.city,
+        niche: c.niche,
+        email: c.primaryEmail,
+        phone: c.primaryPhone,
+        mxVerified: c.mxVerified,
+        icpScore: c.icpScore ?? null,
+        matchedTheme: c.applicableOffering || "Rooted Inspect",
+        acquisitionAngle: c.acquisitionAngle || null,
+        outcome: "matched",
+        reason: `Extracted ${c.rawEmails.length} email(s), ${c.rawPhones.length} phone(s); ${
+          c.mxVerified ? "MX verified" : "MX unverified"
+        }.`,
+      }));
       return {
         nodeId: node.id,
         functionKey: node.functionKey,
@@ -649,9 +685,10 @@ async function executeSingleNode(
         status: "completed",
         inputCount,
         outputCount: withEmail.length,
+        processedItems: items,
         summary: `Verified ${merged.length} applicable companies with ${withEmail.length} ${
           requireMx ? "MX-verified " : ""
-        }contacts (${alreadyDone.length} researched during discovery loop).`,
+        }contacts.`,
       };
     }
 
@@ -826,6 +863,14 @@ async function executeSingleNode(
       }
 
       if (options.dryRun) {
+        const dryItems: FlowStepProcessedItem[] = rowsToInsert.map((r) => ({
+          id: String(r.email),
+          companyName: String(r.company_name || r.first_name),
+          website: typeof r.website === "string" ? r.website : null,
+          email: String(r.email),
+          outcome: "stored",
+          reason: "Dry run preview — ready to store as outbound lead.",
+        }));
         return {
           nodeId: node.id,
           functionKey: node.functionKey,
@@ -833,6 +878,7 @@ async function executeSingleNode(
           status: "completed",
           inputCount,
           outputCount: rowsToInsert.length,
+          processedItems: dryItems,
           summary: `[Dry Run] Would store ${rowsToInsert.length} new outbound leads (skipped ${duplicateSkips} duplicates, ${missingEmailSkips} without email).`,
         };
       }
@@ -850,6 +896,21 @@ async function executeSingleNode(
         );
       }
 
+      const storedItems: FlowStepProcessedItem[] = ctx.storedProspects.map((p) => ({
+        id: p.id,
+        companyName: p.company_name || p.first_name,
+        website: p.website,
+        city: p.analysis.businessType || p.analysis.address || null,
+        niche: p.analysis.projectType || null,
+        email: p.email,
+        phone: p.analysis.phone || null,
+        icpScore: p.analysis.researchDossier?.icpScore ?? null,
+        matchedTheme: p.analysis.researchDossier?.applicableOffering || p.analysis.category,
+        acquisitionAngle: p.analysis.researchDossier?.acquisitionAngle || null,
+        outcome: "stored",
+        reason: "Stored in CRM as Outbound prospect awaiting approval.",
+      }));
+
       return {
         nodeId: node.id,
         functionKey: node.functionKey,
@@ -857,6 +918,7 @@ async function executeSingleNode(
         status: "completed",
         inputCount,
         outputCount: ctx.storedProspects.length,
+        processedItems: storedItems,
         summary: `Stored ${ctx.storedProspects.length} new outbound leads in pipeline (skipped ${duplicateSkips} duplicates, ${missingEmailSkips} without email).`,
       };
     }
@@ -875,12 +937,26 @@ async function executeSingleNode(
       );
 
       if (options.dryRun) {
+        const dryItems: FlowStepProcessedItem[] = [];
         const qualifiedCands = ctx.candidates.filter((c) => {
           const score = c.icpScore ?? 0;
           const emailOk = requireVerifiedEmail
             ? Boolean(c.primaryEmail && c.mxVerified)
             : Boolean(c.primaryEmail);
-          return score >= minScore && emailOk;
+          const ok = score >= minScore && emailOk;
+          dryItems.push({
+            id: c.website,
+            companyName: c.companyName,
+            website: c.website,
+            email: c.primaryEmail,
+            icpScore: score,
+            matchedTheme: c.applicableOffering || "Rooted Inspect",
+            outcome: ok ? "matched" : "rejected",
+            reason: ok
+              ? `Qualified (ICP ${score}/${minScore}, ${c.applicableOffering || "Rooted Inspect"})`
+              : `Rejected (ICP ${score}/${minScore})`,
+          });
+          return ok;
         });
         return {
           nodeId: node.id,
@@ -889,6 +965,7 @@ async function executeSingleNode(
           status: "completed",
           inputCount: ctx.candidates.length,
           outputCount: qualifiedCands.length,
+          processedItems: dryItems,
           summary: `[Dry Run] ${qualifiedCands.length} candidates meet ICP score >= ${minScore}.`,
         };
       }
@@ -919,23 +996,39 @@ async function executeSingleNode(
       }
 
       const allPool = Array.from(pool.values());
+      const scoreItems: FlowStepProcessedItem[] = [];
       const qualified = allPool.filter((p) => {
-        if (
+        const missingEmail =
           requireVerifiedEmail &&
           (p.analysis.hasEmail === false ||
-            p.email.toLowerCase().endsWith(SYNTHETIC_LEAD_EMAIL_DOMAIN))
-        ) {
-          return false;
-        }
+            p.email.toLowerCase().endsWith(SYNTHETIC_LEAD_EMAIL_DOMAIN));
         const icpTag = p.tools.find((t) => t.startsWith("ICP:"));
-        const numericScore = icpTag
-          ? Number(icpTag.replace("ICP:", ""))
-          : p.analysis.priority === "high"
-          ? 80
-          : p.analysis.priority === "medium"
-          ? 65
-          : 40;
-        return numericScore >= minScore;
+        const numericScore =
+          p.analysis.researchDossier?.icpScore ??
+          (icpTag
+            ? Number(icpTag.replace("ICP:", ""))
+            : p.analysis.priority === "high"
+            ? 80
+            : p.analysis.priority === "medium"
+            ? 65
+            : 40);
+        const ok = !missingEmail && numericScore >= minScore;
+        scoreItems.push({
+          id: p.id,
+          companyName: p.company_name || p.first_name,
+          website: p.website,
+          email: p.email,
+          icpScore: numericScore,
+          matchedTheme:
+            p.analysis.researchDossier?.applicableOffering || p.analysis.category,
+          outcome: ok ? "matched" : "rejected",
+          reason: missingEmail
+            ? "Missing verified business email"
+            : ok
+            ? `Passed ICP threshold (${numericScore} >= ${minScore})`
+            : `Score ${numericScore} below threshold ${minScore}`,
+        });
+        return ok;
       });
 
       ctx.qualifiedProspects = qualified;
@@ -946,6 +1039,7 @@ async function executeSingleNode(
         status: "completed",
         inputCount: allPool.length,
         outputCount: qualified.length,
+        processedItems: scoreItems,
         summary: `Qualified ${qualified.length} of ${allPool.length} outbound prospects (ICP >= ${minScore}).`,
       };
     }
@@ -996,6 +1090,7 @@ async function executeSingleNode(
           ? ctx.qualifiedProspects
           : ctx.storedProspects;
 
+      const draftedItems: FlowStepProcessedItem[] = [];
       let draftedCount = 0;
       for (const p of targets) {
         if (
@@ -1005,6 +1100,14 @@ async function executeSingleNode(
           p.humanized_body.toLowerCase().includes("rootedai")
         ) {
           ctx.draftedLeadIds.push(p.id);
+          draftedItems.push({
+            id: p.id,
+            companyName: p.company_name || p.first_name,
+            email: p.email,
+            matchedTheme: p.analysis.researchDossier?.applicableOffering || p.analysis.category,
+            outcome: "drafted",
+            reason: `Reused existing draft: "${p.humanized_subject}"`,
+          });
           continue;
         }
 
@@ -1043,6 +1146,18 @@ async function executeSingleNode(
         );
         ctx.draftedLeadIds.push(enrichedUpd.id);
         draftedCount += 1;
+        const dItem: FlowStepProcessedItem = {
+          id: enrichedUpd.id,
+          companyName: enrichedUpd.company_name || enrichedUpd.first_name,
+          email: enrichedUpd.email,
+          matchedTheme:
+            enrichedUpd.analysis.researchDossier?.applicableOffering ||
+            enrichedUpd.analysis.category,
+          outcome: "drafted",
+          reason: `Drafted subject: "${draft.subject}"`,
+        };
+        draftedItems.push(dItem);
+        options.emitItem?.(dItem);
       }
 
       return {
@@ -1052,7 +1167,8 @@ async function executeSingleNode(
         status: "completed",
         inputCount: targets.length,
         outputCount: draftedCount,
-        summary: `Prepared ${ctx.draftedLeadIds.length} tailored Rooted Inspect outreach drafts (${draftedCount} newly generated).`,
+        processedItems: draftedItems,
+        summary: `Prepared ${ctx.draftedLeadIds.length} tailored outreach drafts (${draftedCount} newly generated).`,
       };
     }
 
@@ -1147,6 +1263,14 @@ async function executeSingleNode(
         }
         const digest = await sendApprovalDigestEmail(supabase, batch);
         ctx.digestQueuedIds = batch.map((b) => b.id);
+        const queuedItems: FlowStepProcessedItem[] = batch.map((b) => ({
+          id: b.id,
+          companyName: b.company_name || b.first_name,
+          email: b.email,
+          matchedTheme: b.analysis.researchDossier?.applicableOffering || b.analysis.category,
+          outcome: "queued",
+          reason: `Queued in Outbound Approvals tab & digest sent to ${digest.sentTo}`,
+        }));
         return {
           nodeId: node.id,
           functionKey: node.functionKey,
@@ -1154,6 +1278,7 @@ async function executeSingleNode(
           status: "completed",
           inputCount: candidatesForOutreach.length,
           outputCount: batch.length,
+          processedItems: queuedItems,
           summary: `Queued ${batch.length} outbound approvals in CRM "Outbound Approvals" tab & emailed preview digest to ${digest.sentTo}.`,
         };
       }
@@ -1161,18 +1286,36 @@ async function executeSingleNode(
       // Auto-send mode with polite inter-send delay
       let sentCount = 0;
       const errors: string[] = [];
+      const dispatchItems: FlowStepProcessedItem[] = [];
       for (let i = 0; i < batch.length; i++) {
         const lead = batch[i];
         try {
           await approveAndSendLeadEmail(supabase, lead.id);
           ctx.sentLeadIds.push(lead.id);
           sentCount += 1;
+          const sItem: FlowStepProcessedItem = {
+            id: lead.id,
+            companyName: lead.company_name || lead.first_name,
+            email: lead.email,
+            matchedTheme: lead.analysis.researchDossier?.applicableOffering || lead.analysis.category,
+            outcome: "sent",
+            reason: `Sent "${lead.humanized_subject || "Outreach"}" (BCC: rootedaiofficial@gmail.com)`,
+          };
+          dispatchItems.push(sItem);
+          options.emitItem?.(sItem);
           if (i < batch.length - 1 && delayMs > 0) {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
           }
         } catch (sendErr) {
           const msg = sendErr instanceof Error ? sendErr.message : "Send failed";
           errors.push(`${lead.company_name || lead.email}: ${msg}`);
+          dispatchItems.push({
+            id: lead.id,
+            companyName: lead.company_name || lead.first_name,
+            email: lead.email,
+            outcome: "rejected",
+            reason: msg,
+          });
         }
       }
 
@@ -1187,7 +1330,8 @@ async function executeSingleNode(
         status: "completed",
         inputCount: batch.length,
         outputCount: sentCount,
-        summary: `Auto-sent ${sentCount}/${batch.length} Rooted Inspect emails${
+        processedItems: dispatchItems,
+        summary: `Auto-sent ${sentCount}/${batch.length} emails${
           errors.length > 0 ? ` (${errors.length} failed)` : ""
         }.`,
       };
