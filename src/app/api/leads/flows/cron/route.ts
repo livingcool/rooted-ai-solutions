@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeLeadRequest } from "@/lib/leads/auth";
 import { getSupabaseAdmin } from "@/lib/leads/pipeline";
@@ -12,14 +13,33 @@ export const maxDuration = 60;
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+function timingSafeMatches(candidate: string, expected?: string | null): boolean {
+  const cleanExpected = (expected || "").trim();
+  if (!cleanExpected || !candidate) return false;
+  const a = Buffer.from(candidate);
+  const b = Buffer.from(cleanExpected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function isAuthorizedCronSecret(request: NextRequest): boolean {
+  const authHeader = request.headers.get("authorization") || "";
+  const bearer = authHeader.startsWith("Bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
+  const headerSecret = (request.headers.get("x-cron-secret") || "").trim();
+  const token = bearer || headerSecret;
+  if (!token) return false;
+
+  return (
+    timingSafeMatches(token, process.env.CRON_SECRET) ||
+    timingSafeMatches(token, process.env.SUPABASE_SERVICE_ROLE_KEY)
+  );
+}
+
 async function handleCronRun(request: NextRequest) {
   try {
-    const cronSecret = process.env.CRON_SECRET?.trim();
-    const authHeader = request.headers.get("authorization");
-    const isCronAuthorized =
-      Boolean(cronSecret) && authHeader === `Bearer ${cronSecret}`;
-
-    if (!isCronAuthorized) {
+    if (!isAuthorizedCronSecret(request)) {
       const adminAuth = await authorizeLeadRequest(request);
       if (!adminAuth.authorized) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -27,6 +47,7 @@ async function handleCronRun(request: NextRequest) {
     }
 
     const forceRun = request.nextUrl.searchParams.get("force") === "1";
+    const checkOnly = request.nextUrl.searchParams.get("checkOnly") === "1";
 
     const supabase = getSupabaseAdmin();
     const { data: activeFlows, error } = await supabase
@@ -55,6 +76,16 @@ async function handleCronRun(request: NextRequest) {
         continue;
       }
 
+      if (checkOnly) {
+        results.push({
+          flowId: flow.id,
+          flowName: flow.name,
+          wouldRun: true,
+          reason: scheduleCheck.reason,
+        });
+        continue;
+      }
+
       if (results.length >= 3) break;
 
       const run = await executeAutomationFlow(supabase, flow, {
@@ -73,6 +104,8 @@ async function handleCronRun(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      checkOnly,
+      activeScheduledFlowsCount: flows.length,
       executedFlowsCount: results.length,
       skippedCount: skipped.length,
       results,

@@ -38,6 +38,7 @@ import {
   FLOW_FUNCTION_CATALOG,
   parseFlowSchedule,
   serializeFlowSchedule,
+  shouldRunFlowNow,
   TARGET_CITIES,
   TARGET_INSPECTION_NICHES,
   WEEKDAY_OPTIONS,
@@ -157,6 +158,7 @@ export function CrmAutomationFlowTab({
     Record<string, FlowStepProcessedItem[]>
   >({});
   const [omitDateInput, setOmitDateInput] = useState<string>("");
+  const [triggeringCron, setTriggeringCron] = useState(false);
 
   const loadFlows = useCallback(async () => {
     setLoading(true);
@@ -575,6 +577,45 @@ export function CrmAutomationFlowTab({
     }
   };
 
+  const handleRunCronTrigger = async () => {
+    setTriggeringCron(true);
+    try {
+      await handleSaveFlow();
+      const res = await fetch("/api/leads/flows/cron", {
+        method: "POST",
+        headers: buildAuthHeaders(),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        executedFlowsCount?: number;
+        skippedCount?: number;
+        skipped?: Array<{ flowName: string; reason: string }>;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || "Scheduler trigger failed");
+      }
+      const executed = data.executedFlowsCount ?? 0;
+      const skipNote =
+        data.skipped && data.skipped.length > 0
+          ? data.skipped.map((s) => `${s.flowName}: ${s.reason}`).join(" | ")
+          : "No active scheduled flows due right now.";
+      toast({
+        title: executed > 0 ? `Ran ${executed} Due Scheduled Flow(s)` : "Scheduler Checked",
+        description: executed > 0 ? "Check Run History & Outbound Approvals." : skipNote,
+      });
+      await loadFlows();
+      if (executed > 0) await onRefreshPipeline();
+    } catch (err) {
+      toast({
+        title: "Scheduler Check Failed",
+        description: err instanceof Error ? err.message : "Could not check schedule",
+        variant: "destructive",
+      });
+    } finally {
+      setTriggeringCron(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="rounded-3xl border-2 border-[#240747] bg-[#FFFFFF] p-10 shadow-[6px_6px_0_#240747] flex items-center justify-center gap-3">
@@ -587,6 +628,11 @@ export function CrmAutomationFlowTab({
   }
 
   const isActivelyRunning = runningMode !== "idle";
+  const selectedFlowObj = flows.find((f) => f.id === selectedFlowId) || null;
+  const scheduleStatus = shouldRunFlowNow({
+    schedule_cron: draftFlow.schedule_cron,
+    last_run_at: selectedFlowObj?.last_run_at || null,
+  });
   const selectedStepLog = isActivelyRunning
     ? liveStepStates[selectedNodeId]
     : activeRun?.step_logs_json?.find((l) => l.nodeId === selectedNodeId) ||
@@ -735,13 +781,15 @@ export function CrmAutomationFlowTab({
               </span>
               <select
                 value={draftFlow.trigger_type}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextTrigger = e.target
+                    .value as LeadAutomationFlowInput["trigger_type"];
                   setDraftFlow((prev) => ({
                     ...prev,
-                    trigger_type: e.target
-                      .value as LeadAutomationFlowInput["trigger_type"],
-                  }))
-                }
+                    trigger_type: nextTrigger,
+                    is_active: nextTrigger === "schedule" ? true : prev.is_active,
+                  }));
+                }}
                 className="rounded-xl border border-[#240747]/30 bg-white px-2.5 py-1.5 text-xs font-bold text-[#240747]"
               >
                 <option value="manual">Manual</option>
@@ -872,6 +920,35 @@ export function CrmAutomationFlowTab({
                     </button>
                   </span>
                 ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 w-full pt-1">
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                    !draftFlow.is_active
+                      ? "bg-amber-100 text-amber-900 border border-amber-300"
+                      : scheduleStatus.shouldRun
+                      ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                      : "bg-white text-[#5C5266] border border-[#240747]/20"
+                  }`}
+                >
+                  {!draftFlow.is_active
+                    ? "Paused — enable Automation Active & Save to run daily"
+                    : `Timer Status: ${scheduleStatus.reason}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRunCronTrigger()}
+                  disabled={triggeringCron || isActivelyRunning}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#240747] bg-white px-2.5 py-0.5 text-[10px] font-black text-[#240747] hover:bg-[#F9EFE9] disabled:opacity-60"
+                >
+                  {triggeringCron ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Play className="h-3 w-3 text-[#F6851B]" />
+                  )}
+                  Run Due Timer Now
+                </button>
               </div>
             </div>
           )}

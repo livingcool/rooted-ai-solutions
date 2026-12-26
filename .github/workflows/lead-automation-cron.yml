@@ -1,0 +1,40 @@
+name: Lead Pipeline Daily Automation Cron
+
+on:
+  schedule:
+    - cron: "*/15 * * * *" # Every 15 minutes so custom IST daily timers fire promptly
+  workflow_dispatch:
+
+jobs:
+  trigger-lead-flows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Scheduled Lead Automation Flows
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          TARGET_BASE="${SITE_URL:-https://www.rootedai.co.in}"
+          TARGET_BASE="${TARGET_BASE%/}"
+          TOKEN="${CRON_SECRET:-${SUPABASE_SERVICE_ROLE_KEY:-$SUPABASE_KEY}}"
+
+          if [ -z "$TOKEN" ]; then
+            echo "ERROR: Set CRON_SECRET (or SUPABASE_SERVICE_ROLE_KEY) in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          HTTP_CODE=$(curl -sS -o /tmp/cron_resp.json -w "%{http_code}" \
+            -X POST "$TARGET_BASE/api/leads/flows/cron" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json")
+
+          echo "HTTP Status: $HTTP_CODE"
+          cat /tmp/cron_resp.json
+          echo ""
+
+          if [ "$HTTP_CODE" -ge 400 ]; then
+            echo "Cron request failed with status $HTTP_CODE"
+            exit 1
+          fi
