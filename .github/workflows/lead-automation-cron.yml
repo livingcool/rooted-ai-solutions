@@ -14,14 +14,14 @@ jobs:
           SITE_URL: ${{ secrets.SITE_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: |
           TARGET_BASE="${SITE_URL:-https://www.rootedai.co.in}"
           TARGET_BASE="${TARGET_BASE%/}"
-          TOKEN="${CRON_SECRET:-${SUPABASE_SERVICE_ROLE_KEY:-$SUPABASE_KEY}}"
+          TOKEN="${CRON_SECRET:-$SUPABASE_SERVICE_ROLE_KEY}"
 
           if [ -z "$TOKEN" ]; then
-            echo "ERROR: Set CRON_SECRET (or SUPABASE_SERVICE_ROLE_KEY) in GitHub Repository Secrets."
+            echo "ERROR: Neither CRON_SECRET nor SUPABASE_SERVICE_ROLE_KEY is set in GitHub Repository Secrets."
+            echo "Add CRON_SECRET (matching your Vercel Environment Variable) under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
 

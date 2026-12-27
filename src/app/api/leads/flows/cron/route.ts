@@ -42,7 +42,13 @@ async function handleCronRun(request: NextRequest) {
     if (!isAuthorizedCronSecret(request)) {
       const adminAuth = await authorizeLeadRequest(request);
       if (!adminAuth.authorized) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json(
+          {
+            error: "Unauthorized",
+            hint: "Set matching CRON_SECRET in Vercel Env Vars and GitHub Secrets (or pass SUPABASE_SERVICE_ROLE_KEY as Bearer token). Do not pass the public anon key.",
+          },
+          { status: 401 }
+        );
       }
     }
 
