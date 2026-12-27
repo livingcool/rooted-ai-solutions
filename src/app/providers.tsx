@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ModalProvider } from "@/context/ModalContext";
 import SmoothScroll from "@/components/SmoothScroll";
+import WebMcpProvider from "@/components/WebMcpProvider";
 import { usePathname } from "next/navigation";
 import { Analytics } from "@vercel/analytics/react";
 
@@ -30,6 +31,7 @@ export function Providers({ children }: { children: ReactNode }) {
           <Toaster />
           <Sonner />
           <ModalProvider>
+            <WebMcpProvider />
             {isPortfolioRoute ? (
               <>{children}</>
             ) : isLightRoute ? (

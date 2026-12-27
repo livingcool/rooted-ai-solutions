@@ -35,5 +35,9 @@ scratch/
 
 # Ignore all markdown files
 *.md
+!src/app/auth.md/
+!src/app/auth.md/**
+!src/app/.well-known/agent-skills/**/SKILL.md/
+!src/app/.well-known/agent-skills/**/SKILL.md/**
 
 

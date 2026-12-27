@@ -38,6 +38,16 @@ const nextConfig = {
 
     return [
       {
+        source: '/',
+        headers: [
+          {
+            key: 'Link',
+            value:
+              '</.well-known/api-catalog>; rel="api-catalog", </openapi.json>; rel="service-desc", </llms.txt>; rel="service-doc", </ai-actions.json>; rel="describedby"',
+          },
+        ],
+      },
+      {
         source: '/(.*)',
         headers: [
           {

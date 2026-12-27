@@ -1,0 +1,178 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "RootedAI Public API",
+    "version": "1.0.0",
+    "description": "Public endpoints for RootedAI industrial AI, computer vision, applied ML enquiry submission, service health, and Decision Making Lab read APIs.",
+    "contact": {
+      "name": "RootedAI Engineering",
+      "email": "info@rootedai.co.in",
+      "url": "https://www.rootedai.co.in/contact"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://www.rootedai.co.in",
+      "description": "Production server"
+    }
+  ],
+  "paths": {
+    "/api/contact": {
+      "post": {
+        "operationId": "submitEnquiry",
+        "summary": "Submit an industrial AI, computer vision, or applied ML project enquiry",
+        "description": "Validates and records a B2B enquiry from prospective manufacturing or software clients.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionEnquiryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Enquiry accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "message": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Service health status",
+        "responses": {
+          "200": {
+            "description": "Service is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "ok" },
+                    "service": { "type": "string", "example": "rooted-ai-solutions" },
+                    "timestamp": { "type": "string", "format": "date-time" }
+                  },
+                  "required": ["status", "service", "timestamp"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dm/caselets": {
+      "get": {
+        "operationId": "listDecisionMakingCaselets",
+        "summary": "List public XAT and Corporate Decision Making practice caselets",
+        "responses": {
+          "200": {
+            "description": "Caselet summaries returned"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "InspectionEnquiryInput": {
+        "type": "object",
+        "required": [
+          "fullName",
+          "companyName",
+          "businessEmail",
+          "phone",
+          "industry",
+          "componentManufactured",
+          "currentInspectionMethod",
+          "inspectionChallenge",
+          "expectedRequirement",
+          "consent"
+        ],
+        "properties": {
+          "fullName": { "type": "string", "minLength": 2 },
+          "companyName": { "type": "string", "minLength": 2 },
+          "businessEmail": { "type": "string", "format": "email" },
+          "phone": { "type": "string", "minLength": 7, "maxLength": 25 },
+          "industry": {
+            "type": "string",
+            "enum": [
+              "Automotive Components",
+              "Metal Fabrication & Machining",
+              "Plastic Component Manufacturing",
+              "Electronics & Electrical Manufacturing",
+              "Industrial Equipment Manufacturing",
+              "Precision Engineering",
+              "Other Manufacturing",
+              "FinTech & Financial Services",
+              "SaaS & Technology",
+              "Real Estate & PropTech",
+              "Healthcare & EdTech",
+              "E-Commerce & Retail",
+              "Other Business / Startup"
+            ]
+          },
+          "componentManufactured": { "type": "string", "minLength": 2 },
+          "currentInspectionMethod": {
+            "type": "string",
+            "enum": [
+              "Manual Visual Inspection",
+              "Sampling / Gauge Checks",
+              "Existing Vision / Camera System",
+              "No Formal Visual Inspection Process",
+              "Manual Workflows / Spreadsheets",
+              "New Software / ML Build",
+              "Other"
+            ]
+          },
+          "inspectionChallenge": { "type": "string", "minLength": 10 },
+          "expectedRequirement": {
+            "type": "string",
+            "enum": [
+              "AI Inspection Assessment (Feasibility)",
+              "AI Pilot Project",
+              "Production Implementation",
+              "Custom ML Model / Predictive Analytics",
+              "AI Agents & CRM/ERP Automation",
+              "Custom AI-Native Software / MVP",
+              "Managed AI Support",
+              "Exploring Options"
+            ]
+          },
+          "deploymentPreference": {
+            "type": "string",
+            "default": "Not sure — need guidance",
+            "enum": [
+              "Existing inspection station",
+              "New AI inspection station",
+              "Not sure — need guidance"
+            ]
+          },
+          "consent": {
+            "type": "boolean",
+            "const": true
+          },
+          "captchaToken": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    }
+  }
+}
