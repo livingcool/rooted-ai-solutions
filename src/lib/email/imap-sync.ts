@@ -300,6 +300,9 @@ class MinimalImapClient {
       port,
       family: 4,
     });
+    rawSocket.on("error", (err) => {
+      this.failPending(err instanceof Error ? err : new Error(String(err)));
+    });
     this.socket = tls.connect({
       socket: rawSocket,
       servername: host,
@@ -401,7 +404,11 @@ class MinimalImapClient {
 
   close() {
     try {
-      this.socket.end("Z999 LOGOUT\r\n");
+      if (!this.socket.destroyed && this.socket.writable) {
+        this.socket.end("Z999 LOGOUT\r\n");
+      } else {
+        this.socket.destroy();
+      }
     } catch {
       this.socket.destroy();
     }

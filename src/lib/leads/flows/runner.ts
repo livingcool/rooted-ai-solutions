@@ -1368,11 +1368,45 @@ async function executeSingleNode(
         };
       }
       const daysBack = getNumberConfig(cfg, "daysBack", 14, 1, 60);
-      const summary = await syncInboundEmailsToCrm(supabase, {
-        daysBack,
-        maxMessagesPerBox: 12,
-        socketTimeoutMs: Math.min(6000, Math.max(3000, remainingMs - 1500)),
-      });
+      const syncTimeoutMs = Math.min(12000, Math.max(4000, remainingMs - 1500));
+      let summary;
+      let syncTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        summary = await Promise.race([
+          syncInboundEmailsToCrm(supabase, {
+            daysBack,
+            maxMessagesPerBox: 12,
+            socketTimeoutMs: Math.min(5500, Math.max(3000, syncTimeoutMs - 1000)),
+          }),
+          new Promise<never>((_, reject) => {
+            syncTimer = setTimeout(
+              () => reject(new Error(`IMAP reply sync exceeded ${syncTimeoutMs}ms budget`)),
+              syncTimeoutMs
+            );
+          }),
+        ]);
+      } catch (syncErr) {
+        const msg = syncErr instanceof Error ? syncErr.message : String(syncErr);
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount: 0,
+          outputCount: 0,
+          processedItems: [
+            {
+              id: "imap-sync-warning",
+              companyName: "IMAP Inbox Sync",
+              outcome: "rejected",
+              reason: `Skipped due to timeout/error (${msg}). Outbound leads & drafts were preserved.`,
+            },
+          ],
+          summary: `IMAP reply sync skipped (${msg}); all outbound pipeline steps succeeded.`,
+        };
+      } finally {
+        if (syncTimer) clearTimeout(syncTimer);
+      }
       ctx.repliesSyncedCount = summary.matchedRepliesCount;
       const failedBoxes = summary.mailboxReports.filter((r) => !r.ok);
       const mailboxItems: FlowStepProcessedItem[] = summary.mailboxReports.map(

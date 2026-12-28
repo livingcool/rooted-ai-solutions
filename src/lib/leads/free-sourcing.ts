@@ -297,20 +297,81 @@ async function fetchWithTimeout(
   }
 }
 
+const SECOND_LEVEL_PUBLIC_SUFFIXES = new Set([
+  "co.in",
+  "org.in",
+  "net.in",
+  "ac.in",
+  "edu.in",
+  "gov.in",
+  "co.uk",
+  "org.uk",
+  "com.au",
+  "co.jp",
+]);
+
+function getDomainLookupCandidates(domain: string): string[] {
+  const parts = domain.split(".").filter(Boolean);
+  const out = [domain];
+  // Walk up from subdomain (e.g. ampere.greaveselectricmobility.com -> greaveselectricmobility.com)
+  for (let i = 1; i < parts.length - 1; i++) {
+    const parent = parts.slice(i).join(".");
+    const parentParts = parent.split(".");
+    if (parentParts.length === 2 && SECOND_LEVEL_PUBLIC_SUFFIXES.has(parent)) {
+      break;
+    }
+    out.push(parent);
+  }
+  return out;
+}
+
+async function resolveWithTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("DNS lookup timeout")), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function verifyEmailDomainMx(email: string): Promise<boolean> {
   const domain = email.split("@")[1]?.trim().toLowerCase();
   if (!domain) return false;
-  try {
-    const mxPromise = dns.resolveMx(domain);
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("DNS MX timeout")), 3000)
-    );
-    const records = await Promise.race([mxPromise, timeoutPromise]);
-    return Array.isArray(records) && records.length > 0;
-  } catch (err) {
-    console.warn(`DNS MX lookup skipped/failed for ${domain}:`, err instanceof Error ? err.message : err);
-    return false;
+  const candidates = getDomainLookupCandidates(domain);
+
+  for (const host of candidates) {
+    try {
+      const records = await resolveWithTimeout(dns.resolveMx(host), 2500);
+      if (Array.isArray(records) && records.length > 0) {
+        return true;
+      }
+    } catch {
+      // Try parent domain or A/AAAA fallback below
+    }
   }
+
+  // RFC 5321 implicit MX fallback: valid A/AAAA record on the email domain
+  try {
+    const aRecords = await resolveWithTimeout(dns.resolve4(domain), 2000);
+    if (Array.isArray(aRecords) && aRecords.length > 0) return true;
+  } catch {
+    // Ignore IPv4 failure and try IPv6
+  }
+  try {
+    const aaaaRecords = await resolveWithTimeout(dns.resolve6(domain), 2000);
+    if (Array.isArray(aaaaRecords) && aaaaRecords.length > 0) return true;
+  } catch (err) {
+    console.warn(
+      `DNS MX lookup skipped/failed for ${domain}:`,
+      err instanceof Error ? err.message : err
+    );
+  }
+  return false;
 }
 
 /**
@@ -741,13 +802,15 @@ function pickBestBusinessEmail(emails: string[], website: string): string | null
 }
 
 export async function crawlCompanyWebsiteForContacts(
-  candidate: DiscoveredCompanyCandidate
+  candidate: DiscoveredCompanyCandidate,
+  crawlOptions?: { deadlineMs?: number }
 ): Promise<DiscoveredCompanyCandidate> {
   const emailSet = new Set<string>(candidate.rawEmails);
   const phoneSet = new Set<string>(candidate.rawPhones);
   let bestAddress = candidate.address || null;
   let detectedOrgName = candidate.companyName;
   const textChunks: string[] = [];
+  const deadlineMs = crawlOptions?.deadlineMs;
 
   try {
     const homeRes = await fetchWithTimeout(candidate.website, { timeoutMs: 4200 });
@@ -762,20 +825,22 @@ export async function crawlCompanyWebsiteForContacts(
       if (ld.orgName && ld.orgName.length > 2) detectedOrgName = ld.orgName;
       textChunks.push(stripHtmlToText(homeHtml).slice(0, 2200));
 
-      const subPages = findContactAndAboutLinks(candidate.website, homeHtml);
-      const subResponses = await Promise.allSettled(
-        subPages.map((url) => fetchWithTimeout(url, { timeoutMs: 3500 }))
-      );
-      for (const res of subResponses) {
-        if (res.status !== "fulfilled" || !res.value.ok) continue;
-        const subHtml = await res.value.text();
-        for (const e of extractEmailsFromHtml(subHtml)) emailSet.add(e);
-        for (const p of extractPhonesFromHtml(subHtml)) phoneSet.add(p);
-        const subLd = extractJsonLdSignals(subHtml);
-        for (const e of subLd.emails) emailSet.add(e);
-        for (const p of subLd.phones) phoneSet.add(p);
-        if (subLd.address && !bestAddress) bestAddress = subLd.address;
-        textChunks.push(stripHtmlToText(subHtml).slice(0, 1400));
+      if (!deadlineMs || Date.now() < deadlineMs - 2500) {
+        const subPages = findContactAndAboutLinks(candidate.website, homeHtml);
+        const subResponses = await Promise.allSettled(
+          subPages.map((url) => fetchWithTimeout(url, { timeoutMs: 3200 }))
+        );
+        for (const res of subResponses) {
+          if (res.status !== "fulfilled" || !res.value.ok) continue;
+          const subHtml = await res.value.text();
+          for (const e of extractEmailsFromHtml(subHtml)) emailSet.add(e);
+          for (const p of extractPhonesFromHtml(subHtml)) phoneSet.add(p);
+          const subLd = extractJsonLdSignals(subHtml);
+          for (const e of subLd.emails) emailSet.add(e);
+          for (const p of subLd.phones) phoneSet.add(p);
+          if (subLd.address && !bestAddress) bestAddress = subLd.address;
+          textChunks.push(stripHtmlToText(subHtml).slice(0, 1400));
+        }
       }
     }
   } catch (err) {
@@ -895,7 +960,7 @@ export async function crawlCompanyWebsiteForContacts(
     alreadyExtracted: true,
   };
 
-  if (combinedText.length >= 80) {
+  if (combinedText.length >= 80 && (!deadlineMs || Date.now() < deadlineMs)) {
     try {
       const ai = await callGroqJson({
         model: GROQ_AGENT_MODELS[0],
@@ -1172,7 +1237,9 @@ export async function discoverAndQualifyApplicableLeads(options: {
             reason: `Crawling ${cand.website} for contacts & RootedAI theme fit...`,
           });
 
-          const c = await crawlCompanyWebsiteForContacts(cand);
+          const c = await crawlCompanyWebsiteForContacts(cand, {
+            deadlineMs: startMs + timeBudgetMs + 4000,
+          });
           const email = (c.primaryEmail || "").trim().toLowerCase();
           const phoneTail = normalizePhoneDedupeTail(c.primaryPhone);
           const companyKey = normalizeCompanyDedupeKey(c.companyName);

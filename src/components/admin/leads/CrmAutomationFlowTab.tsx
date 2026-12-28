@@ -165,6 +165,7 @@ export function CrmAutomationFlowTab({
     try {
       const res = await fetch("/api/leads/flows", {
         headers: buildAuthHeaders(),
+        credentials: "same-origin",
         cache: "no-store",
       });
       const data = (await res.json()) as {
@@ -372,6 +373,7 @@ export function CrmAutomationFlowTab({
       const res = await fetch(url, {
         method,
         headers: buildAuthHeaders(),
+        credentials: "same-origin",
         body: JSON.stringify(draftFlow),
       });
       const data = (await res.json()) as {
@@ -593,6 +595,7 @@ export function CrmAutomationFlowTab({
       const res = await fetch("/api/leads/flows/cron", {
         method: "POST",
         headers: buildAuthHeaders(),
+        credentials: "same-origin",
       });
       const data = (await res.json()) as {
         error?: string;
@@ -1380,6 +1383,11 @@ function StepFeedInspector({
             <p className="mt-1 text-xs text-[#433A4D]">
               {stepLog?.summary || summarizeNodeConfig(selectedNode)}
             </p>
+            {stepLog?.error && (
+              <p className="mt-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-800">
+                Error: {stepLog.error}
+              </p>
+            )}
           </div>
           <button
             type="button"
