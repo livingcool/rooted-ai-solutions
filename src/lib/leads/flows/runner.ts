@@ -40,6 +40,7 @@ import type {
 } from "@/lib/leads/flows/types";
 
 interface FlowExecutionContext {
+  runStartedMs: number;
   candidates: DiscoveredCompanyCandidate[];
   rejectedCandidates: DiscoveredCompanyCandidate[];
   searchRounds: number;
@@ -324,6 +325,7 @@ export async function executeAutomationFlow(
     }
   };
   const ctx: FlowExecutionContext = {
+    runStartedMs: Date.now(),
     candidates: [],
     rejectedCandidates: [],
     searchRounds: 0,
@@ -606,6 +608,7 @@ async function executeSingleNode(
         excludePhones,
         excludeCompanies,
         concurrency,
+        timeBudgetMs: 24000,
         onCandidateEvent: options.emitItem,
       });
 
@@ -1349,9 +1352,46 @@ async function executeSingleNode(
           summary: "[Dry Run] Skipped live IMAP inbox polling.",
         };
       }
+      const elapsedMs = Date.now() - ctx.runStartedMs;
+      const remainingMs = 50000 - elapsedMs;
+      if (remainingMs < 4500) {
+        return {
+          nodeId: node.id,
+          functionKey: node.functionKey,
+          label: node.label,
+          status: "completed",
+          inputCount: 0,
+          outputCount: 0,
+          summary: `Deferred live IMAP inbox sync (${Math.round(
+            elapsedMs / 1000
+          )}s elapsed; keeping within serverless timeout). Run Sync Inbox Replies directly if needed.`,
+        };
+      }
       const daysBack = getNumberConfig(cfg, "daysBack", 14, 1, 60);
-      const summary = await syncInboundEmailsToCrm(supabase, { daysBack });
+      const summary = await syncInboundEmailsToCrm(supabase, {
+        daysBack,
+        maxMessagesPerBox: 12,
+        socketTimeoutMs: Math.min(6000, Math.max(3000, remainingMs - 1500)),
+      });
       ctx.repliesSyncedCount = summary.matchedRepliesCount;
+      const failedBoxes = summary.mailboxReports.filter((r) => !r.ok);
+      const mailboxItems: FlowStepProcessedItem[] = summary.mailboxReports.map(
+        (report) => ({
+          id: report.mailbox,
+          companyName: report.mailbox,
+          email: report.mailbox,
+          outcome: report.ok ? "matched" : "rejected",
+          reason: report.ok
+            ? `Checked ${report.fetchedCount} messages (${report.matchedCount} replies, ${report.createdCount} new inbound leads).`
+            : `IMAP ${report.host} error: ${report.error || "Connection failed"}`,
+        })
+      );
+      const warnSuffix =
+        failedBoxes.length > 0
+          ? ` Warning: ${failedBoxes
+              .map((b) => `${b.mailbox} (${b.error || "error"})`)
+              .join(", ")}.`
+          : "";
       return {
         nodeId: node.id,
         functionKey: node.functionKey,
@@ -1360,7 +1400,8 @@ async function executeSingleNode(
         inputCount: summary.checkedMessages,
         outputCount:
           summary.matchedRepliesCount + summary.createdInboundLeadsCount,
-        summary: `Checked ${summary.checkedMessages} inbox messages; matched ${summary.matchedRepliesCount} CRM replies & ${summary.createdInboundLeadsCount} new inbound leads.`,
+        processedItems: mailboxItems,
+        summary: `Checked ${summary.checkedMessages} inbox messages; matched ${summary.matchedRepliesCount} CRM replies & ${summary.createdInboundLeadsCount} new inbound leads.${warnSuffix}`,
       };
     }
   }

@@ -294,7 +294,7 @@ class MinimalImapClient {
   } | null = null;
   private seq = 0;
 
-  constructor(host: string, port: number) {
+  constructor(host: string, port: number, timeoutMs = 12000) {
     const rawSocket = net.connect({
       host,
       port,
@@ -303,10 +303,10 @@ class MinimalImapClient {
     this.socket = tls.connect({
       socket: rawSocket,
       servername: host,
-      timeout: 12000,
+      timeout: timeoutMs,
     });
 
-    this.socket.setTimeout(12000, () => {
+    this.socket.setTimeout(timeoutMs, () => {
       const err = new Error(`IMAP timeout on ${host}:${port}`);
       this.failPending(err);
       this.socket.destroy();
@@ -430,9 +430,10 @@ function formatImapDateSince(daysBack: number): string {
 async function fetchRecentMessagesFromMailbox(
   box: ImapMailboxConfig,
   daysBack = 14,
-  maxMessages = 35
+  maxMessages = 35,
+  socketTimeoutMs = 12000
 ): Promise<FetchedInboundEmail[]> {
-  const client = new MinimalImapClient(box.host, box.port);
+  const client = new MinimalImapClient(box.host, box.port, socketTimeoutMs);
   try {
     await client.waitGreeting();
     const loginRes = await client.sendCommand(
@@ -835,7 +836,11 @@ Return valid JSON ONLY:
 
 export async function syncInboundEmailsToCrm(
   supabase: SupabaseClient,
-  options?: { daysBack?: number; maxMessagesPerBox?: number }
+  options?: {
+    daysBack?: number;
+    maxMessagesPerBox?: number;
+    socketTimeoutMs?: number;
+  }
 ): Promise<InboundSyncSummary> {
   const boxes = getConfiguredImapMailboxes();
   if (boxes.length === 0) {
@@ -907,7 +912,8 @@ export async function syncInboundEmailsToCrm(
       const messages = await fetchRecentMessagesFromMailbox(
         box,
         options?.daysBack ?? 14,
-        options?.maxMessagesPerBox ?? 35
+        options?.maxMessagesPerBox ?? 35,
+        options?.socketTimeoutMs ?? 12000
       );
       boxFetched = messages.length;
       checkedMessages += messages.length;

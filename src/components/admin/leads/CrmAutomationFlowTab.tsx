@@ -430,8 +430,14 @@ export function CrmAutomationFlowTab({
       const res = await fetch(`/api/leads/flows/${targetId}/run`, {
         method: "POST",
         headers: buildAuthHeaders(),
+        credentials: "same-origin",
         body: JSON.stringify({ dryRun, stream: true }),
       });
+
+      if (res.status === 401) {
+        await onRefreshPipeline();
+        throw new Error("Admin session expired. Please unlock the Lead CRM again.");
+      }
 
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
@@ -546,7 +552,10 @@ export function CrmAutomationFlowTab({
       }
 
       if (!completedRun) {
-        throw new Error("Run stream closed without final run summary.");
+        void loadFlows();
+        throw new Error(
+          "Run stream closed before completion summary arrived (likely server timeout). Check Run History for partial step logs."
+        );
       }
 
       const finalRun: LeadAutomationRunRow = completedRun;

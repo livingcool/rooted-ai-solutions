@@ -224,18 +224,65 @@ export default function LeadPipelineClient() {
     setCorrectionNotes(lead?.analysis.correctionNotes || "");
   }, []);
 
+  const resolveAuthHeaders = useCallback(async (): Promise<
+    Record<string, string>
+  > => {
+    if (!accessTokenRef.current) {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      accessTokenRef.current = session?.access_token || null;
+    }
+    return buildAuthHeaders();
+  }, [buildAuthHeaders]);
+
   const fetchPipeline = useCallback(
     async (showInitialSpinner = false) => {
       if (showInitialSpinner) {
         setLoading(true);
       }
       try {
-        const headers = buildAuthHeaders();
-        const res = await fetch(`/api/leads?t=${Date.now()}`, {
+        let headers = await resolveAuthHeaders();
+
+        // Avoid a noisy 401 in browser console on initial unauthenticated visit
+        if (!urlToken && !accessTokenRef.current) {
+          const authCheck = await fetch("/api/leads/auth", {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+          });
+          if (authCheck.ok) {
+            const authJson = (await authCheck.json().catch(() => ({}))) as {
+              authenticated?: boolean;
+            };
+            if (!authJson.authenticated) {
+              setNeedsAuth(true);
+              return;
+            }
+          }
+        }
+
+        let res = await fetch(`/api/leads?t=${Date.now()}`, {
           method: "GET",
           headers,
+          credentials: "same-origin",
           cache: "no-store",
         });
+
+        if (res.status === 401) {
+          // Try refreshing Supabase Auth JWT once before forcing re-login
+          const { data: refreshed } = await supabase.auth.refreshSession();
+          if (refreshed.session?.access_token) {
+            accessTokenRef.current = refreshed.session.access_token;
+            headers = buildAuthHeaders();
+            res = await fetch(`/api/leads?t=${Date.now()}`, {
+              method: "GET",
+              headers,
+              credentials: "same-origin",
+              cache: "no-store",
+            });
+          }
+        }
 
         if (res.status === 401) {
           setNeedsAuth(true);
@@ -293,7 +340,7 @@ export default function LeadPipelineClient() {
         }
       }
     },
-    [applySelectedLead, buildAuthHeaders, toast, urlLeadId]
+    [applySelectedLead, buildAuthHeaders, resolveAuthHeaders, toast, urlLeadId, urlToken]
   );
 
   useEffect(() => {
